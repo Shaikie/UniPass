@@ -22,6 +22,9 @@ class DatabaseSeeder extends Seeder
         foreach ([['CASH_CLEARING','Provider clearing','asset'],['ORGANIZER_FUNDS','Organizer funds','liability'],['PLATFORM_REVENUE','Platform commission revenue','revenue']] as [$code,$name,$type]) {
             DB::table('ledger_accounts')->updateOrInsert(['organization_id'=>$coictId,'code'=>$code], ['name'=>$name,'type'=>$type,'currency'=>'TZS','updated_at'=>$now,'created_at'=>$now]);
         }
+        DB::table('plans')->updateOrInsert(['code'=>'payg'], ['name'=>'Pay as you go','features'=>json_encode(['admin_seats'=>5,'sms_quota'=>0,'branding'=>true]),'active'=>true,'updated_at'=>$now,'created_at'=>$now]);
+        $paygId = (int) DB::table('plans')->where('code','payg')->value('id');
+        DB::table('subscriptions')->updateOrInsert(['organization_id'=>$coictId,'plan_id'=>$paygId], ['status'=>'active','starts_at'=>$now,'updated_at'=>$now,'created_at'=>$now]);
 
         $eventId = DB::table('events')->where(['organization_id'=>$coictId,'slug'=>'coict-innovation-week'])->value('id');
         if (!$eventId) {
