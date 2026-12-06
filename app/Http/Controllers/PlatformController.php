@@ -1,0 +1,91 @@
+<?php
+namespace App\Http\Controllers;
+
+use App\Domain\Checkin\ScanTicket;
+use App\Domain\Contributions\MakeContribution;
+use App\Domain\Ticketing\PurchaseTicket;
+use App\Models\Campaign;
+use App\Models\Event;
+use App\Models\TicketCategory;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Auth;
+use App\Models\User;
+use Inertia\Inertia;
+
+class PlatformController extends Controller
+{
+    public function loginPage() { return Inertia::render('Login'); }
+    public function registerPage() { return Inertia::render('Register'); }
+
+    public function home()
+    {
+        return Inertia::render('Welcome', [
+            'tagline' => __('messages.tagline'),
+            'events' => Event::query()->whereIn('status',['published','registration_open','ongoing'])->with('ticketCategories')->orderBy('starts_at')->limit(12)->get(),
+            'campaigns' => Campaign::query()->where('status','published')->withSum(['contributions as raised_minor' => fn($q) => $q->where('status','confirmed')], 'amount_minor')->latest()->limit(12)->get(),
+        ]);
+    }
+
+    public function events()
+    {
+        return response()->json(Event::query()->whereIn('status',['published','registration_open','ongoing'])->with('ticketCategories')->orderBy('starts_at')->paginate(20));
+    }
+
+    public function campaigns()
+    {
+        return response()->json(Campaign::query()->where('status','published')->withSum(['contributions as raised_minor' => fn($q) => $q->where('status','confirmed')], 'amount_minor')->latest()->paginate(20));
+    }
+
+    public function login(Request $request)
+    {
+        $data = $request->validate(['email'=>'required|email','password'=>'required|string']);
+        if (!Auth::attempt($data, $request->boolean('remember'))) return back()->withErrors(['email'=>'Invalid credentials.']);
+        $request->session()->regenerate();
+        return redirect()->intended('/dashboard');
+    }
+
+    public function register(Request $request)
+    {
+        $data = $request->validate(['name'=>'required|string|max:120','email'=>'required|email|max:255|unique:users,email','password'=>'required|string|min:12|confirmed']);
+        $user = User::create($data);
+        Auth::login($user);
+        $request->session()->regenerate();
+        return redirect('/dashboard');
+    }
+
+    public function logout(Request $request)
+    {
+        Auth::logout(); $request->session()->invalidate(); $request->session()->regenerateToken(); return redirect('/');
+    }
+
+    public function purchase(Request $request, TicketCategory $category, PurchaseTicket $purchase)
+    {
+        abort_unless(Auth::check(), 401);
+        $data = $request->validate(['quantity'=>'required|integer|min:1|max:50']);
+        $key = $request->header('Idempotency-Key') ?: $request->input('idempotency_key');
+        abort_if(!$key || strlen($key) > 120, 422, 'Idempotency-Key is required.');
+        return response()->json($purchase->execute((int) Auth::id(), $category, (int) $data['quantity'], $key), 201);
+    }
+
+    public function scan(Request $request, Event $event, ScanTicket $scanner)
+    {
+        abort_unless(Auth::check(), 401);
+        $data = $request->validate(['public_id'=>'required|string','gate'=>'nullable|string|max:80']);
+        return response()->json(['result'=>$scanner->execute($event->organization_id, $event->id, $data['public_id'], Auth::id(), $data['gate'] ?? null)]);
+    }
+
+    public function contribute(Request $request, Campaign $campaign, MakeContribution $contribute)
+    {
+        $data = $request->validate(['amount_minor'=>'required|integer|min:1','anonymous'=>'sometimes|boolean']);
+        $key = $request->header('Idempotency-Key') ?: $request->input('idempotency_key');
+        abort_if(!$key || strlen($key) > 120, 422, 'Idempotency-Key is required.');
+        return response()->json($contribute->execute($campaign, Auth::id(), (int) $data['amount_minor'], (bool) ($data['anonymous'] ?? false), $key), 201);
+    }
+
+    public function dashboard()
+    {
+        abort_unless(Auth::check(), 401);
+        $user = Auth::user();
+        return Inertia::render('Dashboard', ['user'=>$user->only(['id','name','email']), 'orders'=>$user->orders()->with(['items','tickets'])->latest()->limit(20)->get(), 'memberships'=>$user->memberships()->with('organization')->where('status','active')->get()]);
+    }
+}
