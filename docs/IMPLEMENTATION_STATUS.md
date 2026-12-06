@@ -12,12 +12,12 @@ Status meanings: **Verified and functional** means covered by the passing CI wor
 | Email verification/password reset/MFA/Google OAuth | Partially implemented | Packages/configuration are present; flows and development mail/testing adapters remain. |
 | Public event discovery | Verified and functional | Database-backed event and campaign listing is rendered by Inertia. |
 | Event organizer CRUD/moderation/eligibility/search | Partially implemented | Public read path exists; authenticated organizer workflow remains. |
-| Ticket categories/inventory/orders | Implemented but unverified | Transactional purchase action uses row locks and idempotency; runtime concurrency test remains. |
-| Sandbox payment gateway | Implemented but unverified | Deterministic confirmation exists; webhook lifecycle/reconciliation/refund paths remain. |
+| Ticket categories/inventory/orders | Implemented but unverified | Transactional purchase action uses row locks, active reservation accounting, lifecycle checks and idempotency; runtime concurrency test remains. |
+| Sandbox payment gateway | Implemented but unverified | Deterministic confirmation, owner refunds, and ledger reversal exist; webhook lifecycle and reconciliation remain. |
 | Contributions | Implemented but unverified | Confirmed sandbox contribution and anonymous mode exist; approvals/receipts/reports remain. |
 | Ledger | Implemented but unverified | Balanced posting service exists; reversal/integrity/reporting tests remain. |
 | Check-in | Implemented but unverified | Transactional anti-replay scan exists; QR signing, offline sync, PWA camera and exports remain. |
-| Seating/reservations/holds | Partially implemented | Later-phase schema exists; Redis locks and workflows remain. |
+| Seating/reservations/holds | Implemented but unverified | Redis-backed ticket holds, expiry job, and oversell guard exist; assigned-seat selection remains. |
 | Expenses/settlements/handovers | Partially implemented | Later-phase schema exists; separation-of-duties workflows remain. |
 | Notifications | Partially implemented | Preference schema exists; channels and queued delivery remain. |
 | Plans/subscriptions/usage metrics | Partially implemented | Schema and pay-as-you-go seed exist; entitlement enforcement remains. |
