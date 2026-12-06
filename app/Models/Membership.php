@@ -1,6 +1,9 @@
 <?php
 namespace App\Models;
-class Membership extends \Illuminate\Database\Eloquent\Model {
+use Illuminate\Database\Eloquent\Model;
+class Membership extends Model {
     use \App\Domain\Organizations\BelongsToOrganization;
-    protected $fillable=['user_id','status'];
+    protected $fillable=['user_id','organization_id','status'];
+    public function organization() { return $this->belongsTo(Organization::class); }
+    public function user() { return $this->belongsTo(User::class); }
 }
