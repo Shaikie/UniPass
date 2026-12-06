@@ -1,0 +1,1 @@
+export default function Welcome({tagline}:{tagline:string}) {return <main className="min-h-screen bg-slate-950 text-white flex items-center justify-center p-8"><section className="max-w-xl"><p className="text-indigo-300 font-semibold">CoICT · UDSM</p><h1 className="text-6xl font-bold mt-4">UniPass</h1><p className="text-xl mt-4">{tagline}</p></section></main>}
