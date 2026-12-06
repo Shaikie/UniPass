@@ -2,18 +2,21 @@
 namespace App\Http\Controllers;
 
 use App\Domain\Checkin\ScanTicket;
+use App\Domain\Contributions\MakeContribution;
 use App\Domain\Ticketing\PurchaseTicket;
 use App\Models\Campaign;
 use App\Models\Event;
 use App\Models\TicketCategory;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
-use Illuminate\Support\Facades\Hash;
 use App\Models\User;
 use Inertia\Inertia;
 
 class PlatformController extends Controller
 {
+    public function loginPage() { return Inertia::render('Login'); }
+    public function registerPage() { return Inertia::render('Register'); }
+
     public function home()
     {
         return Inertia::render('Welcome', [
@@ -69,6 +72,14 @@ class PlatformController extends Controller
         abort_unless(Auth::check(), 401);
         $data = $request->validate(['public_id'=>'required|string','gate'=>'nullable|string|max:80']);
         return response()->json(['result'=>$scanner->execute($event->organization_id, $event->id, $data['public_id'], Auth::id(), $data['gate'] ?? null)]);
+    }
+
+    public function contribute(Request $request, Campaign $campaign, MakeContribution $contribute)
+    {
+        $data = $request->validate(['amount_minor'=>'required|integer|min:1','anonymous'=>'sometimes|boolean']);
+        $key = $request->header('Idempotency-Key') ?: $request->input('idempotency_key');
+        abort_if(!$key || strlen($key) > 120, 422, 'Idempotency-Key is required.');
+        return response()->json($contribute->execute($campaign, Auth::id(), (int) $data['amount_minor'], (bool) ($data['anonymous'] ?? false), $key), 201);
     }
 
     public function dashboard()
