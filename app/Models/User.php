@@ -1,8 +1,12 @@
 <?php
 namespace App\Models;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 class User extends \Illuminate\Foundation\Auth\User {
     use \Spatie\Permission\Traits\HasRoles;
     protected $fillable = ['name','email','password'];
     protected $hidden = ['password','remember_token'];
-    protected function casts(): array {return ['password'=>'hashed','email_verified_at'=>'datetime'];}
+    protected function casts(): array { return ['password'=>'hashed','email_verified_at'=>'datetime']; }
+    public function memberships(): HasMany { return $this->hasMany(Membership::class); }
+    public function orders(): HasMany { return $this->hasMany(Order::class); }
+    public function tickets(): HasMany { return $this->hasMany(Ticket::class); }
 }

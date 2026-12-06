@@ -1,11 +1,35 @@
 <?php
 namespace Database\Seeders;
+
 use Illuminate\Database\Seeder;
 use Illuminate\Support\Facades\DB;
-class DatabaseSeeder extends Seeder {
-    public function run(): void {
-        DB::table('organizations')->updateOrInsert(['slug'=>'udsm'],['name'=>'University of Dar es Salaam','type'=>'university']);
-        $id=DB::table('organizations')->where('slug','udsm')->value('id');
-        DB::table('organizations')->updateOrInsert(['slug'=>'coict'],['name'=>'CoICT','type'=>'college','parent_id'=>$id]);
+use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Str;
+
+class DatabaseSeeder extends Seeder
+{
+    public function run(): void
+    {
+        $now = now();
+        DB::table('organizations')->updateOrInsert(['slug'=>'udsm'], ['name'=>'University of Dar es Salaam','type'=>'university','status'=>'active','updated_at'=>$now,'created_at'=>$now]);
+        $universityId = (int) DB::table('organizations')->where('slug','udsm')->value('id');
+        DB::table('organizations')->updateOrInsert(['slug'=>'coict'], ['name'=>'CoICT','type'=>'college','parent_id'=>$universityId,'status'=>'active','updated_at'=>$now,'created_at'=>$now]);
+        $coictId = (int) DB::table('organizations')->where('slug','coict')->value('id');
+
+        DB::table('users')->updateOrInsert(['email'=>'demo@unipass.test'], ['name'=>'UniPass Demo','password'=>Hash::make('ChangeMe123!'),'email_verified_at'=>$now,'updated_at'=>$now,'created_at'=>$now]);
+        $userId = (int) DB::table('users')->where('email','demo@unipass.test')->value('id');
+        DB::table('memberships')->updateOrInsert(['organization_id'=>$coictId,'user_id'=>$userId], ['status'=>'active','updated_at'=>$now,'created_at'=>$now]);
+
+        $eventId = DB::table('events')->where(['organization_id'=>$coictId,'slug'=>'coict-innovation-week'])->value('id');
+        if (!$eventId) {
+            $eventId = DB::table('events')->insertGetId(['organization_id'=>$coictId,'title'=>'CoICT Innovation Week','slug'=>'coict-innovation-week','description'=>'A week of demos, talks, and student-built technology.','status'=>'registration_open','visibility'=>'public','venue'=>'CoICT Main Auditorium','starts_at'=>$now->copy()->addDays(14),'ends_at'=>$now->copy()->addDays(16),'capacity'=>500,'currency'=>'TZS','created_at'=>$now,'updated_at'=>$now]);
+            DB::table('ticket_categories')->insert([
+                ['event_id'=>$eventId,'name'=>'Regular','price_minor'=>5000,'currency'=>'TZS','inventory'=>450,'per_order_limit'=>5,'active'=>true,'created_at'=>$now,'updated_at'=>$now],
+                ['event_id'=>$eventId,'name'=>'VIP','price_minor'=>20000,'currency'=>'TZS','inventory'=>50,'per_order_limit'=>2,'active'=>true,'created_at'=>$now,'updated_at'=>$now],
+            ]);
+        }
+        if (!DB::table('campaigns')->where(['organization_id'=>$coictId,'title'=>'Student Welfare Fund'])->exists()) {
+            DB::table('campaigns')->insert(['organization_id'=>$coictId,'title'=>'Student Welfare Fund','description'=>'Support emergency welfare assistance for students.','target_minor'=>5000000,'currency'=>'TZS','status'=>'published','allow_anonymous'=>true,'created_at'=>$now,'updated_at'=>$now]);
+        }
     }
 }
