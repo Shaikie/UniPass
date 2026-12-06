@@ -7,10 +7,17 @@ use Illuminate\Support\Facades\DB;
 
 final class ScanTicket
 {
-    public function execute(int $organizationId, int $eventId, string $publicId, ?int $verifierId, ?string $gate): string
+    public function __construct(private TicketToken $tokens) {}
+
+    public function execute(int $organizationId, int $eventId, string $publicId, ?int $verifierId, ?string $gate, ?string $token = null): string
     {
-        return DB::transaction(function () use ($organizationId, $eventId, $publicId, $verifierId, $gate) {
+        return DB::transaction(function () use ($organizationId, $eventId, $publicId, $verifierId, $gate, $token) {
+            if ($token !== null) {
+                $verifiedId = $this->tokens->verify($token);
+                if ($verifiedId === null || !hash_equals($verifiedId, $publicId)) return 'invalid';
+            }
             $ticket = Ticket::query()->where('public_id',$publicId)->lockForUpdate()->first();
+            if ($ticket && $token !== null && !hash_equals($ticket->secret_hash, hash('sha256', $token))) $ticket = null;
             $result = 'invalid';
             if ($ticket && $ticket->organization_id === $organizationId && $ticket->event_id === $eventId) {
                 $result = match ($ticket->status) {

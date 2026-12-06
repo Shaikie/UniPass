@@ -9,6 +9,7 @@ use App\Models\Event;
 use App\Models\TicketCategory;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\DB;
 use App\Models\User;
 use Inertia\Inertia;
 
@@ -61,6 +62,8 @@ class PlatformController extends Controller
     public function purchase(Request $request, TicketCategory $category, PurchaseTicket $purchase)
     {
         abort_unless(Auth::check(), 401);
+        $category->loadMissing('event');
+        abort_unless($category->event && DB::table('memberships')->where('organization_id', $category->event->organization_id)->where('user_id', Auth::id())->where('status', 'active')->exists(), 403);
         $data = $request->validate(['quantity'=>'required|integer|min:1|max:50']);
         $key = $request->header('Idempotency-Key') ?: $request->input('idempotency_key');
         abort_if(!$key || strlen($key) > 120, 422, 'Idempotency-Key is required.');
@@ -70,8 +73,9 @@ class PlatformController extends Controller
     public function scan(Request $request, Event $event, ScanTicket $scanner)
     {
         abort_unless(Auth::check(), 401);
-        $data = $request->validate(['public_id'=>'required|string','gate'=>'nullable|string|max:80']);
-        return response()->json(['result'=>$scanner->execute($event->organization_id, $event->id, $data['public_id'], Auth::id(), $data['gate'] ?? null)]);
+        abort_unless(DB::table('memberships')->where('organization_id', $event->organization_id)->where('user_id', Auth::id())->where('status', 'active')->exists(), 403);
+        $data = $request->validate(['public_id'=>'required|string','token'=>'nullable|string|max:300','gate'=>'nullable|string|max:80']);
+        return response()->json(['result'=>$scanner->execute($event->organization_id, $event->id, $data['public_id'], Auth::id(), $data['gate'] ?? null, $data['token'] ?? null)]);
     }
 
     public function contribute(Request $request, Campaign $campaign, MakeContribution $contribute)

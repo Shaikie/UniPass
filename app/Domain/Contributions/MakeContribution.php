@@ -17,6 +17,9 @@ final class MakeContribution
     {
         if ($amountMinor < 1) throw new \InvalidArgumentException('Contribution must be positive.');
         return DB::transaction(function () use ($campaign, $userId, $amountMinor, $anonymous, $idempotencyKey) {
+            $campaign->refresh();
+            if ($campaign->status !== 'published' || ($campaign->deadline && now()->isAfter($campaign->deadline))) throw new \RuntimeException('This campaign is not accepting contributions.');
+            if ($campaign->fixed_amount_minor !== null && $campaign->fixed_amount_minor !== $amountMinor) throw new \InvalidArgumentException('This campaign requires a fixed contribution amount.');
             $existing = PaymentIntent::query()->where('idempotency_key',$idempotencyKey)->first();
             if ($existing?->contribution_id) return Contribution::findOrFail($existing->contribution_id);
             $fee = $this->fees->commission($amountMinor, 0);
