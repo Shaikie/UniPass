@@ -2,6 +2,7 @@
 namespace App\Domain\Ticketing;
 
 use App\Domain\Fees\FeeEngine;
+use App\Domain\Ledger\PostLedgerTransaction;
 use App\Domain\Payments\SandboxGateway;
 use App\Models\Order;
 use App\Models\OrderItem;
@@ -13,7 +14,7 @@ use Illuminate\Support\Str;
 
 final class PurchaseTicket
 {
-    public function __construct(private FeeEngine $fees, private SandboxGateway $gateway) {}
+    public function __construct(private FeeEngine $fees, private SandboxGateway $gateway, private PostLedgerTransaction $ledger) {}
 
     public function execute(int $userId, TicketCategory $category, int $quantity, string $idempotencyKey): Order
     {
@@ -31,6 +32,11 @@ final class PurchaseTicket
             $payment = PaymentIntent::create(['organization_id'=>$event->organization_id,'order_id'=>$order->id,'idempotency_key'=>$idempotencyKey,'provider'=>'sandbox','status'=>'pending','amount_minor'=>$order->total_minor,'fee_minor'=>$fee,'net_minor'=>$subtotal,'currency'=>$category->currency]);
             $result = $this->gateway->initiate($payment->amount_minor, $payment->currency, $idempotencyKey);
             $payment->update(['provider_reference'=>$result['reference'],'status'=>'confirmed']);
+            $cash = (int) DB::table('ledger_accounts')->where(['organization_id'=>$event->organization_id,'code'=>'CASH_CLEARING'])->value('id');
+            $organizer = (int) DB::table('ledger_accounts')->where(['organization_id'=>$event->organization_id,'code'=>'ORGANIZER_FUNDS'])->value('id');
+            $revenue = (int) DB::table('ledger_accounts')->where(['organization_id'=>$event->organization_id,'code'=>'PLATFORM_REVENUE'])->value('id');
+            if ($cash && $organizer) $this->ledger->execute($event->organization_id, 'Ticket payment '.$order->public_id, $cash, $organizer, $order->subtotal_minor, $order->currency);
+            if ($cash && $revenue && $order->fee_minor > 0) $this->ledger->execute($event->organization_id, 'Platform fee '.$order->public_id, $cash, $revenue, $order->fee_minor, $order->currency);
             $category->increment('sold', $quantity);
             for ($i=0; $i<$quantity; $i++) Ticket::create(['organization_id'=>$event->organization_id,'event_id'=>$event->id,'order_id'=>$order->id,'user_id'=>$userId,'public_id'=>(string) Str::ulid(),'secret_hash'=>hash('sha256', Str::random(64)),'status'=>'valid']);
             return $order->fresh(['items','tickets']);
