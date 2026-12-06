@@ -26,7 +26,9 @@ final class PurchaseTicket
             $category = TicketCategory::query()->whereKey($category->id)->lockForUpdate()->firstOrFail();
             $event = $category->event;
             if (!$event || !in_array($event->status, ['published', 'registration_open', 'ongoing'], true)) throw new \RuntimeException('This event is not accepting ticket purchases.');
-            if (!$category->active || ($category->sales_start && now()->isBefore($category->sales_start)) || ($category->sales_end && now()->isAfter($category->sales_end)) || $category->sold + $quantity > $category->inventory) throw new \RuntimeException('Tickets are unavailable.');
+            DB::table('reservations')->where('ticket_category_id',$category->id)->where('status','held')->where('expires_at','<=',now())->update(['status'=>'expired','updated_at'=>now()]);
+            $held = (int) DB::table('reservations')->where('ticket_category_id',$category->id)->where('status','held')->where('expires_at','>',now())->sum('quantity');
+            if (!$category->active || ($category->sales_start && now()->isBefore($category->sales_start)) || ($category->sales_end && now()->isAfter($category->sales_end)) || $category->sold + $held + $quantity > $category->inventory) throw new \RuntimeException('Tickets are unavailable.');
             $subtotal = $category->price_minor * $quantity;
             $fee = $this->fees->commission($subtotal, 500);
             $order = Order::create(['organization_id'=>$event->organization_id,'event_id'=>$event->id,'user_id'=>$userId,'public_id'=>(string) Str::ulid(),'status'=>'paid','subtotal_minor'=>$subtotal,'fee_minor'=>$fee,'total_minor'=>$subtotal+$fee,'currency'=>$category->currency]);

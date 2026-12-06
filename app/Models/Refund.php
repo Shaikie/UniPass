@@ -1,0 +1,10 @@
+<?php
+namespace App\Models;
+
+use Illuminate\Database\Eloquent\Model;
+
+class Refund extends Model
+{
+    protected $fillable = ['organization_id','payment_intent_id','amount_minor','currency','status','requested_by','approved_by'];
+    protected $casts = ['amount_minor'=>'integer'];
+}

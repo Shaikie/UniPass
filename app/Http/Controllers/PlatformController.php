@@ -3,9 +3,12 @@ namespace App\Http\Controllers;
 
 use App\Domain\Checkin\ScanTicket;
 use App\Domain\Contributions\MakeContribution;
+use App\Domain\Payments\RefundPayment;
+use App\Domain\Ticketing\HoldTickets;
 use App\Domain\Ticketing\PurchaseTicket;
 use App\Models\Campaign;
 use App\Models\Event;
+use App\Models\PaymentIntent;
 use App\Models\TicketCategory;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -70,6 +73,15 @@ class PlatformController extends Controller
         return response()->json($purchase->execute((int) Auth::id(), $category, (int) $data['quantity'], $key), 201);
     }
 
+    public function reserve(Request $request, TicketCategory $category, HoldTickets $hold)
+    {
+        abort_unless(Auth::check(), 401);
+        $category->loadMissing('event');
+        abort_unless($category->event && DB::table('memberships')->where('organization_id', $category->event->organization_id)->where('user_id', Auth::id())->where('status', 'active')->exists(), 403);
+        $data = $request->validate(['quantity'=>'required|integer|min:1|max:50']);
+        return response()->json($hold->execute((int) Auth::id(), $category, (int) $data['quantity']), 201);
+    }
+
     public function scan(Request $request, Event $event, ScanTicket $scanner)
     {
         abort_unless(Auth::check(), 401);
@@ -84,6 +96,16 @@ class PlatformController extends Controller
         $key = $request->header('Idempotency-Key') ?: $request->input('idempotency_key');
         abort_if(!$key || strlen($key) > 120, 422, 'Idempotency-Key is required.');
         return response()->json($contribute->execute($campaign, Auth::id(), (int) $data['amount_minor'], (bool) ($data['anonymous'] ?? false), $key), 201);
+    }
+
+    public function refund(Request $request, PaymentIntent $payment, RefundPayment $refund)
+    {
+        abort_unless(Auth::check(), 401);
+        $ownsOrder = $payment->order_id && DB::table('orders')->where('id', $payment->order_id)->where('user_id', Auth::id())->exists();
+        $ownsContribution = $payment->contribution_id && DB::table('contributions')->where('id', $payment->contribution_id)->where('user_id', Auth::id())->exists();
+        abort_unless($ownsOrder || $ownsContribution, 403);
+        $data = $request->validate(['amount_minor'=>'required|integer|min:1']);
+        return response()->json($refund->execute((int) Auth::id(), $payment, (int) $data['amount_minor']), 201);
     }
 
     public function dashboard()
