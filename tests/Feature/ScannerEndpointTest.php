@@ -32,6 +32,16 @@ it('rejects unauthorized scanners and never links a foreign ticket to a check-in
         $this->postJson('/api/events/'.$eventA.'/scan',['public_id'=>$suffix])->assertOk()->assertJson(['result'=>'invalid']);
         $this->assertDatabaseHas('checkins',['organization_id'=>$a,'event_id'=>$eventA,'ticket_id'=>null,'result'=>'invalid']);
         $this->assertDatabaseHas('tickets',['id'=>$ticket,'status'=>'valid']);
+        $localId = (string) Str::uuid();
+        $localOrder = DB::table('orders')->insertGetId(['organization_id'=>$a,'event_id'=>$eventA,'user_id'=>$user->id,'public_id'=>$localId]);
+        $localTicket = DB::table('tickets')->insertGetId(['organization_id'=>$a,'event_id'=>$eventA,'order_id'=>$localOrder,'public_id'=>$localId,'secret_hash'=>hash('sha256','local')]);
+        $this->postJson('/api/events/'.$eventA.'/scan',['public_id'=>$localId])->assertOk()->assertJson(['result'=>'valid']);
+        $this->assertDatabaseHas('tickets',['id'=>$localTicket,'status'=>'used']);
+        $this->postJson('/api/events/'.$eventA.'/scan',['public_id'=>$localId])->assertOk()->assertJson(['result'=>'already_used']);
+        $this->assertDatabaseHas('checkins',['organization_id'=>$a,'event_id'=>$eventA,'ticket_id'=>$localTicket,'result'=>'valid']);
+        $this->assertDatabaseHas('checkins',['organization_id'=>$a,'event_id'=>$eventA,'ticket_id'=>$localTicket,'result'=>'already_used']);
+        expect(DB::table('checkins')->where('ticket_id',$localTicket)->where('result','valid')->count())->toBe(1);
+
     } finally {
         DB::rollBack();
     }
