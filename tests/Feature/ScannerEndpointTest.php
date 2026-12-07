@@ -5,6 +5,9 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 
 it('rejects unauthorized scanners and never links a foreign ticket to a check-in', function () {
+    // Supply a real session CSRF token; keep production middleware enabled.
+    $csrf = Str::random(40);
+    $this->withSession(['_token' => $csrf])->withHeader('X-CSRF-TOKEN', $csrf);
     DB::beginTransaction();
     try {
         $suffix = (string) Str::uuid();
