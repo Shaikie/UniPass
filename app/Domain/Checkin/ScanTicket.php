@@ -24,7 +24,8 @@ final class ScanTicket
                     'cancelled' => 'cancelled',
                     'expired' => 'expired',
                     'used' => 'already_used',
-                    default => 'valid',
+                    'valid' => 'valid',
+                    default => 'invalid',
                 };
                 if ($result === 'valid') $ticket->update(['status'=>'used','used_at'=>now(),'used_gate'=>$gate]);
             }
