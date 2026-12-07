@@ -16,7 +16,7 @@ final class ScanTicket
                 $verifiedId = $this->tokens->verify($token);
                 if ($verifiedId === null || !hash_equals($verifiedId, $publicId)) return 'invalid';
             }
-            $ticket = Ticket::query()->where('public_id',$publicId)->lockForUpdate()->first();
+            $ticket = Ticket::query()->where('organization_id', $organizationId)->where('event_id', $eventId)->where('public_id',$publicId)->lockForUpdate()->first();
             if ($ticket && $token !== null && !hash_equals($ticket->secret_hash, hash('sha256', $token))) $ticket = null;
             $result = 'invalid';
             if ($ticket && $ticket->organization_id === $organizationId && $ticket->event_id === $eventId) {

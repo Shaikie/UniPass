@@ -28,3 +28,7 @@ Status meanings: **Verified and functional** means covered by the passing CI wor
 | Pest/Larastan/Pint/frontend CI | Verified and functional | GitHub Actions passes on `main`; coverage depth must continue to grow. |
 
 This document is intentionally honest: schema presence is not treated as feature completion.
+
+## Scanner authorization increment
+
+Scanner endpoint requires an active organization-scoped `tickets.scan` role assignment; membership alone is insufficient. Ticket lookup is restricted to the requested organization and event before recording check-in. Scanner role provisioning and database-backed authorization tests remain required; this increment is not verified until CI and functional tests pass.
