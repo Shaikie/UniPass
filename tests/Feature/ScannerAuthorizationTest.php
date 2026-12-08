@@ -24,6 +24,10 @@ it('requires an active tenant-specific scanner assignment', function () {
         expect($auth->allows($user,'tickets.scan'))->toBeFalse();
         $assignment = DB::table('role_assignments')->insertGetId(['organization_id'=>$a,'user_id'=>$user,'role_id'=>$role,'starts_at'=>now()->subMinute()]);
         expect($auth->allows($user,'tickets.scan'))->toBeTrue();
+        DB::table('roles')->where('id',$role)->update(['guard_name'=>'api']);
+        expect($auth->allows($user,'tickets.scan'))->toBeFalse();
+        DB::table('roles')->where('id',$role)->update(['guard_name'=>'web']);
+        expect($auth->allows($user,'tickets.scan'))->toBeTrue();
         $context->activate($b);
         expect($auth->allows($user,'tickets.scan'))->toBeFalse();
         $context->activate($a);
