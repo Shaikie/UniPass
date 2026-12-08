@@ -23,3 +23,4 @@ Route::post('/api/handovers/{handover}/accept', [PlatformController::class, 'acc
 Route::get('/api/notifications', [PlatformController::class, 'notifications'])->middleware('auth');
 Route::post('/api/notifications/{notification}/read', [PlatformController::class, 'readNotification'])->middleware('auth');
 Route::put('/api/notification-preferences', [PlatformController::class, 'notificationPreference'])->middleware(['auth','throttle:checkout']);
+Route::post('/api/events/{event}/seat-holds', [PlatformController::class, 'holdSeat'])->middleware(['auth','throttle:checkout']);
