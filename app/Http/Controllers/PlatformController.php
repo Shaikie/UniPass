@@ -23,6 +23,7 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use App\Models\User;
+use App\Domain\Organizations\TenantContext;
 use Inertia\Inertia;
 
 class PlatformController extends Controller
@@ -254,6 +255,19 @@ class PlatformController extends Controller
     {
         abort_unless(Auth::check(), 401);
         $user = Auth::user();
+
+        // Activate tenant context from the user's active membership before querying
+        // tenant-scoped models (e.g. Membership uses the BelongsToOrganization scope).
+        $membership = DB::table('memberships')
+            ->join('organizations', 'organizations.id', '=', 'memberships.organization_id')
+            ->where('memberships.user_id', $user->id)
+            ->where('memberships.status', 'active')
+            ->where('organizations.status', 'active')
+            ->first();
+        abort_unless($membership, 403, 'No active organization membership.');
+
+        app(TenantContext::class)->activate((int) $membership->organization_id);
+
         return Inertia::render('Dashboard', ['user'=>$user->only(['id','name','email']), 'orders'=>$user->orders()->with(['items','tickets'])->latest()->limit(20)->get(), 'memberships'=>$user->memberships()->with('organization')->where('status','active')->get()]);
     }
 }

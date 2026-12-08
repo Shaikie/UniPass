@@ -1,0 +1,12 @@
+# Local development override for Fedora SELinux (Enforcing).
+# Adds the :z shared SELinux label to bind mounts so container processes
+# can read/write the repository bind-mounted into /app without disabling SELinux.
+services:
+  app:
+    user: "1000:1000"
+    volumes: [".:/app:z"]
+  frontend:
+    user: "1000:1000"
+    volumes: [".:/app:z"]
+  nginx:
+    volumes: [".:/app:ro,z", "./docker/nginx.conf:/etc/nginx/conf.d/default.conf:ro,z"]
