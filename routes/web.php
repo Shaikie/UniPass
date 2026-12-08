@@ -11,6 +11,9 @@ Route::post('/login', [PlatformController::class, 'login'])->middleware('throttl
 Route::post('/register', [PlatformController::class, 'register'])->middleware('throttle:login')->name('register');
 Route::post('/logout', [PlatformController::class, 'logout'])->middleware('auth');
 Route::get('/dashboard', [PlatformController::class, 'dashboard'])->middleware('auth');
+Route::get('/api/student-verifications', [PlatformController::class, 'studentVerificationStatus'])->middleware('auth');
+Route::post('/api/student-verifications', [PlatformController::class, 'submitStudentVerification'])->middleware(['auth','throttle:checkout']);
+Route::post('/api/student-verifications/{verification}/review', [PlatformController::class, 'reviewStudentVerification'])->middleware(['auth','throttle:checkout']);
 Route::post('/api/ticket-categories/{category}/purchase', [PlatformController::class, 'purchase'])->middleware(['auth','throttle:checkout']);
 Route::post('/api/ticket-categories/{category}/reserve', [PlatformController::class, 'reserve'])->middleware(['auth','throttle:checkout']);
 Route::post('/api/events/{event}/scan', [PlatformController::class, 'scan'])->middleware(['auth','throttle:scan']);
