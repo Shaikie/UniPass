@@ -8,6 +8,8 @@ final class OrganizationAuthorization {
  return DB::table('role_assignments as a')
  ->join('memberships as m',function($join){$join->on('m.organization_id','=','a.organization_id')->on('m.user_id','=','a.user_id');})
  ->join('organizations as o','o.id','=','a.organization_id')
+ ->join('roles as r',function($join){$join->on('r.id','=','a.role_id')->on('r.organization_id','=','a.organization_id');})
+ ->where('r.guard_name','web')
  ->join('role_has_permissions as rp','rp.role_id','=','a.role_id')
  ->join('permissions as p','p.id','=','rp.permission_id')
  ->leftJoin('leadership_terms as t',function($join){$join->on('t.id','=','a.term_id')->on('t.organization_id','=','a.organization_id');})

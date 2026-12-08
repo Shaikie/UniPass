@@ -133,7 +133,13 @@ class PlatformController extends Controller
     public function scan(Request $request, Event $event, ScanTicket $scanner)
     {
         abort_unless(Auth::check(), 401);
-        abort_unless(DB::table('memberships')->where('organization_id', $event->organization_id)->where('user_id', Auth::id())->where('status', 'active')->exists(), 403);
+        $context = app(\App\Domain\Organizations\TenantContext::class);
+        $context->activate((int) $event->organization_id);
+        try {
+            abort_unless(app(\App\Domain\Organizations\OrganizationAuthorization::class)->allows((int) Auth::id(), 'tickets.scan'), 403);
+        } finally {
+            $context->clear();
+        }
         $data = $request->validate(['public_id'=>'required|string','token'=>'nullable|string|max:300','gate'=>'nullable|string|max:80']);
         return response()->json(['result'=>$scanner->execute($event->organization_id, $event->id, $data['public_id'], Auth::id(), $data['gate'] ?? null, $data['token'] ?? null)]);
     }
