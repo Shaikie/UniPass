@@ -13,5 +13,8 @@ The application currently exposes the following HTTP endpoints through Laravel w
 - `POST /api/expenses/{expense}/decision` — authenticated approval or rejection; the creator is forbidden from deciding their own expense.
 - `POST /api/handovers` — authenticated leadership handover creation for an active successor.
 - `POST /api/handovers/{handover}/accept` — only the designated successor can accept.
+- `GET /api/notifications` — authenticated paginated in-app notifications for the current user.
+- `POST /api/notifications/{notification}/read` — marks only the current user’s notification as read.
+- `PUT /api/notification-preferences` — updates one of the `in_app`, `email`, `sms`, or `push` channel preferences.
 
 All amounts are integer minor units. Public discovery hides pending or unpublished records. Payment confirmation is server-side through the sandbox adapter; frontend callbacks are not payment truth.
