@@ -17,5 +17,9 @@ The application currently exposes the following HTTP endpoints through Laravel w
 - `POST /api/notifications/{notification}/read` — marks only the current user’s notification as read.
 - `PUT /api/notification-preferences` — updates one of the `in_app`, `email`, `sms`, or `push` channel preferences.
 - `POST /api/events/{event}/seat-holds` — authenticated Redis-locked ten-minute hold for an available event seat; requires `seat_id`.
+- `POST /api/events` and `PATCH /api/events/{event}` — organization-member event management with lifecycle validation.
+- `POST /api/events/{event}/publish` — publishes a valid draft event.
+- `POST /api/campaigns` — organization-member campaign creation.
+- `POST /api/campaigns/{campaign}/publish` and `/close` — campaign lifecycle transitions.
 
 All amounts are integer minor units. Public discovery hides pending or unpublished records. Payment confirmation is server-side through the sandbox adapter; frontend callbacks are not payment truth.

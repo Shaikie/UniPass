@@ -24,3 +24,9 @@ Route::get('/api/notifications', [PlatformController::class, 'notifications'])->
 Route::post('/api/notifications/{notification}/read', [PlatformController::class, 'readNotification'])->middleware('auth');
 Route::put('/api/notification-preferences', [PlatformController::class, 'notificationPreference'])->middleware(['auth','throttle:checkout']);
 Route::post('/api/events/{event}/seat-holds', [PlatformController::class, 'holdSeat'])->middleware(['auth','throttle:checkout']);
+Route::post('/api/events', [PlatformController::class, 'createEvent'])->middleware(['auth','throttle:checkout']);
+Route::patch('/api/events/{event}', [PlatformController::class, 'updateEvent'])->middleware(['auth','throttle:checkout']);
+Route::post('/api/events/{event}/publish', [PlatformController::class, 'publishEvent'])->middleware(['auth','throttle:checkout']);
+Route::post('/api/campaigns', [PlatformController::class, 'createCampaign'])->middleware(['auth','throttle:checkout']);
+Route::post('/api/campaigns/{campaign}/publish', [PlatformController::class, 'publishCampaign'])->middleware(['auth','throttle:checkout']);
+Route::post('/api/campaigns/{campaign}/close', [PlatformController::class, 'closeCampaign'])->middleware(['auth','throttle:checkout']);
