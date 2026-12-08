@@ -3,6 +3,8 @@ namespace App\Http\Controllers;
 
 use App\Domain\Checkin\ScanTicket;
 use App\Domain\Contributions\MakeContribution;
+use App\Domain\Contributions\ManageCampaigns;
+use App\Domain\Events\ManageEvents;
 use App\Domain\Expenses\ApproveExpense;
 use App\Domain\Expenses\RequestExpense;
 use App\Domain\Handover\TransferLeadership;
@@ -168,6 +170,45 @@ class PlatformController extends Controller
         abort_unless(DB::table('memberships')->where('organization_id', DB::table('events')->where('id',$event)->value('organization_id'))->where('user_id', Auth::id())->where('status','active')->exists(), 403);
         $data = $request->validate(['seat_id'=>'required|integer|min:1']);
         return response()->json($holdSeat->execute($event, (int) $data['seat_id'], (int) Auth::id()), 201);
+    }
+
+    public function createEvent(Request $request, ManageEvents $events)
+    {
+        abort_unless(Auth::check(), 401);
+        $data = $request->validate(['organization_id'=>'required|integer|min:1','title'=>'required|string|max:180','slug'=>'required|string|max:180','description'=>'nullable|string','venue'=>'nullable|string|max:180','starts_at'=>'required|date','ends_at'=>'required|date|after:starts_at','visibility'=>'sometimes|in:public,private,restricted','capacity'=>'nullable|integer|min:1','currency'=>'sometimes|string|size:3']);
+        return response()->json($events->create((int) $data['organization_id'], (int) Auth::id(), $data), 201);
+    }
+
+    public function updateEvent(Request $request, Event $event, ManageEvents $events)
+    {
+        abort_unless(Auth::check(), 401);
+        $data = $request->validate(['title'=>'sometimes|string|max:180','description'=>'nullable|string','venue'=>'nullable|string|max:180','starts_at'=>'sometimes|date','ends_at'=>'sometimes|date','visibility'=>'sometimes|in:public,private,restricted','capacity'=>'nullable|integer|min:1']);
+        return response()->json($events->update($event, (int) Auth::id(), $data));
+    }
+
+    public function publishEvent(Event $event, ManageEvents $events)
+    {
+        abort_unless(Auth::check(), 401);
+        return response()->json($events->publish($event, (int) Auth::id()));
+    }
+
+    public function createCampaign(Request $request, ManageCampaigns $campaigns)
+    {
+        abort_unless(Auth::check(), 401);
+        $data = $request->validate(['organization_id'=>'required|integer|min:1','title'=>'required|string|max:180','description'=>'nullable|string','target_minor'=>'nullable|integer|min:1','fixed_amount_minor'=>'nullable|integer|min:1','deadline'=>'nullable|date','allow_anonymous'=>'sometimes|boolean','currency'=>'sometimes|string|size:3']);
+        return response()->json($campaigns->create((int) $data['organization_id'], (int) Auth::id(), $data), 201);
+    }
+
+    public function publishCampaign(Campaign $campaign, ManageCampaigns $campaigns)
+    {
+        abort_unless(Auth::check(), 401);
+        return response()->json($campaigns->publish($campaign, (int) Auth::id()));
+    }
+
+    public function closeCampaign(Campaign $campaign, ManageCampaigns $campaigns)
+    {
+        abort_unless(Auth::check(), 401);
+        return response()->json($campaigns->close($campaign, (int) Auth::id()));
     }
 
     public function dashboard()
