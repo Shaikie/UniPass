@@ -7,6 +7,7 @@ use App\Domain\Expenses\ApproveExpense;
 use App\Domain\Expenses\RequestExpense;
 use App\Domain\Handover\TransferLeadership;
 use App\Domain\Notifications\NotifyUser;
+use App\Domain\Seating\HoldSeat;
 use App\Domain\Payments\RefundPayment;
 use App\Domain\Ticketing\HoldTickets;
 use App\Domain\Ticketing\PurchaseTicket;
@@ -159,6 +160,14 @@ class PlatformController extends Controller
         $data = $request->validate(['channel'=>'required|in:in_app,email,sms,push','enabled'=>'required|boolean']);
         $notify->setPreference((int) Auth::id(), $data['channel'], (bool) $data['enabled']);
         return response()->json(['channel'=>$data['channel'],'enabled'=>(bool) $data['enabled']]);
+    }
+
+    public function holdSeat(Request $request, int $event, HoldSeat $holdSeat)
+    {
+        abort_unless(Auth::check(), 401);
+        abort_unless(DB::table('memberships')->where('organization_id', DB::table('events')->where('id',$event)->value('organization_id'))->where('user_id', Auth::id())->where('status','active')->exists(), 403);
+        $data = $request->validate(['seat_id'=>'required|integer|min:1']);
+        return response()->json($holdSeat->execute($event, (int) $data['seat_id'], (int) Auth::id()), 201);
     }
 
     public function dashboard()
