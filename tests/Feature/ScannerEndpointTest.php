@@ -29,13 +29,17 @@ it('rejects unauthorized scanners and never links a foreign ticket to a check-in
         DB::table('role_has_permissions')->insert(['role_id'=>$role,'permission_id'=>$permission]);
         DB::table('role_assignments')->insert(['organization_id'=>$a,'user_id'=>$user->id,'role_id'=>$role,'starts_at'=>now()->subMinute()]);
         $this->postJson('/api/events/'.$eventB.'/scan',['public_id'=>$suffix])->assertForbidden();
-        $this->postJson('/api/events/'.$eventA.'/scan',['public_id'=>$suffix])->assertOk()->assertJson(['result'=>'invalid']);
+        $foreignToken = app(\App\Domain\Checkin\TicketToken::class)->issue($suffix);
+        $this->postJson('/api/events/'.$eventA.'/scan',['public_id'=>$suffix,'token'=>$foreignToken])->assertOk()->assertJson(['result'=>'invalid']);
         $this->assertDatabaseHas('checkins',['organization_id'=>$a,'event_id'=>$eventA,'ticket_id'=>null,'result'=>'invalid']);
         $this->assertDatabaseHas('tickets',['id'=>$ticket,'status'=>'valid']);
         $localId = (string) Str::uuid();
         $localToken = app(\App\Domain\Checkin\TicketToken::class)->issue($localId);
         $localOrder = DB::table('orders')->insertGetId(['organization_id'=>$a,'event_id'=>$eventA,'user_id'=>$user->id,'public_id'=>$localId]);
         $localTicket = DB::table('tickets')->insertGetId(['organization_id'=>$a,'event_id'=>$eventA,'order_id'=>$localOrder,'public_id'=>$localId,'secret_hash'=>hash('sha256',$localToken)]);
+        $this->postJson('/api/events/'.$eventA.'/scan',['public_id'=>$localId])->assertOk()->assertJson(['result'=>'invalid']);
+        $this->postJson('/api/events/'.$eventA.'/scan',['public_id'=>$localId,'token'=>$foreignToken])->assertOk()->assertJson(['result'=>'invalid']);
+        $this->assertDatabaseHas('tickets',['id'=>$localTicket,'status'=>'valid']);
         $this->postJson('/api/events/'.$eventA.'/scan',['public_id'=>$localId,'token'=>$localToken])->assertOk()->assertJson(['result'=>'valid']);
         $this->assertDatabaseHas('tickets',['id'=>$localTicket,'status'=>'used']);
         $this->postJson('/api/events/'.$eventA.'/scan',['public_id'=>$localId,'token'=>$localToken])->assertOk()->assertJson(['result'=>'already_used']);
