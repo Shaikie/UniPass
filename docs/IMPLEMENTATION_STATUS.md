@@ -18,7 +18,7 @@ Status meanings: **Verified and functional** means covered by the passing CI wor
 | Ledger | Implemented but unverified | Balanced posting service exists; reversal/integrity/reporting tests remain. |
 | Check-in | Implemented but unverified | Transactional anti-replay scan exists; QR signing, offline sync, PWA camera and exports remain. |
 | Seating/reservations/holds | Implemented but unverified | Redis-backed ticket holds, expiry job, and oversell guard exist; assigned-seat selection remains. |
-| Expenses/settlements/handovers | Partially implemented | Later-phase schema exists; separation-of-duties workflows remain. |
+| Expenses/settlements/handovers | Implemented but unverified | Expense request/decision and leadership handover create/accept actions enforce membership and separation of duties; settlements and runtime authorization tests remain. |
 | Notifications | Partially implemented | Preference schema exists; channels and queued delivery remain. |
 | Plans/subscriptions/usage metrics | Partially implemented | Schema and pay-as-you-go seed exist; entitlement enforcement remains. |
 | Marketplace/vendors | Not implemented | No domain workflow yet. |
