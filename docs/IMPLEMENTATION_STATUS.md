@@ -19,7 +19,7 @@ Status meanings: **Verified and functional** means covered by the passing CI wor
 | Check-in | Implemented but unverified | Transactional anti-replay scan exists; QR signing, offline sync, PWA camera and exports remain. |
 | Seating/reservations/holds | Implemented but unverified | Redis-backed ticket holds, expiry job, and oversell guard exist; assigned-seat selection remains. |
 | Expenses/settlements/handovers | Implemented but unverified | Expense request/decision and leadership handover create/accept actions enforce membership and separation of duties; settlements and runtime authorization tests remain. |
-| Notifications | Partially implemented | Preference schema exists; channels and queued delivery remain. |
+| Notifications | Implemented but unverified | Durable in-app notifications, read state, mandatory security/financial delivery, and channel preferences exist; email/SMS/push adapters and queued delivery remain. |
 | Plans/subscriptions/usage metrics | Partially implemented | Schema and pay-as-you-go seed exist; entitlement enforcement remains. |
 | Marketplace/vendors | Not implemented | No domain workflow yet. |
 | Analytics/certificates/public API | Not implemented | No domain workflow yet. |

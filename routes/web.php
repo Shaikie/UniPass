@@ -20,3 +20,6 @@ Route::post('/api/expenses', [PlatformController::class, 'requestExpense'])->mid
 Route::post('/api/expenses/{expense}/decision', [PlatformController::class, 'approveExpense'])->middleware(['auth','throttle:checkout']);
 Route::post('/api/handovers', [PlatformController::class, 'createHandover'])->middleware(['auth','throttle:checkout']);
 Route::post('/api/handovers/{handover}/accept', [PlatformController::class, 'acceptHandover'])->middleware(['auth','throttle:checkout']);
+Route::get('/api/notifications', [PlatformController::class, 'notifications'])->middleware('auth');
+Route::post('/api/notifications/{notification}/read', [PlatformController::class, 'readNotification'])->middleware('auth');
+Route::put('/api/notification-preferences', [PlatformController::class, 'notificationPreference'])->middleware(['auth','throttle:checkout']);

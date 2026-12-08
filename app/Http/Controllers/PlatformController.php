@@ -6,6 +6,7 @@ use App\Domain\Contributions\MakeContribution;
 use App\Domain\Expenses\ApproveExpense;
 use App\Domain\Expenses\RequestExpense;
 use App\Domain\Handover\TransferLeadership;
+use App\Domain\Notifications\NotifyUser;
 use App\Domain\Payments\RefundPayment;
 use App\Domain\Ticketing\HoldTickets;
 use App\Domain\Ticketing\PurchaseTicket;
@@ -13,6 +14,7 @@ use App\Models\Campaign;
 use App\Models\Event;
 use App\Models\PaymentIntent;
 use App\Models\TicketCategory;
+use App\Models\UserNotification;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
@@ -136,6 +138,27 @@ class PlatformController extends Controller
     {
         abort_unless(Auth::check(), 401);
         return response()->json($transfer->accept($handover, (int) Auth::id()));
+    }
+
+    public function notifications()
+    {
+        abort_unless(Auth::check(), 401);
+        return response()->json(UserNotification::query()->where('user_id', Auth::id())->latest()->paginate(30));
+    }
+
+    public function readNotification(string $notification, NotifyUser $notify)
+    {
+        abort_unless(Auth::check(), 401);
+        $notify->markRead((int) Auth::id(), $notification);
+        return response()->noContent();
+    }
+
+    public function notificationPreference(Request $request, NotifyUser $notify)
+    {
+        abort_unless(Auth::check(), 401);
+        $data = $request->validate(['channel'=>'required|in:in_app,email,sms,push','enabled'=>'required|boolean']);
+        $notify->setPreference((int) Auth::id(), $data['channel'], (bool) $data['enabled']);
+        return response()->json(['channel'=>$data['channel'],'enabled'=>(bool) $data['enabled']]);
     }
 
     public function dashboard()
