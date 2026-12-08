@@ -9,5 +9,9 @@ The application currently exposes the following HTTP endpoints through Laravel w
 - `POST /api/campaigns/{campaign}/contribute` — authenticated sandbox contribution; requires `amount_minor` and an `Idempotency-Key` header.
 - `POST /api/events/{event}/scan` — authenticated scanner operation; requires `public_id` and optionally `gate`.
 - `POST /api/payments/{payment}/refund` — authenticated owner refund request; requires `amount_minor` and posts a ledger reversal.
+- `POST /api/expenses` — authenticated expense request; requires `organization_id`, `description`, and `amount_minor`.
+- `POST /api/expenses/{expense}/decision` — authenticated approval or rejection; the creator is forbidden from deciding their own expense.
+- `POST /api/handovers` — authenticated leadership handover creation for an active successor.
+- `POST /api/handovers/{handover}/accept` — only the designated successor can accept.
 
 All amounts are integer minor units. Public discovery hides pending or unpublished records. Payment confirmation is server-side through the sandbox adapter; frontend callbacks are not payment truth.

@@ -3,6 +3,9 @@ namespace App\Http\Controllers;
 
 use App\Domain\Checkin\ScanTicket;
 use App\Domain\Contributions\MakeContribution;
+use App\Domain\Expenses\ApproveExpense;
+use App\Domain\Expenses\RequestExpense;
+use App\Domain\Handover\TransferLeadership;
 use App\Domain\Payments\RefundPayment;
 use App\Domain\Ticketing\HoldTickets;
 use App\Domain\Ticketing\PurchaseTicket;
@@ -106,6 +109,33 @@ class PlatformController extends Controller
         abort_unless($ownsOrder || $ownsContribution, 403);
         $data = $request->validate(['amount_minor'=>'required|integer|min:1']);
         return response()->json($refund->execute((int) Auth::id(), $payment, (int) $data['amount_minor']), 201);
+    }
+
+    public function requestExpense(Request $request, RequestExpense $requestExpense)
+    {
+        abort_unless(Auth::check(), 401);
+        $data = $request->validate(['organization_id'=>'required|integer|min:1','description'=>'required|string|max:500','amount_minor'=>'required|integer|min:1','currency'=>'sometimes|string|size:3']);
+        return response()->json($requestExpense->execute((int) $data['organization_id'], (int) Auth::id(), $data['description'], (int) $data['amount_minor'], $data['currency'] ?? 'TZS'), 201);
+    }
+
+    public function approveExpense(Request $request, int $expense, ApproveExpense $approveExpense)
+    {
+        abort_unless(Auth::check(), 401);
+        $data = $request->validate(['decision'=>'required|in:approved,rejected','note'=>'nullable|string|max:1000']);
+        return response()->json($approveExpense->execute($expense, (int) Auth::id(), $data['decision'], $data['note'] ?? null));
+    }
+
+    public function createHandover(Request $request, TransferLeadership $transfer)
+    {
+        abort_unless(Auth::check(), 401);
+        $data = $request->validate(['organization_id'=>'required|integer|min:1','to_user_id'=>'required|integer|min:1','payload'=>'sometimes|array']);
+        return response()->json($transfer->create((int) $data['organization_id'], (int) Auth::id(), (int) $data['to_user_id'], $data['payload'] ?? []), 201);
+    }
+
+    public function acceptHandover(int $handover, TransferLeadership $transfer)
+    {
+        abort_unless(Auth::check(), 401);
+        return response()->json($transfer->accept($handover, (int) Auth::id()));
     }
 
     public function dashboard()
