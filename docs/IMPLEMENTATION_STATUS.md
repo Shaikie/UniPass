@@ -6,6 +6,7 @@ Status meanings: **Verified and functional** means covered by the passing CI wor
 |---|---|---|
 | Laravel/Inertia/React/Docker foundation | Verified and functional | CI boots MySQL, migrates, builds frontend, and checks `/up`. |
 | Tenant context and organization memberships | Implemented but unverified | Request-scoped context and membership middleware exist; broader policy coverage is still required. |
+| Student verification submissions and review | Implemented but unverified | Authenticated users can submit institution/student identifiers and authorized reviewers can approve or reject them; institutional registry validation remains external. |
 | Term-aware RBAC | Partially implemented | Schema/query primitive exists; complete policy and UI administration remain. |
 | Audit immutability | Implemented but unverified | Append-only table and recorder exist; broader event coverage remains. |
 | Local registration/login/dashboard | Verified and functional | Inertia pages and session routes are covered by CI boot/build; browser flow coverage remains. |

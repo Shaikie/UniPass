@@ -9,4 +9,5 @@ class User extends \Illuminate\Foundation\Auth\User {
     public function memberships(): HasMany { return $this->hasMany(Membership::class); }
     public function orders(): HasMany { return $this->hasMany(Order::class); }
     public function tickets(): HasMany { return $this->hasMany(Ticket::class); }
+    public function studentVerifications(): HasMany { return $this->hasMany(StudentVerification::class); }
 }

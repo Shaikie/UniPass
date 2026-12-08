@@ -23,3 +23,10 @@ The application currently exposes the following HTTP endpoints through Laravel w
 - `POST /api/campaigns/{campaign}/publish` and `/close` — campaign lifecycle transitions.
 
 All amounts are integer minor units. Public discovery hides pending or unpublished records. Payment confirmation is server-side through the sandbox adapter; frontend callbacks are not payment truth.
+### Student verification
+
+- `GET /api/student-verifications` returns the authenticated user's verification submissions.
+- `POST /api/student-verifications` accepts `institution` and `student_number` and creates a `pending` submission.
+- `POST /api/student-verifications/{verification}/review` accepts `status=approved|rejected` and an optional `review_note`; it is restricted to `admin` and `super-admin` roles.
+
+This workflow records a reviewable institutional claim but does not assert that the identifier exists at an institution. An institutional registry or approved provider remains an external requirement.

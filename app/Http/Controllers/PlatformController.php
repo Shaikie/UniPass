@@ -18,6 +18,7 @@ use App\Models\Event;
 use App\Models\PaymentIntent;
 use App\Models\TicketCategory;
 use App\Models\UserNotification;
+use App\Models\StudentVerification;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
@@ -68,6 +69,44 @@ class PlatformController extends Controller
     public function logout(Request $request)
     {
         Auth::logout(); $request->session()->invalidate(); $request->session()->regenerateToken(); return redirect('/');
+    }
+
+    public function submitStudentVerification(Request $request)
+    {
+        $data = $request->validate([
+            'institution' => 'required|string|max:160',
+            'student_number' => 'required|string|max:120',
+        ]);
+
+        $verification = StudentVerification::create([
+            ...$data,
+            'user_id' => Auth::id(),
+            'status' => 'pending',
+        ]);
+
+        return response()->json($verification, 201);
+    }
+
+    public function studentVerificationStatus()
+    {
+        return response()->json(Auth::user()->studentVerifications()->latest()->get());
+    }
+
+    public function reviewStudentVerification(Request $request, StudentVerification $verification)
+    {
+        abort_unless(Auth::user()->hasAnyRole(['admin', 'super-admin']), 403);
+        $data = $request->validate([
+            'status' => 'required|in:approved,rejected',
+            'review_note' => 'nullable|string|max:1000',
+        ]);
+
+        $verification->update([
+            ...$data,
+            'reviewed_by' => Auth::id(),
+            'reviewed_at' => now(),
+        ]);
+
+        return response()->json($verification->fresh());
     }
 
     public function purchase(Request $request, TicketCategory $category, PurchaseTicket $purchase)
