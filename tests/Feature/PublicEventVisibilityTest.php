@@ -5,7 +5,7 @@ namespace Tests\Feature;
 use App\Models\Event;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
-use Tests\TestCase;
+use Illuminate\Foundation\Testing\TestCase;
 
 class PublicEventVisibilityTest extends TestCase
 {
