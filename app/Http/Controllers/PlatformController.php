@@ -35,14 +35,14 @@ class PlatformController extends Controller
     {
         return Inertia::render('Welcome', [
             'tagline' => __('messages.tagline'),
-            'events' => Event::query()->whereIn('status',['published','registration_open','ongoing'])->with('ticketCategories')->orderBy('starts_at')->limit(12)->get(),
+            'events' => Event::query()->whereIn('status',['published','registration_open','ongoing'])->where('visibility','public')->with('ticketCategories')->orderBy('starts_at')->limit(12)->get(),
             'campaigns' => Campaign::query()->where('status','published')->withSum(['contributions as raised_minor' => fn($q) => $q->where('status','confirmed')], 'amount_minor')->latest()->limit(12)->get(),
         ]);
     }
 
     public function events()
     {
-        return response()->json(Event::query()->whereIn('status',['published','registration_open','ongoing'])->with('ticketCategories')->orderBy('starts_at')->paginate(20));
+        return response()->json(Event::query()->whereIn('status',['published','registration_open','ongoing'])->where('visibility','public')->with('ticketCategories')->orderBy('starts_at')->paginate(20));
     }
 
     public function campaigns()
