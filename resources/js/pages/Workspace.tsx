@@ -79,7 +79,7 @@ function Scanner({events}: {events:Event[]}) {
       if (result !== 'valid') throw new Error(result === 'already_used' ? 'Already checked in. Do not admit a second time.' : `Not accepted: ${result}.`);
       return 'Valid. Attendance recorded.';
     }}>
-      <label className="block text-sm font-medium">Event<select name="event" className={field}>{events.filter(event => event.status !== 'draft').map(event => <option key={event.id} value={event.id}>{event.title}</option>)}</select></label>
+      <div><label htmlFor="checkin-event" className="block text-sm font-medium">Event</label><select id="checkin-event" name="event" className={field}>{events.filter(event => event.status !== 'draft').map(event => <option key={event.id} value={event.id}>{event.title}</option>)}</select></div>
       <Input label="Gate (optional)" name="gate" required={false}/>
       <label className="block text-sm font-medium">Ticket code<textarea name="code" required className={field} value={detected} onChange={event => setDetected(event.target.value)} /></label>
       <button type="button" className="text-sm font-semibold text-teal-800 underline" onClick={() => setVideo(!video)}>{video ? 'Hide image picker' : 'Scan from a photo'}</button>

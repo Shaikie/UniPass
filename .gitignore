@@ -4,3 +4,5 @@
 /public/build/
 /public/hot
 /storage/logs/*.log
+/playwright-report/
+/test-results/

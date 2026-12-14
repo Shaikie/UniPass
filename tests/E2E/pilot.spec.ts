@@ -1,0 +1,115 @@
+import { expect, test, type Page } from '@playwright/test';
+
+const baseURL = process.env.UNIPASS_E2E_URL ?? 'http://127.0.0.1:8000';
+
+async function signIn(page: Page, account: string) {
+  await page.goto('/login');
+  await page.getByLabel('Email').fill(account + '@unipass.test');
+  await page.getByLabel('Password').fill('ChangeMe123!');
+  await page.getByRole('button', {name:'Sign in', exact:true}).click();
+  await expect(page.getByRole('heading', {name:/^Welcome,/})).toBeVisible();
+}
+
+test('mobile student buys and opens a QR ticket; a scanner admits it once', async ({ page, browser }) => {
+  await page.setViewportSize({width:390, height:844});
+  await signIn(page, 'demo');
+  await page.getByRole('link', {name:'Explore campus'}).click();
+  const event = page.getByRole('article').filter({hasText:'CoICT Innovation Week'});
+  await event.getByRole('button', {name:'Get sandbox ticket'}).first().click();
+  await expect(event.getByRole('status')).toContainText('No money was charged.');
+  await event.getByRole('link', {name:'Open ticket wallet'}).click();
+  const ticket = page.getByRole('article').filter({hasText:'CoICT Innovation Week'}).first();
+  await ticket.getByRole('button', {name:'Show ticket code'}).click();
+  await expect(ticket.getByRole('img', {name:'UniPass QR admission ticket'})).toBeVisible();
+  const code = await ticket.locator('code').innerText();
+  expect(code).toMatch(/^v1\.[A-Za-z0-9-]+\.[0-9a-f]{64}$/);
+
+  const scanner = await browser.newPage({ baseURL });
+  try {
+    await signIn(scanner, 'scanner');
+    await scanner.getByRole('link', {name:'CoICT', exact:true}).click();
+    const gate = scanner.getByRole('heading', {name:'Gate check-in'});
+    await expect(gate).toBeVisible();
+    await scanner.getByLabel('Event', {exact:true}).selectOption({label:'CoICT Innovation Week'});
+    await scanner.getByLabel('Ticket code').fill(code);
+    await scanner.getByRole('button', {name:'Validate ticket'}).click();
+    await expect(scanner.getByRole('status')).toContainText('Valid. Attendance recorded.');
+    await scanner.getByLabel('Ticket code').fill(code);
+    await scanner.getByRole('button', {name:'Validate ticket'}).click();
+    await expect(scanner.getByRole('alert')).toContainText('Already checked in.');
+  } finally {
+    await scanner.close();
+  }
+});
+
+test('staff reporting buttons respect role and the finance CSV downloads', async ({ page, browser }) => {
+  await signIn(page,'finance');
+  await page.getByRole('link', {name:'CoICT', exact:true}).click();
+  await page.getByRole('link', {name:'View reports and export CSV'}).click();
+  await expect(page.getByRole('heading',{name:'Sandbox finance'})).toBeVisible();
+  const file = page.waitForEvent('download');
+  await page.getByRole('link', {name:'Download CSV'}).click();
+  await expect((await file).suggestedFilename()).toMatch(/^unipass-report-.*\.csv$/);
+
+  const organizer = await browser.newPage({ baseURL });
+  try {
+    await signIn(organizer,'organizer');
+    await organizer.getByRole('link', {name:'CoICT', exact:true}).click();
+    await organizer.getByRole('link', {name:'View reports and export CSV'}).click();
+    await expect(organizer.getByRole('heading', {name:'Organization reports'})).toBeVisible();
+    await expect(organizer.getByRole('heading', {name:'Sandbox finance'})).toHaveCount(0);
+  } finally {
+    await organizer.close();
+  }
+});
+
+async function postJson(page: Page, path: string, body: Record<string, unknown>, key = '') {
+  return page.evaluate(async ({path, body, key}) => {
+    const csrf = document.cookie.split('; ').find(item => item.startsWith('XSRF-TOKEN='));
+    const headers: Record<string, string> = { Accept:'application/json', 'Content-Type':'application/json' };
+    if (csrf) headers['X-XSRF-TOKEN'] = decodeURIComponent(csrf.slice('XSRF-TOKEN='.length));
+    if (key) headers['Idempotency-Key'] = key;
+    const response = await fetch(path, {method:'POST', headers, body:JSON.stringify(body)});
+    return {status:response.status, data:await response.json()};
+  }, {path, body, key});
+}
+
+test('MySQL prevents overselling the last ticket and double admission under concurrent requests', async ({ page, browser }) => {
+  test.skip(process.env.DB_CONNECTION !== 'mysql', 'Concurrency acceptance requires the MySQL service.');
+  await signIn(page, 'organizer');
+  const workspace = await page.getByRole('link', {name:'CoICT', exact:true}).getAttribute('href');
+  const organization_id = Number(workspace?.split('/').pop());
+  expect(organization_id).toBeGreaterThan(0);
+  const first = new Date(Date.now() + 86_400_000);
+  const last = new Date(Date.now() + 172_800_000);
+  const slug = 'concurrency-' + Date.now();
+  const event = await postJson(page, '/api/events', {organization_id, title:'Last ticket acceptance', slug, starts_at:first.toISOString(), ends_at:last.toISOString(), capacity:1});
+  expect(event.status).toBe(201);
+  const category = await postJson(page, '/api/events/' + event.data.id + '/ticket-categories', {name:'General', price_minor:1000, inventory:1, per_order_limit:1});
+  expect(category.status).toBe(201);
+  expect((await postJson(page,'/api/events/' + event.data.id + '/publish',{})).status).toBe(200);
+
+  const buyer = await browser.newPage({ baseURL });
+  const other = await browser.newPage({ baseURL });
+  try {
+    await Promise.all([signIn(buyer, 'demo'), signIn(other, 'scanner')]);
+    const purchasePath = '/api/ticket-categories/' + category.data.id + '/purchase';
+    const purchases = await Promise.all([
+      postJson(buyer, purchasePath, {quantity:1}, slug + '-first'),
+      postJson(other, purchasePath, {quantity:1}, slug + '-second'),
+    ]);
+    expect(purchases.map(result => result.status).sort()).toEqual([201, 409]);
+    const winner = purchases[0].status === 201 ? buyer : other;
+    await winner.goto('/wallet');
+    const ticket = winner.getByRole('article').filter({hasText:'Last ticket acceptance'});
+    await ticket.getByRole('button', {name:'Show ticket code'}).click();
+    const token = await ticket.locator('code').innerText();
+    const body = {public_id:token.split('.')[1], token};
+    const scanPath = '/api/events/' + event.data.id + '/scan';
+    const scans = await Promise.all([postJson(other, scanPath, body), postJson(other, scanPath, body)]);
+    expect(scans.map(result => result.status)).toEqual([200, 200]);
+    expect(scans.map(result => result.data.result).sort()).toEqual(['already_used','valid']);
+  } finally {
+    await Promise.all([buyer.close(), other.close()]);
+  }
+});

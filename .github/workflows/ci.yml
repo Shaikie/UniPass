@@ -47,11 +47,13 @@ jobs:
       - run: npm ci
       - run: npm run typecheck
       - run: npm run build
-      - name: HTTP smoke test
+      - run: npx playwright install --with-deps chromium
+      - name: Browser acceptance and HTTP smoke test
         run: |
           php artisan db:seed --force
-          php artisan serve --host=127.0.0.1 --port=8000 > /tmp/unipass.log 2>&1 &
+          PHP_CLI_SERVER_WORKERS=4 php artisan serve --host=127.0.0.1 --port=8000 --no-reload > /tmp/unipass.log 2>&1 &
           curl --retry 5 --retry-connrefused --retry-delay 1 --fail http://127.0.0.1:8000/up
           curl --fail http://127.0.0.1:8000/ >/tmp/unipass-home.html
           curl --fail http://127.0.0.1:8000/login >/tmp/unipass-login.html
           grep -q 'CoICT Innovation Week' /tmp/unipass-home.html
+          npm run test:e2e
