@@ -19,6 +19,12 @@ class DatabaseSeeder extends Seeder
         DB::table('users')->updateOrInsert(['email'=>'demo@unipass.test'], ['name'=>'UniPass Demo','password'=>Hash::make('ChangeMe123!'),'email_verified_at'=>$now,'updated_at'=>$now,'created_at'=>$now]);
         $userId = (int) DB::table('users')->where('email','demo@unipass.test')->value('id');
         DB::table('memberships')->updateOrInsert(['organization_id'=>$coictId,'user_id'=>$userId], ['status'=>'active','updated_at'=>$now,'created_at'=>$now]);
+        // Provision the tenant scanner role without granting it to ordinary members.
+        DB::table('permissions')->updateOrInsert(['name'=>'tickets.scan','guard_name'=>'web'], ['updated_at'=>$now]);
+        $permissionId = (int) DB::table('permissions')->where(['name'=>'tickets.scan','guard_name'=>'web'])->value('id');
+        DB::table('roles')->updateOrInsert(['organization_id'=>$coictId,'name'=>'scanner','guard_name'=>'web'], ['updated_at'=>$now]);
+        $scannerRoleId = (int) DB::table('roles')->where(['organization_id'=>$coictId,'name'=>'scanner','guard_name'=>'web'])->value('id');
+        DB::table('role_has_permissions')->insertOrIgnore(['role_id'=>$scannerRoleId,'permission_id'=>$permissionId]);
         foreach ([['CASH_CLEARING','Provider clearing','asset'],['ORGANIZER_FUNDS','Organizer funds','liability'],['PLATFORM_REVENUE','Platform commission revenue','revenue']] as [$code,$name,$type]) {
             DB::table('ledger_accounts')->updateOrInsert(['organization_id'=>$coictId,'code'=>$code], ['name'=>$name,'type'=>$type,'currency'=>'TZS','updated_at'=>$now,'created_at'=>$now]);
         }
