@@ -3,6 +3,8 @@
 namespace App\Providers;
 
 use App\Domain\Organizations\TenantContext;
+use App\Domain\Payments\PaymentGateway;
+use App\Domain\Payments\SandboxGateway;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\RateLimiter;
@@ -13,6 +15,7 @@ class AppServiceProvider extends ServiceProvider
     public function register(): void
     {
         $this->app->scoped(TenantContext::class);
+        $this->app->bind(PaymentGateway::class, SandboxGateway::class);
     }
 
     public function boot(): void

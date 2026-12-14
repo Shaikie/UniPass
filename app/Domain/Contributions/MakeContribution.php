@@ -5,7 +5,7 @@ namespace App\Domain\Contributions;
 use App\Domain\Fees\FeeEngine;
 use App\Domain\Ledger\PilotAccounts;
 use App\Domain\Ledger\PostLedgerTransaction;
-use App\Domain\Payments\SandboxGateway;
+use App\Domain\Payments\PaymentGateway;
 use App\Models\Campaign;
 use App\Models\Contribution;
 use App\Models\PaymentIntent;
@@ -14,7 +14,7 @@ use Illuminate\Support\Str;
 
 final class MakeContribution
 {
-    public function __construct(private FeeEngine $fees, private SandboxGateway $gateway, private PostLedgerTransaction $ledger) {}
+    public function __construct(private FeeEngine $fees, private PaymentGateway $gateway, private PostLedgerTransaction $ledger) {}
 
     public function execute(Campaign $campaign, ?int $userId, int $amountMinor, bool $anonymous, string $idempotencyKey): Contribution
     {
@@ -43,7 +43,7 @@ final class MakeContribution
             $contribution = Contribution::create(['organization_id' => $campaign->organization_id, 'campaign_id' => $campaign->id, 'user_id' => $userId, 'amount_minor' => $amountMinor, 'currency' => $campaign->currency, 'status' => 'pending', 'anonymous' => $anonymous, 'public_id' => (string) Str::ulid()]);
             $payment = PaymentIntent::create(['organization_id' => $campaign->organization_id, 'contribution_id' => $contribution->id, 'idempotency_key' => $idempotencyKey, 'provider' => 'sandbox', 'status' => 'pending', 'amount_minor' => $amountMinor + $fee, 'fee_minor' => $fee, 'net_minor' => $amountMinor, 'currency' => $campaign->currency]);
             $result = $this->gateway->initiate($payment->amount_minor, $payment->currency, $idempotencyKey);
-            if (! $this->gateway->verify($result['reference'], $payment->amount_minor, $payment->currency)) {
+            if (! $this->gateway->confirmed($result['reference'], $payment->amount_minor, $payment->currency, $payment->idempotency_key)) {
                 throw new \RuntimeException('Payment verification failed.');
             }
             $payment->update(['provider_reference' => $result['reference'], 'status' => 'confirmed']);

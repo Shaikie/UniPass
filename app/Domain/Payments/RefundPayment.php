@@ -18,7 +18,7 @@ final class RefundPayment
 {
     public function __construct(
         private PostLedgerTransaction $ledger,
-        private SandboxGateway $gateway,
+        private PaymentGateway $gateway,
         private OrganizationAuthorization $authorization,
         private AuditRecorder $audit,
     ) {}
@@ -77,7 +77,7 @@ final class RefundPayment
     private function checkPayment(PaymentIntent $payment): void
     {
         abort_unless($payment->status === 'confirmed' && $payment->provider === 'sandbox', 409, 'Only confirmed sandbox payments can be refunded.');
-        abort_unless($this->gateway->verify((string) $payment->provider_reference, $payment->amount_minor, $payment->currency), 503, 'Sandbox payments are not available.');
+        abort_unless($this->gateway->confirmed((string) $payment->provider_reference, $payment->amount_minor, $payment->currency, $payment->idempotency_key), 503, 'Sandbox payments are not available.');
     }
 
     private function linked(PaymentIntent $payment): array
@@ -92,6 +92,8 @@ final class RefundPayment
     private function apply(PaymentIntent $payment, int $refundId): void
     {
         $this->checkPayment($payment);
+        $providerRefund = $this->gateway->refund((string) $payment->provider_reference, $payment->amount_minor, $payment->currency, $payment->idempotency_key, 'refund:'.$refundId);
+        abort_unless($providerRefund !== null, 503, 'The sandbox refund could not be confirmed.');
         [$order, $contribution] = $this->linked($payment);
         if ($order) {
             $tickets = Ticket::query()->where('organization_id', $payment->organization_id)->where('order_id', $order->id)->orderBy('id')->lockForUpdate()->get();
@@ -114,6 +116,6 @@ final class RefundPayment
         if ($payment->fee_minor > 0) {
             $this->ledger->execute($payment->organization_id, 'Refund fee '.$refundId, $accounts['PLATFORM_REVENUE'], $accounts['CASH_CLEARING'], $payment->fee_minor, $payment->currency);
         }
-        $payment->update(['status' => 'refunded']);
+        $payment->update(['status' => 'refunded', 'metadata' => [...($payment->metadata ?? []), 'refund_reference' => $providerRefund]]);
     }
 }

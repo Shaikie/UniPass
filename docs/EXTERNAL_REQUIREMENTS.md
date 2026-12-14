@@ -12,3 +12,5 @@ Do not put keys, passwords, real student details or payment data in commits or i
 | Operations | Finance records and sandbox ledger | Settle through an approved account after reconciliation, document an incident/backup recovery process, run a MySQL concurrency test and obtain pilot approval. |
 
 No external service is required to run the sandbox. Use institutional authorization and test data for validation.
+
+The `PaymentGateway` contract separates provider initiation, confirmation, refund and signature verification. Only the sandbox adapter is bound today. The optional `UNIPASS_SANDBOX_WEBHOOK_SECRET` configures synthetic signature tests; it is not a live provider key or a public webhook route. Provider-specific settlement, delayed delivery and webhook accounting require integration and contract tests before real money can move.

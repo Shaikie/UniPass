@@ -6,7 +6,7 @@ use App\Domain\Checkin\TicketToken;
 use App\Domain\Fees\FeeEngine;
 use App\Domain\Ledger\PilotAccounts;
 use App\Domain\Ledger\PostLedgerTransaction;
-use App\Domain\Payments\SandboxGateway;
+use App\Domain\Payments\PaymentGateway;
 use App\Models\Order;
 use App\Models\OrderItem;
 use App\Models\PaymentIntent;
@@ -17,7 +17,7 @@ use Illuminate\Support\Str;
 
 final class PurchaseTicket
 {
-    public function __construct(private FeeEngine $fees, private SandboxGateway $gateway, private PostLedgerTransaction $ledger, private TicketToken $tokens) {}
+    public function __construct(private FeeEngine $fees, private PaymentGateway $gateway, private PostLedgerTransaction $ledger, private TicketToken $tokens) {}
 
     public function execute(int $userId, TicketCategory $category, int $quantity, string $idempotencyKey, ?string $holdKey = null, ?string $seatKey = null): Order
     {
@@ -67,7 +67,7 @@ final class PurchaseTicket
             OrderItem::create(['order_id' => $order->id, 'ticket_category_id' => $category->id, 'quantity' => $quantity, 'unit_price_minor' => $category->price_minor, 'total_minor' => $subtotal]);
             $payment = PaymentIntent::create(['organization_id' => $event->organization_id, 'order_id' => $order->id, 'idempotency_key' => $idempotencyKey, 'provider' => 'sandbox', 'status' => 'pending', 'amount_minor' => $order->total_minor, 'fee_minor' => $fee, 'net_minor' => $subtotal, 'currency' => $category->currency, 'metadata' => ['seat_hold_key' => $seatKey]]);
             $result = $this->gateway->initiate($payment->amount_minor, $payment->currency, $idempotencyKey);
-            abort_unless($this->gateway->verify($result['reference'], $payment->amount_minor, $payment->currency), 503, 'Sandbox payment could not be verified.');
+            abort_unless($this->gateway->confirmed($result['reference'], $payment->amount_minor, $payment->currency, $payment->idempotency_key), 503, 'Sandbox payment could not be verified.');
             $payment->update(['provider_reference' => $result['reference'], 'status' => 'confirmed']);
             $accounts = app(PilotAccounts::class)->forOrganization($event->organization_id, $order->currency);
             if ($order->subtotal_minor > 0) {
