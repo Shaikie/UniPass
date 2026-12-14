@@ -1,0 +1,39 @@
+import { Head, Link } from '@inertiajs/react';
+import { useState } from 'react';
+import QRCode from 'qrcode';
+import PortalLayout from '../components/PortalLayout';
+import { Input, TaskForm, panel } from '../components/TaskForm';
+import { write } from '../http';
+
+export default function MfaSettings({ user, verified, enabled, forceSignIn }: {user:{name:string};verified:boolean;enabled:boolean;forceSignIn:boolean}) {
+  const [setup, setSetup] = useState<{secret:string; qr:string}>();
+  const [recovery, setRecovery] = useState<string[]>([]);
+  return <PortalLayout name={user.name}>
+    <Head title="Account security"/>
+    <h1 className="mb-5 text-3xl font-bold">Account security</h1>
+    <section className={panel}><h2 className="mb-3 text-xl font-bold">Two-step verification</h2>
+      {recovery.length ? <>
+        <p role="status" className="mb-2 font-semibold text-teal-900">Two-step verification is enabled.</p>
+        <p>Save these single-use recovery codes somewhere private. They will not be shown again.</p>
+        <ul className="my-3 grid grid-cols-1 gap-2 text-sm sm:grid-cols-2">{recovery.map(code => <li key={code}><code className="select-all break-all rounded bg-slate-100 px-2 py-1">{code}</code></li>)}</ul>
+      </> : enabled ? <p>{forceSignIn ? 'Sign out and back in with your authenticator before using staff tools.' : 'Two-step verification is enabled.'}</p> : !verified ? <Link className="underline" href="/verify-email">Verify your email before setting up two-step verification.</Link> : <>
+        <p className="mb-4 text-sm text-slate-600">Staff roles require two-step verification. You can use any authenticator app that supports time-based codes.</p>
+        {!setup ? <TaskForm label="Set up authenticator" onSubmit={async form => {
+          const response = await write<{secret:string;uri:string}>('/settings/security/setup',{password:String(form.get('password'))});
+          setSetup({secret:response.secret,qr:await QRCode.toDataURL(response.uri,{width:220,margin:3})});
+          return 'Scan the setup code.';
+        }}><Input label="Current password" name="password" type="password"/></TaskForm> : <>
+          <img alt="Authenticator setup QR code" className="my-3" src={setup.qr} width="220" height="220"/>
+          <p className="mb-3 text-sm">Or enter this setup key in your authenticator: <code className="select-all break-all">{setup.secret}</code></p>
+          <p className="mb-3 text-sm text-slate-600">Do not share the key. This setup expires after five minutes.</p>
+          <TaskForm label="Enable two-step verification" onSubmit={async form => {
+            const result = await write<{recoveryCodes:string[]}>('/settings/security/enable',{code:String(form.get('code')).trim()});
+            setRecovery(result.recoveryCodes); setSetup(undefined);
+            return 'Two-step verification enabled.';
+          }}><Input label="Six-digit code" name="code"/></TaskForm>
+          <button type="button" className="mt-3 text-sm underline" onClick={() => setSetup(undefined)}>Start again</button>
+        </>}
+      </>}
+    </section>
+  </PortalLayout>;
+}

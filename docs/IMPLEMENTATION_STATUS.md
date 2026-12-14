@@ -4,7 +4,7 @@ The development branch combines the student portal, event visibility and scanner
 
 | Area | Pilot scope | Launch or roadmap gap |
 | --- | --- | --- |
-| Accounts and membership | Registration, session login, logged email verification and reset links, scoped manual membership review | Live email, MFA/Google OAuth, institutional identity source, membership operations UI |
+| Accounts and membership | Registration, session login, logged email verification and reset links, scoped manual membership review and two-step verification | Live email, Google OAuth, institutional identity source, membership operations UI |
 | Events and campaigns | Public and members-only discovery, event and category setup, numbered seating, organizer publish controls, contribution campaigns | Private invitations, moderation, reusable visual seat maps and larger event ops |
 | Ticketing | General admission holds; assigned-seat checkout; QR wallet; one-time online check-in; whole-order unused-ticket refund requests with separate approval | Offline check-in, large-load acceptance tests, ticket transfer |
 | Finance | Sandbox contribution and ticket records, ledger and refund reversal, separate expense and refund decisions | Live provider, real settlement, reconciliation, PDF and Excel reports |

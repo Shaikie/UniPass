@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Domain\Audit\AuditRecorder;
 use App\Domain\Checkin\ScanTicket;
 use App\Domain\Checkin\TicketToken;
 use App\Domain\Contributions\MakeContribution;
@@ -10,6 +11,7 @@ use App\Domain\Events\ManageEvents;
 use App\Domain\Expenses\ApproveExpense;
 use App\Domain\Expenses\RequestExpense;
 use App\Domain\Handover\TransferLeadership;
+use App\Domain\Identity\AccountMfa;
 use App\Domain\Notifications\NotifyUser;
 use App\Domain\Organizations\OrganizationAuthorization;
 use App\Domain\Payments\RefundPayment;
@@ -67,10 +69,24 @@ class PlatformController extends Controller
     public function login(Request $request)
     {
         $data = $request->validate(['email' => 'required|email', 'password' => 'required|string']);
-        if (! Auth::attempt($data, $request->boolean('remember'))) {
+        if (! Auth::once($data)) {
             return back()->withErrors(['email' => 'Invalid credentials.']);
         }
+        $account = Auth::user();
         $request->session()->regenerate();
+        $request->session()->forget([MfaController::RECENT, MfaController::CHALLENGE]);
+        if ($account->mfa_enabled_at) {
+            $request->session()->put(MfaController::CHALLENGE, [
+                'id' => $account->id, 'credential' => AccountMfa::credentialFingerprint($account),
+                'expires' => now()->addMinutes(5)->getTimestamp(),
+            ]);
+
+            Auth::guard()->forgetUser();
+
+            return redirect()->route('mfa.challenge');
+        }
+        Auth::login($account, $request->boolean('remember'));
+        app(AuditRecorder::class)->record('account.login', User::class, (int) $account->id);
 
         return redirect()->intended('/dashboard');
     }
@@ -87,6 +103,7 @@ class PlatformController extends Controller
 
     public function logout(Request $request)
     {
+        app(AuditRecorder::class)->record('account.logout', User::class, (int) Auth::id());
         Auth::logout();
         $request->session()->invalidate();
         $request->session()->regenerateToken();

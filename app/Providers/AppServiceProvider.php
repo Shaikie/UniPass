@@ -9,17 +9,25 @@ use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\ServiceProvider;
+use Laravel\Fortify\Fortify;
 
 class AppServiceProvider extends ServiceProvider
 {
     public function register(): void
     {
+        // UniPass owns the login and recovery routes; do not register parallel package endpoints.
+        Fortify::ignoreRoutes();
         $this->app->scoped(TenantContext::class);
         $this->app->bind(PaymentGateway::class, SandboxGateway::class);
     }
 
     public function boot(): void
     {
+        RateLimiter::for('mfa', function (Request $request) {
+            $id = $request->user()?->id ?? $request->session()->get('mfa_login.id');
+
+            return [Limit::perMinute(30)->by('ip:'.$request->ip()), Limit::perMinute(5)->by('account:'.($id ?? $request->ip()))];
+        });
         RateLimiter::for('login', fn (Request $request) => Limit::perMinute(10)->by(strtolower((string) $request->input('email')).'|'.$request->ip()));
         RateLimiter::for('checkout', fn (Request $request) => Limit::perMinute(30)->by((string) ($request->user()?->id ?: $request->ip())));
         RateLimiter::for('partners', function (Request $request) {

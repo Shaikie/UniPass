@@ -2,6 +2,8 @@
 
 namespace App\Domain\Organizations;
 
+use App\Http\Controllers\MfaController;
+use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 
 final class OrganizationAuthorization
@@ -20,6 +22,14 @@ final class OrganizationAuthorization
     public function allows(int $userId, string $permission): bool
     {
         $id = app(TenantContext::class)->id();
+        if (app()->isProduction() || config('unipass.require_staff_mfa')) {
+            $request = app(Request::class);
+            $user = $request->user();
+            if (! $request->hasSession() || ! $user || (int) $user->id !== $userId || ! $user->mfa_enabled_at ||
+                (int) $request->session()->get(MfaController::RECENT) !== $userId) {
+                return false;
+            }
+        }
         $now = now();
 
         return DB::table('role_assignments as a')

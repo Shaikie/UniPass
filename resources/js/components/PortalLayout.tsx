@@ -3,7 +3,7 @@ import { Link, usePage } from '@inertiajs/react';
 
 export default function PortalLayout({ name, children }: { name: string; children: ReactNode }) {
   const current = usePage().url.split('?')[0];
-  const links = [['/dashboard','Overview'], ['/wallet','Ticket wallet'], ['/dashboard#workspaces','Workspaces'], ['/#events','Explore campus']];
+  const links = [['/dashboard','Overview'], ['/wallet','Ticket wallet'], ['/settings/security','Account security'], ['/dashboard#workspaces','Workspaces'], ['/#events','Explore campus']];
   return <div className="min-h-screen bg-slate-50 text-slate-900 lg:grid lg:grid-cols-[240px_minmax(0,1fr)]">
     <a href="#main-content" className="sr-only focus:not-sr-only focus:absolute focus:z-50 focus:bg-white focus:p-4">Skip to content</a>
     <aside className="bg-slate-950 px-5 py-5 text-white lg:sticky lg:top-0 lg:h-screen lg:p-7">

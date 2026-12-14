@@ -1,0 +1,110 @@
+<?php
+
+namespace App\Http\Controllers;
+
+use App\Domain\Audit\AuditRecorder;
+use App\Domain\Identity\AccountMfa;
+use App\Models\User;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\Crypt;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
+use Inertia\Inertia;
+
+class MfaController extends Controller
+{
+    public const CHALLENGE = 'mfa_login';
+
+    public const RECENT = 'mfa_authenticated';
+
+    public function __construct(private readonly AccountMfa $mfa, private readonly AuditRecorder $audit) {}
+
+    public function settings(Request $request)
+    {
+        return Inertia::render('MfaSettings', [
+            'user' => $request->user()->only(['name']),
+            'verified' => $request->user()->hasVerifiedEmail(),
+            'enabled' => (bool) $request->user()->mfa_enabled_at,
+            'forceSignIn' => (bool) $request->user()->mfa_enabled_at && (int) $request->session()->get(self::RECENT) !== (int) $request->user()->id,
+        ])->toResponse($request)->header('Cache-Control', 'private, no-store');
+    }
+
+    public function begin(Request $request)
+    {
+        $account = $request->user();
+        abort_unless($account->hasVerifiedEmail(), 403, 'Verify your email before enabling two-step verification.');
+        abort_if($account->mfa_enabled_at, 409, 'Two-step verification is already enabled.');
+        $data = $request->validate(['password' => 'required|string|max:256']);
+        if (! Hash::check($data['password'], $account->getAuthPassword())) {
+            throw ValidationException::withMessages(['password' => 'Incorrect password.']);
+        }
+        $secret = $this->mfa->newSecret();
+        $request->session()->put('mfa_enrollment', [
+            'id' => $account->id, 'secret' => Crypt::encryptString($secret),
+            'expires' => now()->addMinutes(5)->getTimestamp(), 'credential' => AccountMfa::credentialFingerprint($account),
+        ]);
+
+        return response()->json(['secret' => $secret, 'uri' => $this->mfa->uri($account, $secret)])
+            ->header('Cache-Control', 'private, no-store');
+    }
+
+    public function enable(Request $request)
+    {
+        $account = $request->user();
+        abort_unless($account->hasVerifiedEmail(), 403);
+        $data = $request->validate(['code' => 'required|string|size:6']);
+        $enrollment = $request->session()->get('mfa_enrollment');
+        abort_unless($enrollment && (int) $enrollment['id'] === (int) $account->id && $enrollment['expires'] >= now()->getTimestamp(), 409, 'Start setup again.');
+        $recovery = $this->mfa->enable((int) $account->id, Crypt::decryptString($enrollment['secret']), $data['code'], $enrollment['credential']);
+        // Remove any password-only sessions, including remembered authentication cookies.
+        if (config('session.driver') === 'database') {
+            DB::table(config('session.table', 'sessions'))->where('user_id', $account->id)->delete();
+        }
+        $account->forceFill(['remember_token' => Str::random(60)])->save();
+        Auth::login($account->refresh(), false);
+        $request->session()->forget('mfa_enrollment');
+        $request->session()->regenerate();
+        $request->session()->put(self::RECENT, (int) $account->id);
+
+        return response()->json(['recoveryCodes' => $recovery])->header('Cache-Control', 'private, no-store');
+    }
+
+    public function challenge(Request $request)
+    {
+        if (! $this->pending($request)) {
+            return redirect()->route('login');
+        }
+
+        return Inertia::render('MfaChallenge')->toResponse($request)->header('Cache-Control', 'private, no-store');
+    }
+
+    public function complete(Request $request)
+    {
+        $pending = $this->pending($request);
+        if (! $pending) {
+            return redirect()->route('login');
+        }
+        $data = $request->validate(['code' => 'required|string|max:30']);
+        $account = $this->mfa->authenticate((int) $pending['id'], $pending['credential'], trim($data['code']));
+        if (! $account) {
+            throw ValidationException::withMessages(['code' => 'That code is invalid or has already been used.']);
+        }
+        $request->session()->forget(self::CHALLENGE);
+        Auth::login($account, false);
+        $request->session()->regenerate();
+        $request->session()->put(self::RECENT, (int) $account->id);
+        $this->audit->record('account.login.mfa', User::class, (int) $account->id);
+
+        return redirect()->intended('/dashboard');
+    }
+
+    private function pending(Request $request): ?array
+    {
+        $pending = $request->session()->get(self::CHALLENGE);
+
+        return is_array($pending) && $pending['expires'] >= now()->getTimestamp() ? $pending : null;
+    }
+}

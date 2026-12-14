@@ -3,6 +3,7 @@
 use App\Http\Controllers\AccountAccessController;
 use App\Http\Controllers\CertificatesController;
 use App\Http\Controllers\MarketplaceController;
+use App\Http\Controllers\MfaController;
 use App\Http\Controllers\PartnerEventsController;
 use App\Http\Controllers\PlatformController;
 use App\Http\Controllers\ReportsController;
@@ -89,4 +90,14 @@ Route::prefix('/workspaces/{organization}/marketplace')->middleware(['auth', 'th
     Route::post('/moderate/{target}/{id}', 'moderate')->whereIn('target', ['vendor', 'offer'])->whereNumber('id');
     Route::post('/offers/{offer}/reserve', 'reserve')->whereNumber('offer');
     Route::patch('/reservations/{code}', 'updateReservation')->where('code', '[0-9A-HJKMNP-TV-Z]{26}');
+});
+
+Route::controller(MfaController::class)->group(function () {
+    Route::get('/mfa/challenge', 'challenge')->middleware('guest')->name('mfa.challenge');
+    Route::post('/mfa/challenge', 'complete')->middleware(['guest', 'throttle:mfa']);
+    Route::middleware('auth')->group(function () {
+        Route::get('/settings/security', 'settings');
+        Route::post('/settings/security/setup', 'begin')->middleware('throttle:mfa');
+        Route::post('/settings/security/enable', 'enable')->middleware('throttle:mfa');
+    });
 });

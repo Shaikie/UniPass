@@ -32,3 +32,7 @@ After the scheduled end, an organizer can complete the event and enable certific
 ### Campus marketplace
 
 An organization with the Campus or Institution plan can accept vendor applications from verified active members. A separate moderator approves each vendor and listing. An approved listing may be tied to an eligible event. Members reserve stock for pickup, see the quoted price and can cancel from the marketplace. Reservations expire after at most 24 hours. Approved vendors record pickup by matching the code with the buyer. No online payment, settlement or platform commission is collected in this workflow.
+
+### Secure staff access
+
+Verify your email, then open **Account security**. Use your current password to start setup, add UniPass to your authenticator app, and enter its current code. Keep the one-use recovery codes in a safe place. Once set up, use a code each time you sign in. Two-step verification is mandatory for staff actions in production; isolated demo accounts do not need to enroll unless the operator explicitly enables the sandbox requirement.
