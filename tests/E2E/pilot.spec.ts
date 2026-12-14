@@ -15,6 +15,8 @@ test('mobile student buys and opens a QR ticket; a scanner admits it once', asyn
   await signIn(page, 'demo');
   await page.getByRole('link', {name:'Explore campus'}).click();
   const event = page.getByRole('article').filter({hasText:'CoICT Innovation Week'});
+  await expect(event.getByText(/Sandbox total: TZS 5,250/)).toBeVisible();
+  await expect(event.getByText(/Service fee: TZS 250/)).toBeVisible();
   await event.getByRole('button', {name:'Get sandbox ticket'}).first().click();
   await expect(event.getByRole('status')).toContainText('No money was charged.');
   await event.getByRole('link', {name:'Open ticket wallet'}).click();

@@ -2,12 +2,21 @@ import { useRef, useState } from 'react';
 import { Link } from '@inertiajs/react';
 import { TaskForm, field } from './TaskForm';
 import { money, newKey, write } from '../http';
+import { quoteCheckout, type FeeRule, type CheckoutQuote } from '../fees';
 
 export type Category = { id:number; name:string; price_minor:number; currency:string; per_order_limit:number; inventory:number; sold:number };
-export type Campaign = { id:number; title:string; description?:string; target_minor?:number; fixed_amount_minor?:number; raised_minor?:number; allow_anonymous?:boolean; currency:string };
-export function Buy({ category, signedIn, seatedEvent }: {category:Category; signedIn:boolean; seatedEvent?:number}) {
+export type Campaign = { id:number; title:string; description?:string; target_minor?:number; fixed_amount_minor?:number; raised_minor?:number; allow_anonymous?:boolean; currency:string; checkout_fee?:FeeRule };
+export function QuoteSummary({quote, currency}: {quote:CheckoutQuote; currency:string}) {
+  return <p className="my-2 text-sm">
+    <strong>Sandbox total: {money(quote.total_minor,currency)}</strong>
+    {quote.fee_minor > 0 && <span className="block text-slate-600">Service fee: {money(quote.fee_minor,currency)} {quote.payer === 'organizer' ? '(covered by organizer)' : '(included in total)'}</span>}
+  </p>;
+}
+export function Buy({ category, signedIn, seatedEvent, rule }: {category:Category; signedIn:boolean; seatedEvent?:number;rule?:FeeRule}) {
   const key = useRef<{value:string; body:string} | undefined>(undefined);
   const [result, setResult] = useState('');
+  const [visibleQty, setVisibleQty] = useState(1);
+  const quote = (qty:number) => quoteCheckout(Number(category.price_minor) * qty, rule);
   const [seats, setSeats] = useState<{id:number;label:string}[]>();
   const [loading, setLoading] = useState(false);
   const [seatError, setSeatError] = useState('');
@@ -24,6 +33,7 @@ export function Buy({ category, signedIn, seatedEvent }: {category:Category; sig
   const remaining = Math.max(0, Number(category.inventory) - Number(category.sold));
   return <div className="rounded-xl border border-slate-300 bg-white p-3 text-slate-900">
     <p className="mb-2 flex justify-between gap-3 text-sm font-semibold"><span>{category.name}</span><span>{money(category.price_minor,category.currency)}</span></p>
+    {remaining > 0 && <QuoteSummary quote={quote(seatedEvent ? 1 : visibleQty)} currency={category.currency}/>}
     {remaining < 1 ? <p className="text-sm">Sold out</p> : !signedIn ? <Link href="/login" className="text-sm font-semibold text-teal-800 underline">Sign in for tickets</Link> :
       seatedEvent ? <>
         <p className="text-sm">One seat per checkout.</p>
@@ -37,7 +47,7 @@ export function Buy({ category, signedIn, seatedEvent }: {category:Category; sig
             key.current = undefined;
           }
           key.current ??= {value:newKey(),body:`${id}`};
-          await write(`/api/ticket-categories/${category.id}/purchase`,{quantity:1,seat_hold_key:seatHold.current.key},'POST',key.current.value);
+          await write(`/api/ticket-categories/${category.id}/purchase`,{quantity:1,seat_hold_key:seatHold.current.key,expected_total_minor:quote(1).total_minor},'POST',key.current.value);
           setSeats(seats.filter(seat => seat.id !== id));
           seatHold.current = undefined; key.current = undefined; setResult('purchase');
           return 'Seat booked. No money was charged.';
@@ -47,12 +57,12 @@ export function Buy({ category, signedIn, seatedEvent }: {category:Category; sig
         const action = data.has('hold') ? 'reserve' : 'purchase';
         const body = `${quantity}:${action}`;
         if (key.current?.body !== body) key.current = {value:newKey(), body};
-        await write(`/api/ticket-categories/${category.id}/${action}`,{quantity},'POST',key.current.value);
+        await write(`/api/ticket-categories/${category.id}/${action}`,action === 'purchase' ? {quantity,expected_total_minor:quote(quantity).total_minor} : {quantity},'POST',key.current.value);
         key.current = undefined;
         setResult(action);
         return action === 'reserve' ? 'Held for 10 minutes.' : 'Checkout complete. No money was charged.';
       }}>
-        <label className="block text-sm">Quantity<input type="number" min="1" max={Math.min(remaining, category.per_order_limit)} name="quantity" defaultValue="1" className={field} required /></label>
+        <label className="block text-sm">Quantity<input type="number" min="1" max={Math.min(remaining, category.per_order_limit)} name="quantity" value={visibleQty || ''} onChange={event => setVisibleQty(Number(event.currentTarget.value))} className={field} required /></label>
         <label className="flex items-center gap-2 text-sm"><input type="checkbox" name="hold"/> Hold for 10 minutes instead</label>
       </TaskForm>}
     {result && <Link className="mt-2 inline-block text-sm font-semibold text-teal-800 underline" href="/wallet">Open ticket wallet</Link>}
@@ -62,18 +72,20 @@ export function Buy({ category, signedIn, seatedEvent }: {category:Category; sig
 export function Contribute({ campaign, signedIn }: {campaign:Campaign; signedIn:boolean}) {
   const key = useRef<{value:string; body:string} | undefined>(undefined);
   const [receipt, setReceipt] = useState('');
+  const [displayAmount, setDisplayAmount] = useState(Number(campaign.fixed_amount_minor ?? 0));
   if (!signedIn) return <Link href="/login" className="text-sm font-semibold text-teal-800 underline">Sign in to contribute</Link>;
   return <><TaskForm label="Make sandbox contribution" reset={false} onSubmit={async data => {
     const amount_minor = Number(campaign.fixed_amount_minor ?? data.get('amount'));
     const anonymous = data.has('anonymous');
     const body = JSON.stringify({amount_minor,anonymous});
     if (key.current?.body !== body) key.current = {value:newKey(), body};
-    const result = await write<{public_id:string;status:string}>(`/api/campaigns/${campaign.id}/contribute`, {amount_minor,anonymous}, 'POST', key.current.value);
+    const result = await write<{public_id:string;status:string}>(`/api/campaigns/${campaign.id}/contribute`, {amount_minor,anonymous,expected_total_minor:quoteCheckout(amount_minor,campaign.checkout_fee).total_minor}, 'POST', key.current.value);
     key.current = undefined;
     setReceipt(result.public_id);
     return result.status === 'confirmed' ? 'Sandbox contribution confirmed. No money was charged.' : (result.status === 'pending' ? 'Waiting for sandbox confirmation. No money was charged.' : 'This sandbox request is ' + result.status.replaceAll('_', ' ') + '.');
   }}>
-    {campaign.fixed_amount_minor ? <p className="text-sm">Fixed contribution: {money(campaign.fixed_amount_minor,campaign.currency)}</p> : <label className="block text-sm">Amount (TZS)<input type="number" name="amount" min="1" max="100000000" className={field} required/></label>}
+    {campaign.fixed_amount_minor ? <p className="text-sm">Fixed contribution: {money(campaign.fixed_amount_minor,campaign.currency)}</p> : <label className="block text-sm">Amount (TZS)<input type="number" name="amount" min="1" max="100000000" value={displayAmount || ''} onChange={event => setDisplayAmount(Number(event.currentTarget.value))} className={field} required/></label>}
+    {displayAmount > 0 && <QuoteSummary quote={quoteCheckout(displayAmount,campaign.checkout_fee)} currency={campaign.currency}/>}
     {campaign.allow_anonymous && <label className="flex items-center gap-2 text-sm"><input name="anonymous" type="checkbox"/> Contribute anonymously</label>}
   </TaskForm>{receipt && <p className="mt-2 break-all text-xs">Reference: {receipt}</p>}</>;
 }

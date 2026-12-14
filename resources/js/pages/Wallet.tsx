@@ -1,12 +1,14 @@
 import { useRef, useState } from 'react';
 import { Head, Link, router } from '@inertiajs/react';
 import QRCode from 'qrcode';
+import { QuoteSummary } from '../components/Checkout';
+import type { CheckoutQuote } from '../fees';
 import PortalLayout from '../components/PortalLayout';
 import { TaskForm, button, panel } from '../components/TaskForm';
 import { dateInDar, money, newKey, write } from '../http';
 
 type Ticket = { public_id:string; event_id:number; event_status:string; attendance_certificates:boolean|number; title:string; status:string; seat_label?:string; venue:string; starts_at:string };
-type Hold = { hold_key:string; title:string; name:string; quantity:number; expires_at:string; ticket_category_id:number };
+type Hold = { hold_key:string; title:string; name:string; quantity:number; expires_at:string; ticket_category_id:number; currency:string; quote:CheckoutQuote };
 type Payment = { id: number; title?: string; amount_minor: number; currency: string; refund_status?: string };
 type Page = { data:Ticket[]; prev_page_url:string|null; next_page_url:string|null };
 
@@ -42,10 +44,10 @@ function TicketCard({ ticket }: {ticket:Ticket}) {
 
 function HeldTicket({ hold }: {hold:Hold}) {
   const key = useRef<string | undefined>(undefined);
-  return <div className={panel}><h3 className="font-bold">{hold.title} · {hold.name}</h3><p className="my-2 text-sm">{hold.quantity} ticket(s). Expires {dateInDar(hold.expires_at)}.</p>
+  return <div className={panel}><h3 className="font-bold">{hold.title} · {hold.name}</h3><p className="my-2 text-sm">{hold.quantity} ticket(s). Expires {dateInDar(hold.expires_at)}.</p><QuoteSummary quote={hold.quote} currency={hold.currency}/>
     <TaskForm label="Complete sandbox checkout" onSubmit={async () => {
       key.current ??= newKey();
-      await write(`/api/ticket-categories/${hold.ticket_category_id}/purchase`, { quantity:hold.quantity, hold_key:hold.hold_key }, 'POST', key.current);
+      await write(`/api/ticket-categories/${hold.ticket_category_id}/purchase`, { quantity:hold.quantity, hold_key:hold.hold_key, expected_total_minor:hold.quote.total_minor }, 'POST', key.current);
       router.reload();
       return 'Ticket ready in your wallet.';
     }} />

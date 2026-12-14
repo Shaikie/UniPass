@@ -1,5 +1,6 @@
 <?php
 
+use App\Domain\Fees\CheckoutFees;
 use App\Domain\Ledger\VerifyLedger;
 use App\Domain\Organizations\ManageInstitutions;
 use App\Domain\Organizations\PilotRoles;
@@ -147,3 +148,25 @@ Artisan::command('unipass:sandbox-expire-contributions', function () {
 })->purpose('Expire unconfirmed sandbox contribution requests');
 
 Schedule::command('unipass:sandbox-expire-contributions')->everyMinute()->withoutOverlapping();
+
+Artisan::command('unipass:fee-set {organization} {operation} {basis_points} {--minimum=0} {--payer=buyer}', function () {
+    $organization = Organization::where('slug', $this->argument('organization'))->where('status', 'active')->first();
+    if (! $organization) {
+        $this->error('Use an active organization slug.');
+
+        return 1;
+    }
+    try {
+        app(CheckoutFees::class)->set($organization, [
+            'operation' => $this->argument('operation'), 'basis_points' => $this->argument('basis_points'),
+            'minimum_minor' => $this->option('minimum'), 'payer' => $this->option('payer'),
+        ]);
+        $this->info('Fee settings saved. Changes apply to new sandbox checkouts only.');
+
+        return 0;
+    } catch (ValidationException $e) {
+        $this->error($e->getMessage());
+
+        return 1;
+    }
+})->purpose('Set a tenant fee policy for new ticket or contribution quotes');

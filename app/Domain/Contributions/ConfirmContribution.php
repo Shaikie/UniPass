@@ -22,10 +22,12 @@ final class ConfirmContribution
         $contribution = Contribution::query()->where('organization_id', $payment->organization_id)
             ->whereKey($payment->contribution_id)->lockForUpdate()->firstOrFail();
         abort_unless($contribution->status === 'pending' && $contribution->currency === $payment->currency
-            && $contribution->amount_minor === $payment->net_minor
+            && $contribution->amount_minor === ($payment->metadata['checkout_quote']['principal_minor'] ?? $payment->net_minor)
             && $payment->amount_minor === $payment->net_minor + $payment->fee_minor, 409);
         $accounts = app(PilotAccounts::class)->forOrganization($payment->organization_id, $payment->currency);
-        $this->ledger->execute($payment->organization_id, 'Contribution '.$contribution->public_id, $accounts['CASH_CLEARING'], $accounts['ORGANIZER_FUNDS'], $payment->net_minor, $payment->currency);
+        if ($payment->net_minor > 0) {
+            $this->ledger->execute($payment->organization_id, 'Contribution '.$contribution->public_id, $accounts['CASH_CLEARING'], $accounts['ORGANIZER_FUNDS'], $payment->net_minor, $payment->currency);
+        }
         if ($payment->fee_minor > 0) {
             $this->ledger->execute($payment->organization_id, 'Contribution fee '.$contribution->public_id, $accounts['CASH_CLEARING'], $accounts['PLATFORM_REVENUE'], $payment->fee_minor, $payment->currency);
         }

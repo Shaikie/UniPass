@@ -10,6 +10,7 @@ use App\Domain\Contributions\ManageCampaigns;
 use App\Domain\Events\ManageEvents;
 use App\Domain\Expenses\ApproveExpense;
 use App\Domain\Expenses\RequestExpense;
+use App\Domain\Fees\CheckoutFees;
 use App\Domain\Handover\TransferLeadership;
 use App\Domain\Identity\AccountMfa;
 use App\Domain\Notifications\NotifyUser;
@@ -46,13 +47,13 @@ class PlatformController extends Controller
         return Inertia::render('Register');
     }
 
-    public function home()
+    public function home(CheckoutFees $fees)
     {
         return Inertia::render('Welcome', [
             'tagline' => __('messages.tagline'),
             'signedIn' => Auth::check(),
-            'events' => Event::query()->whereIn('status', ['published', 'registration_open', 'ongoing'])->where('visibility', 'public')->where('ends_at', '>', now())->withExists('eventSeats as assigned_seating')->with(['ticketCategories' => fn ($q) => $q->where('active', true)])->orderBy('starts_at')->limit(12)->get(),
-            'campaigns' => Campaign::query()->where('status', 'published')->where(fn ($q) => $q->whereNull('deadline')->orWhere('deadline', '>', now()))->withSum(['contributions as raised_minor' => fn ($q) => $q->where('status', 'confirmed')], 'amount_minor')->latest()->limit(12)->get(),
+            'events' => $fees->decorate(Event::query()->whereIn('status', ['published', 'registration_open', 'ongoing'])->where('visibility', 'public')->where('ends_at', '>', now())->withExists('eventSeats as assigned_seating')->with(['ticketCategories' => fn ($q) => $q->where('active', true)])->orderBy('starts_at')->limit(12)->get(), 'ticket'),
+            'campaigns' => $fees->decorate(Campaign::query()->where('status', 'published')->where(fn ($q) => $q->whereNull('deadline')->orWhere('deadline', '>', now()))->withSum(['contributions as raised_minor' => fn ($q) => $q->where('status', 'confirmed')], 'amount_minor')->latest()->limit(12)->get(), 'contribution'),
         ]);
     }
 
@@ -158,11 +159,11 @@ class PlatformController extends Controller
         abort_unless(Auth::check(), 401);
         $category->loadMissing('event');
         abort_unless($category->event && DB::table('memberships')->where('organization_id', $category->event->organization_id)->where('user_id', Auth::id())->where('status', 'active')->exists(), 403);
-        $data = $request->validate(['quantity' => 'required|integer|min:1|max:50', 'hold_key' => 'nullable|string|max:40', 'seat_hold_key' => 'nullable|string|max:40']);
+        $data = $request->validate(['quantity' => 'required|integer|min:1|max:50', 'hold_key' => 'nullable|string|max:40', 'seat_hold_key' => 'nullable|string|max:40', 'expected_total_minor' => 'sometimes|integer|min:0|max:10000000000']);
         $key = $request->header('Idempotency-Key') ?: $request->input('idempotency_key');
         abort_if(! is_string($key) || $key === '' || strlen($key) > 120, 422, 'Idempotency-Key is required.');
 
-        return response()->json($purchase->execute((int) Auth::id(), $category, (int) $data['quantity'], $key, $data['hold_key'] ?? null, $data['seat_hold_key'] ?? null), 201);
+        return response()->json($purchase->execute((int) Auth::id(), $category, (int) $data['quantity'], $key, $data['hold_key'] ?? null, $data['seat_hold_key'] ?? null, $data['expected_total_minor'] ?? null), 201);
     }
 
     public function reserve(Request $request, TicketCategory $category, HoldTickets $hold)
@@ -186,11 +187,11 @@ class PlatformController extends Controller
 
     public function contribute(Request $request, Campaign $campaign, MakeContribution $contribute)
     {
-        $data = $request->validate(['amount_minor' => 'required|integer|min:1|max:100000000', 'anonymous' => 'sometimes|boolean']);
+        $data = $request->validate(['amount_minor' => 'required|integer|min:1|max:100000000', 'anonymous' => 'sometimes|boolean', 'expected_total_minor' => 'sometimes|integer|min:1|max:200000000']);
         $key = $request->header('Idempotency-Key') ?: $request->input('idempotency_key');
         abort_if(! is_string($key) || $key === '' || strlen($key) > 120, 422, 'Idempotency-Key is required.');
 
-        return response()->json($contribute->execute($campaign, Auth::id(), (int) $data['amount_minor'], (bool) ($data['anonymous'] ?? false), $key), 201);
+        return response()->json($contribute->execute($campaign, Auth::id(), (int) $data['amount_minor'], (bool) ($data['anonymous'] ?? false), $key, $data['expected_total_minor'] ?? null), 201);
     }
 
     public function refund(Request $request, PaymentIntent $payment, RefundPayment $refund)
@@ -336,7 +337,7 @@ class PlatformController extends Controller
         return response()->json($campaigns->close($campaign, (int) Auth::id()));
     }
 
-    public function wallet()
+    public function wallet(CheckoutFees $fees)
     {
         $user = request()->user();
         $tickets = Ticket::query()->where('tickets.user_id', $user->id)
@@ -348,8 +349,12 @@ class PlatformController extends Controller
             ->where('reservations.expires_at', '>', now())
             ->join('events', 'events.id', '=', 'reservations.event_id')
             ->join('ticket_categories', 'ticket_categories.id', '=', 'reservations.ticket_category_id')
-            ->select('reservations.hold_key', 'reservations.quantity', 'reservations.expires_at', 'reservations.ticket_category_id', 'events.title', 'ticket_categories.name')
+            ->select('reservations.hold_key', 'reservations.quantity', 'reservations.expires_at', 'reservations.ticket_category_id', 'reservations.organization_id', 'events.title', 'ticket_categories.name', 'ticket_categories.price_minor', 'ticket_categories.currency')
             ->limit(30)->get();
+        $fees->decorate($holds, 'ticket');
+        foreach ($holds as $hold) {
+            $hold->quote = $fees->quote((int) $hold->price_minor * (int) $hold->quantity, $hold->checkout_fee);
+        }
 
         $payables = DB::table('payment_intents as p')
             ->leftJoin('orders as o', fn ($join) => $join->on('o.id', '=', 'p.order_id')->on('o.organization_id', '=', 'p.organization_id'))
@@ -376,7 +381,7 @@ class PlatformController extends Controller
         return response()->json(['code' => $code])->header('Cache-Control', 'private, no-store');
     }
 
-    public function dashboard()
+    public function dashboard(CheckoutFees $fees)
     {
         abort_unless(Auth::check(), 401);
         $user = Auth::user();
@@ -390,10 +395,10 @@ class PlatformController extends Controller
             'user' => $user->only(['id', 'name', 'email', 'email_verified_at']),
             'orders' => $user->orders()->with(['items', 'tickets', 'payment:id,order_id,status,provider'])->latest()->limit(20)->get(),
             'memberships' => $memberships,
-            'memberEvents' => Event::query()->whereIn('organization_id', $memberships->pluck('organization.id'))
+            'memberEvents' => $fees->decorate(Event::query()->whereIn('organization_id', $memberships->pluck('organization.id'))
                 ->where('visibility', 'restricted')->withExists('eventSeats as assigned_seating')->where('ends_at', '>', now())
                 ->whereIn('status', ['published', 'registration_open', 'ongoing'])->with(['ticketCategories' => fn ($q) => $q->where('active', true)])
-                ->orderBy('starts_at')->limit(20)->get(),
+                ->orderBy('starts_at')->limit(20)->get(), 'ticket'),
             'institutions' => Organization::query()->where('status', 'active')->whereIn('type', ['university', 'college'])->orderBy('name')->limit(100)->get(['id', 'name']),
             'verifications' => $user->studentVerifications()->latest()->limit(5)->get(['id', 'institution', 'status', 'created_at']),
             'notifications' => UserNotification::query()->where('user_id', $user->id)->latest()->limit(10)->get(),

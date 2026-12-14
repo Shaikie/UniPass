@@ -36,3 +36,9 @@ An organization with the Campus or Institution plan can accept vendor applicatio
 ### Secure staff access
 
 Verify your email, then open **Account security**. Use your current password to start setup, add UniPass to your authenticator app, and enter its current code. Keep the one-use recovery codes in a safe place. Once set up, use a code each time you sign in. Two-step verification is mandatory for staff actions in production; isolated demo accounts do not need to enroll unless the operator explicitly enables the sandbox requirement.
+
+### Sandbox checkout fees
+
+Checkout shows the total and identifies a service fee paid by the buyer or covered by the organizer. The server recalculates the quote before posting a payment. If the displayed total no longer applies, refresh and review it again. Free tickets have no fee. Contribution progress is measured using the amount contributed before fees.
+
+Deployment operators can record a tenant rule with **php artisan unipass:fee-set ORGANIZATION_SLUG ticket 500 --payer=buyer** (use **contribution** for contribution rules and optional **--minimum=AMOUNT_TZS**). This does not activate live billing. Rules apply to future checkouts; historical payments retain their amount, net and fee.
