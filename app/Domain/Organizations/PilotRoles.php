@@ -8,7 +8,8 @@ use Illuminate\Support\Facades\DB;
 final class PilotRoles
 {
     public const PERMISSIONS = [
-        'organization-admin' => ['staff.manage'],
+        'organization-admin' => ['staff.manage', 'marketplace.moderate'],
+        'market-moderator' => ['marketplace.moderate'],
         'organizer' => ['events.manage', 'campaigns.manage', 'handovers.manage'],
         'student-reviewer' => ['students.review'],
         'scanner' => ['tickets.scan'],

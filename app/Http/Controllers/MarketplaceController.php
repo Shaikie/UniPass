@@ -1,0 +1,113 @@
+<?php
+
+namespace App\Http\Controllers;
+
+use App\Domain\Marketplace\ManageMarketplace;
+use App\Domain\Marketplace\MarketAccess;
+use App\Models\Organization;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
+use Inertia\Inertia;
+
+class MarketplaceController extends Controller
+{
+    public function __construct(private readonly MarketAccess $access, private readonly ManageMarketplace $market) {}
+
+    public function show(Request $request, Organization $organization)
+    {
+        $user = $request->user();
+        $canBrowse = $this->access->canBrowse($organization, $user);
+        $moderator = $this->access->canModerate($organization, $user);
+        $org = $organization->id;
+        $mine = DB::table('market_reservations as r')->join('market_offers as p', fn ($join) => $join->on('p.id', '=', 'r.offer_id')->on('p.organization_id', '=', 'r.organization_id'))
+            ->where('r.organization_id', $org)->where('r.user_id', $user->id)->orderByDesc('r.id')->limit(50)
+            ->get(['p.name', 'r.public_code', 'r.quantity', 'r.quoted_unit_price', 'r.currency', 'r.status', 'r.expires_at']);
+        abort_unless($canBrowse || $mine->isNotEmpty(), 403);
+        $vendor = $canBrowse ? DB::table('market_vendors')->where(['organization_id' => $org, 'user_id' => $user->id])->first(['id', 'name', 'status']) : null;
+        $offers = DB::table('market_offers as p')->join('market_vendors as v', fn ($join) => $join->on('v.id', '=', 'p.vendor_id')->on('v.organization_id', '=', 'p.organization_id'))
+            ->leftJoin('events as e', fn ($join) => $join->on('e.id', '=', 'p.event_id')->on('e.organization_id', '=', 'p.organization_id'))
+            ->where('p.organization_id', $org);
+        $pickup = $vendor?->status === 'approved' ? DB::table('market_reservations as r')
+            ->join('market_offers as p', fn ($join) => $join->on('p.id', '=', 'r.offer_id')->on('p.organization_id', '=', 'r.organization_id'))
+            ->where('r.organization_id', $org)->where('p.vendor_id', $vendor->id)
+            ->where('r.status', 'held')->where('r.expires_at', '>', now())->orderBy('r.expires_at')->limit(50)
+            ->get(['p.name', 'r.public_code', 'r.quantity', 'r.quoted_unit_price', 'r.currency', 'r.expires_at']) : [];
+        $catalog = $canBrowse ? (clone $offers)->where('p.status', 'approved')->where('v.status', 'approved')
+            ->where(fn ($q) => $q->whereNull('p.event_id')->orWhere(fn ($q) => $q->whereIn('e.visibility', ['public', 'restricted'])
+                ->whereIn('e.status', ['published', 'registration_open', 'ongoing'])->where('e.ends_at', '>', now())))
+            ->orderByDesc('p.id')->paginate(25, ['p.id', 'p.name', 'p.description', 'p.currency', 'p.unit_price', 'v.name as vendor_name', 'e.title as event_title', 'v.user_id as vendor_user_id']) : null;
+
+        $catalog?->through(function ($item) use ($user) {
+            $item->own_listing = (int) $item->vendor_user_id === (int) $user->id;
+            unset($item->vendor_user_id);
+
+            return $item;
+        });
+
+        return Inertia::render('Marketplace', [
+            'user' => $user->only(['id', 'name']),
+            'organization' => $organization->only(['id', 'name']),
+            'enabled' => $canBrowse,
+            'canModerate' => $moderator,
+            'vendor' => $vendor,
+            'catalog' => $catalog,
+            'mine' => $mine,
+            'pickup' => $pickup,
+            'events' => $vendor?->status === 'approved' ? DB::table('events')->where('organization_id', $org)->where('ends_at', '>', now())
+                ->whereIn('visibility', ['public', 'restricted'])->whereIn('status', ['published', 'registration_open', 'ongoing'])
+                ->orderBy('starts_at')->limit(50)->get(['id', 'title']) : [],
+            'pendingVendors' => $moderator ? DB::table('market_vendors')->where('organization_id', $org)->where('status', 'pending')
+                ->where('user_id', '!=', $user->id)->oldest()->limit(50)->get(['id', 'name']) : [],
+            'pendingOffers' => $moderator ? (clone $offers)->where('p.status', 'pending')->where('v.user_id', '!=', $user->id)
+                ->orderBy('p.id')->limit(50)->get(['p.id', 'p.name', 'p.description', 'p.unit_price', 'p.currency', 'v.name as vendor_name']) : [],
+        ])->toResponse($request)->header('Cache-Control', 'private, no-store');
+    }
+
+    public function apply(Request $request, Organization $organization)
+    {
+        $data = $request->validate(['name' => 'required|string|max:120']);
+
+        return response()->json(['id' => $this->market->applyVendor($organization, $request->user(), $data['name'])], 201);
+    }
+
+    public function submit(Request $request, Organization $organization)
+    {
+        $data = $request->validate([
+            'name' => 'required|string|max:120', 'description' => 'required|string|max:700',
+            'unit_price' => 'required|integer|min:0|max:10000000', 'stock' => 'required|integer|min:1|max:10000',
+            'event_id' => 'nullable|integer|min:1',
+        ]);
+
+        return response()->json(['id' => $this->market->submitOffer($organization, $request->user(), $data)], 201);
+    }
+
+    public function moderate(Request $request, Organization $organization, string $target, int $id)
+    {
+        $data = $request->validate(['decision' => 'required|in:approved,rejected']);
+        $this->market->moderate($organization, $request->user(), $target, $id, $data['decision'] === 'approved');
+
+        return response()->noContent();
+    }
+
+    public function reserve(Request $request, Organization $organization, int $offer)
+    {
+        $data = $request->validate(['quantity' => 'required|integer|min:1|max:10']);
+        $key = $request->header('Idempotency-Key');
+        abort_unless(is_string($key) && preg_match('/^[a-zA-Z0-9_-]{12,100}$/D', $key), 422, 'Idempotency-Key is required.');
+        $result = $this->market->reserve($organization, $request->user(), $offer, (int) $data['quantity'], $key);
+
+        return response()->json([
+            'code' => $result->public_code, 'quantity' => $result->quantity,
+            'currency' => $result->currency, 'unit_price' => $result->quoted_unit_price,
+            'status' => $result->status, 'expires_at' => $result->expires_at,
+        ], 201);
+    }
+
+    public function updateReservation(Request $request, Organization $organization, string $code)
+    {
+        $data = $request->validate(['action' => 'required|in:fulfill,cancel']);
+        $this->market->transition($organization, $request->user(), $code, $data['action'] === 'fulfill');
+
+        return response()->noContent();
+    }
+}

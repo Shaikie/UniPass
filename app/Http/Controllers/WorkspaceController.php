@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Domain\Audit\AuditRecorder;
+use App\Domain\Marketplace\MarketAccess;
 use App\Domain\Organizations\OrganizationAuthorization;
 use App\Models\Campaign;
 use App\Models\Event;
@@ -17,7 +18,7 @@ use Inertia\Inertia;
 
 class WorkspaceController extends Controller
 {
-    public function show(Request $request, Organization $organization, OrganizationAuthorization $authorization)
+    public function show(Request $request, Organization $organization, OrganizationAuthorization $authorization, MarketAccess $market)
     {
         $user = $request->user();
         $id = (int) $organization->id;
@@ -53,6 +54,7 @@ class WorkspaceController extends Controller
             'user' => $user->only(['id', 'name']),
             'organization' => $organization->only(['id', 'name', 'slug']),
             'abilities' => $abilities,
+            'marketplace' => $market->canBrowse($organization, $user),
             'events' => $abilities['events'] ? $events->with('ticketCategories')->withCount('eventSeats')->limit(50)->get()
                 : ($abilities['scan'] ? $events->whereIn('status', ['published', 'registration_open', 'ongoing'])->limit(50)->get(['id', 'title', 'status']) : []),
             'verifications' => $abilities['review'] ? StudentVerification::query()

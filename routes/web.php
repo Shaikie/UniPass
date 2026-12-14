@@ -2,6 +2,7 @@
 
 use App\Http\Controllers\AccountAccessController;
 use App\Http\Controllers\CertificatesController;
+use App\Http\Controllers\MarketplaceController;
 use App\Http\Controllers\PartnerEventsController;
 use App\Http\Controllers\PlatformController;
 use App\Http\Controllers\ReportsController;
@@ -80,3 +81,12 @@ Route::middleware(['auth', 'throttle:checkout'])->controller(CertificatesControl
 });
 
 Route::get('/api/v1/organizations/{organization:slug}/events', PartnerEventsController::class)->middleware('throttle:partners');
+
+Route::prefix('/workspaces/{organization}/marketplace')->middleware(['auth', 'throttle:checkout'])->controller(MarketplaceController::class)->group(function () {
+    Route::get('/', 'show');
+    Route::post('/vendors', 'apply');
+    Route::post('/offers', 'submit');
+    Route::post('/moderate/{target}/{id}', 'moderate')->whereIn('target', ['vendor', 'offer'])->whereNumber('id');
+    Route::post('/offers/{offer}/reserve', 'reserve')->whereNumber('offer');
+    Route::patch('/reservations/{code}', 'updateReservation')->where('code', '[0-9A-HJKMNP-TV-Z]{26}');
+});

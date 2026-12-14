@@ -16,7 +16,7 @@ use Inertia\Inertia;
 
 class StaffController extends Controller
 {
-    private const WEB_ROLES = ['organizer', 'student-reviewer', 'scanner', 'finance', 'finance-approver'];
+    private const WEB_ROLES = ['organizer', 'student-reviewer', 'scanner', 'finance', 'finance-approver', 'market-moderator'];
 
     public function __construct(
         private readonly OrganizationAuthorization $auth,

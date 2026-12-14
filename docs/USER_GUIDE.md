@@ -28,3 +28,7 @@ Open **Ticket wallet → Sandbox payments and refunds** to request a full refund
 ### Attendance certificates
 
 After the scheduled end, an organizer can complete the event and enable certificates. Only a participant with a recorded valid check-in can open their certificate from the wallet. Use the browser’s Print command to save it as a PDF. The public code verifies issuance and revocation without exposing the participant’s name; a non-public event’s title is also withheld. Organizers can revoke a certificate by code from the completed event.
+
+### Campus marketplace
+
+An organization with the Campus or Institution plan can accept vendor applications from verified active members. A separate moderator approves each vendor and listing. An approved listing may be tied to an eligible event. Members reserve stock for pickup, see the quoted price and can cancel from the marketplace. Reservations expire after at most 24 hours. Approved vendors record pickup by matching the code with the buyer. No online payment, settlement or platform commission is collected in this workflow.

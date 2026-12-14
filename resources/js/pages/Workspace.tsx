@@ -11,7 +11,7 @@ type Expense = { id:number; description:string; status:string; created_by:number
 type Refund = { id: number; amount_minor: number; currency: string };
 type Entry = { id:number; name:string; direction:string; amount_minor:number; currency:string; description:string; posted_at:string };
 type Handover = { id:number; from_user_id:number; to_user_id:number; status:string; payload?:{note?:string} };
-type Props = { user:{name:string;id:number}; organization:Tenant; abilities:Record<string,boolean>; events:Event[]; campaigns:Campaign[]; expenses:Expense[]; refunds:Refund[]; ledger:Entry[]; handovers:Handover[]; successors:Tenant[]; verifications:{id:number; name:string; student_number:string}[] };
+type Props = { user:{name:string;id:number}; organization:Tenant; marketplace:boolean; abilities:Record<string,boolean>; events:Event[]; campaigns:Campaign[]; expenses:Expense[]; refunds:Refund[]; ledger:Entry[]; handovers:Handover[]; successors:Tenant[]; verifications:{id:number; name:string; student_number:string}[] };
 const value = (data:FormData, key:string) => String(data.get(key) ?? '').trim();
 const number = (data:FormData, key:string) => Number(data.get(key));
 const optional = (data:FormData, key:string) => value(data,key) || null;
@@ -98,13 +98,14 @@ function Scanner({events}: {events:Event[]}) {
   </section>;
 }
 
-export default function Workspace({user, organization, abilities, events, campaigns, expenses, refunds, ledger, handovers, successors, verifications}:Props) {
+export default function Workspace({user, organization, marketplace, abilities, events, campaigns, expenses, refunds, ledger, handovers, successors, verifications}:Props) {
   const id = organization.id;
   return <PortalLayout name={user.name}><Head title={organization.name}/>
     <Link className="text-sm font-semibold text-teal-800" href="/dashboard">← My portal</Link>
     <h1 className="mb-2 mt-3 text-3xl font-bold">{organization.name}</h1>
     <p className="mb-6 text-slate-600">Organization workspace · sandbox transactions only</p>
     <div className="space-y-6">
+      {marketplace && <section className={panel}><Link className="font-semibold text-teal-800 underline" href={'/workspaces/'+id+'/marketplace'}>Open campus marketplace</Link></section>}
       {abilities.staff && <section className={panel}><Link className="font-semibold text-teal-800 underline" href={`/workspaces/${id}/staff`}>Manage staff access and leadership terms</Link></section>}
       {(abilities.events || abilities.finance) && <section className={panel}><Link className="font-semibold text-teal-800 underline" href={`/workspaces/${id}/reports`}>View reports and export CSV</Link></section>}
       {abilities.events && <section className={panel}><h2 className="mb-4 text-xl font-bold">Events</h2>

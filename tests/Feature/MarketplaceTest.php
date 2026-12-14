@@ -1,0 +1,56 @@
+<?php
+
+use App\Domain\Organizations\ManageInstitutions;
+use App\Domain\Organizations\PilotRoles;
+use App\Models\Organization;
+use App\Models\User;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
+use Inertia\Testing\AssertableInertia;
+
+uses(RefreshDatabase::class);
+
+it('allows moderated tenant listings and stock-safe pickup holds without collecting money', function () {
+    $org = Organization::create(['slug' => 'market-campus', 'name' => 'Market campus', 'type' => 'campus']);
+    $away = Organization::create(['slug' => 'other-campus', 'name' => 'Other campus', 'type' => 'campus']);
+    $make = function (string $email) use ($org, $away): User {
+        $user = User::create(['name' => $email, 'email' => $email, 'password' => 'sandbox-test-password']);
+        $user->markEmailAsVerified();
+        foreach ([$org, $away] as $organization) {
+            DB::table('memberships')->insert(['user_id' => $user->id, 'organization_id' => $organization->id, 'status' => 'active']);
+        }
+
+        return $user;
+    };
+    $vendor = $make('vendor@example.test');
+    $moderator = $make('moderator@example.test');
+    $buyer = $make('buyer@example.test');
+    PilotRoles::grant($org->id, $vendor->id, 'market-moderator');
+    PilotRoles::grant($org->id, $moderator->id, 'market-moderator');
+    PilotRoles::grant($away->id, $moderator->id, 'market-moderator');
+    $base = "/workspaces/$org->id/marketplace";
+    $other = "/workspaces/$away->id/marketplace";
+    $this->actingAs($vendor)->postJson("$base/vendors", ['name' => 'Student shop'])->assertForbidden();
+    $plans = app(ManageInstitutions::class);
+    $plans->setPlan($org, 'campus', null);
+    $plans->setPlan($away, 'campus', null);
+    $vendorId = $this->postJson("$base/vendors", ['name' => 'Student shop'])->assertCreated()->json('id');
+    $this->postJson("$base/moderate/vendor/$vendorId", ['decision' => 'approved'])->assertForbidden();
+    $this->actingAs($moderator)->postJson("$other/moderate/vendor/$vendorId", ['decision' => 'approved'])->assertNotFound();
+    $this->postJson("$base/moderate/vendor/$vendorId", ['decision' => 'approved'])->assertNoContent();
+    $offer = $this->actingAs($vendor)->postJson("$base/offers", ['name' => 'Club shirt', 'description' => 'At the campus stand', 'unit_price' => 10000, 'stock' => 1])->assertCreated()->json('id');
+    $this->actingAs($buyer)->withoutVite()->get($base)->assertInertia(fn (AssertableInertia $page) => $page->component('Marketplace')->has('catalog.data', 0));
+    $this->actingAs($moderator)->postJson("$base/moderate/offer/$offer", ['decision' => 'approved'])->assertNoContent();
+    $key = ['Idempotency-Key' => 'marketplace-request-1'];
+    $new = ['Idempotency-Key' => 'marketplace-request-2'];
+    $this->actingAs($buyer)->postJson("$other/offers/$offer/reserve", ['quantity' => 1], $key)->assertNotFound();
+    $code = $this->postJson("$base/offers/$offer/reserve", ['quantity' => 1], $key)->assertCreated()->json('code');
+    $this->postJson("$base/offers/$offer/reserve", ['quantity' => 1], $key)->assertCreated()->assertJsonPath('code', $code);
+    $this->postJson("$base/offers/$offer/reserve", ['quantity' => 1], $new)->assertConflict();
+    $this->patchJson("$base/reservations/$code", ['action' => 'fulfill'])->assertForbidden();
+    $this->patchJson("$base/reservations/$code", ['action' => 'cancel'])->assertNoContent();
+    $pickup = $this->postJson("$base/offers/$offer/reserve", ['quantity' => 1], $new)->assertCreated()->json('code');
+    $this->actingAs($vendor)->patchJson("$base/reservations/$pickup", ['action' => 'fulfill'])->assertNoContent();
+    $this->assertDatabaseHas('market_reservations', ['public_code' => $pickup, 'status' => 'fulfilled']);
+    $this->assertDatabaseCount('payment_intents', 0);
+});
