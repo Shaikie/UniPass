@@ -4,7 +4,7 @@ permissions:
   contents: read
 jobs:
   checks:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     services:
       mysql:
         image: mysql:8.0
@@ -47,7 +47,6 @@ jobs:
       - run: npm ci
       - run: npm run typecheck
       - run: npm run build
-      - run: npx playwright install --with-deps chromium
       - name: Browser acceptance and HTTP smoke test
         run: |
           php artisan db:seed --force
@@ -56,4 +55,6 @@ jobs:
           curl --fail http://127.0.0.1:8000/ >/tmp/unipass-home.html
           curl --fail http://127.0.0.1:8000/login >/tmp/unipass-login.html
           grep -q 'CoICT Innovation Week' /tmp/unipass-home.html
+          export PLAYWRIGHT_CHROMIUM_EXECUTABLE="$(command -v google-chrome)"
+          test -x "$PLAYWRIGHT_CHROMIUM_EXECUTABLE"
           npm run test:e2e
