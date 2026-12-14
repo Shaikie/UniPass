@@ -1,12 +1,15 @@
 <?php
 
+use App\Domain\Organizations\ManageInstitutions;
 use App\Domain\Organizations\PilotRoles;
 use App\Jobs\ExpireReservations;
 use App\Jobs\ExpireSeatHolds;
+use App\Models\Organization;
 use App\Models\User;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schedule;
+use Illuminate\Validation\ValidationException;
 
 Schedule::job(new ExpireReservations)->everyMinute()->withoutOverlapping();
 Schedule::job(new ExpireSeatHolds)->everyMinute()->withoutOverlapping();
@@ -32,6 +35,7 @@ Artisan::command('unipass:enroll {organization} {email} {--role=}', function () 
     }
 
     DB::transaction(function () use ($organization, $user, $role) {
+        Organization::query()->whereKey($organization)->lockForUpdate()->firstOrFail();
         DB::table('memberships')->updateOrInsert(
             ['organization_id' => $organization, 'user_id' => $user->id],
             ['status' => 'active', 'updated_at' => now()],
@@ -44,3 +48,35 @@ Artisan::command('unipass:enroll {organization} {email} {--role=}', function () 
 
     return 0;
 })->purpose('Enroll a registered user and optionally grant an organization-scoped pilot role');
+
+Artisan::command('unipass:organization-create {slug} {name} {type} {--parent=}', function () {
+    try {
+        $organization = app(ManageInstitutions::class)->create($this->argument('slug'), $this->argument('name'), $this->argument('type'), $this->option('parent'));
+        $this->info('Created '.$organization->slug.'. Grant the first administrator separately with unipass:enroll.');
+
+        return 0;
+    } catch (ValidationException $e) {
+        $this->error($e->getMessage());
+
+        return 1;
+    }
+})->purpose('Create a university, campus, college, department or organization without inheriting privileged access');
+
+Artisan::command('unipass:plan-set {organization} {plan} {--expires=}', function () {
+    $org = Organization::where('slug', $this->argument('organization'))->where('status', 'active')->first();
+    if (! $org) {
+        $this->error('Use an active organization slug.');
+
+        return 1;
+    }
+    try {
+        app(ManageInstitutions::class)->setPlan($org, $this->argument('plan'), $this->option('expires'));
+        $this->info('Plan entitlements updated. No money was collected.');
+
+        return 0;
+    } catch (ValidationException $e) {
+        $this->error($e->getMessage());
+
+        return 1;
+    }
+})->purpose('Set an approved institutional plan without running external billing');

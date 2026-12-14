@@ -26,3 +26,16 @@ docker compose run --rm frontend npm run build
 Run the Pest suite only against a **disposable** test database. Feature tests use Laravel's database-reset tools. GitHub CI uses a dedicated fresh MySQL 8 service; SQLite is available for fast local behavior tests, not for validating MySQL locking or deployment.
 
 Email verification and reset links use `MAIL_MAILER=log` in the local pilot. These links are secrets until used or expired. Do not share development email logs.
+
+### Provision a new institution
+
+A deployment operator can add institutions without granting access to their records:
+
+```sh
+php artisan unipass:organization-create university-example "Example University" university
+php artisan unipass:organization-create campus-example "Example Campus" campus --parent=university-example
+php artisan unipass:enroll campus-example VERIFIED_EMAIL --role=organization-admin
+php artisan unipass:plan-set campus-example campus
+```
+
+Select `core`, `campus`, or `institution` only after the institution’s approval. These commands apply manual entitlements and do not start billing. An optional `--expires=YYYY-MM-DD` ends the plan at the beginning of that date in Dar es Salaam. Existing appointments are not silently revoked on a downgrade; new assignments cannot create time slots that exceed the current plan’s staff seat limit. Parents and children have separate permissions.

@@ -19,6 +19,9 @@ final class PilotRoles
     public static function grant(int $organization, int $user, string $role, ?int $termId = null): int
     {
         return DB::transaction(function () use ($organization, $user, $role, $termId) {
+            if (! DB::table('organizations')->where('id', $organization)->where('status', 'active')->lockForUpdate()->first()) {
+                throw new \InvalidArgumentException('Use an active organization.');
+            }
             $membership = DB::table('memberships')->where('organization_id', $organization)->where('user_id', $user)
                 ->where('status', 'active')->lockForUpdate()->first();
 
@@ -49,6 +52,7 @@ final class PilotRoles
                 return (int) $existing;
             }
 
+            app(Entitlements::class)->authorizeStaffSeat($organization, $user, $term->starts_at ?? now(), $term->expires_at ?? null);
             $data = [
                 'organization_id' => $organization, 'user_id' => $user, 'role_id' => $roleId,
                 'term_id' => $termId, 'starts_at' => $term->starts_at ?? now(),

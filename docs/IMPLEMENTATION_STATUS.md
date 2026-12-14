@@ -10,6 +10,6 @@ The development branch combines the student portal, event visibility and scanner
 | Finance | Sandbox contribution and ticket records, ledger and refund reversal, separate expense roles | Live provider, real settlement, reconciliation, PDF and Excel reports |
 | Leadership and notices | Tenant-scoped handover, staff assignment and revocation, leadership term UI, in-app notices | Position-specific appointment rules, automated appointment transitions, email/SMS/push notice adapters |
 | Operations | Local Compose runbook and MySQL CI configuration | Live deployment, backups, monitoring, campus onboarding and operational acceptance |
-| Later product work | Tenant-scoped date-filtered activity and sandbox finance reports with CSV export | Vendor marketplace, subscription enforcement, certificates, additional analytics and public API |
+| Later product work | Institution provisioning, staff seat entitlements, date-filtered reporting and CSV exports | Vendor marketplace, subscription billing, certificates, additional analytics and public API |
 
 Tests cover public listing visibility, tenant/scanner boundaries, membership review, general admission checkout, seat allocation, online check-in, sandbox refund and contribution paths, and password reset. Use the linked CI result rather than assuming that a checked-in workflow has passed. SQLite does not establish MySQL lock or concurrency behavior.
