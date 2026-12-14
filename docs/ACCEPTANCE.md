@@ -1,0 +1,21 @@
+# UniPass release gates
+
+This branch is a **sandbox release candidate**. Real-provider credentials alone do not make it production-ready. This checklist distinguishes code from verified acceptance. See [implementation coverage](IMPLEMENTATION_STATUS.md) and [go-live requirements](EXTERNAL_REQUIREMENTS.md).
+
+| Gate | Implemented or verified | Still required |
+| --- | --- | --- |
+| Foundation | Hierarchical institutions, tenant memberships, scoped staff access and term expiry/revocation, append-only audit trail, Compose configuration; PHP 8.3/MySQL 8 migration and application smoke checks on GitHub | Existing-data upgrade drill, Larastan level 8, full English/Kiswahili parity, deployment health/queue/monitoring/backup validation |
+| Student and staff access | Session login, registration, password reset and email verification flow, manual membership review and scoped workspaces | Mandatory staff MFA, Google OAuth, invitations, suspension workflow, session history, institutional policies |
+| Events and contributions | Event/category management and publish controls, eligible public/member discovery, campaigns with amount/deadline rules, sandbox contributions | Moderation, announcements, event lifecycle, cover images, pledge/installment and recurring collection workflows |
+| Tickets and seating | Checkout, QR wallet, reservations, assigned-seat checkout, separate refund approval and reversals; local Chromium checkout/replay verified | Review current MySQL concurrency test result, additional seat/expiry races, 200 buyers for 50 tickets, load target, group/transfer/waitlist, sales-window UX and receipts, scanner camera/PWA/offline conflict reconciliation |
+| Payments and accounting | Sandbox-only gateway, amount/key-bound simulated confirmation, idempotent checkout/refund flow, double entry, immutable ledger and a nightly integrity check, signed webhook verifier unit coverage | Webhook intake and delayed/failed/duplicate lifecycle, expiry compensation, reconciled settlements, policy-aware fees and refund variants, verified licensed integration, auditable live acceptance |
+| Reporting | Tenant-scoped event attendance, finance totals and CSV with date range; Chromium finance CSV verified | PDF/XLSX, expanded reporting and filters, receipts/certificates and platform analytics |
+| Institution lifecycle and expansion | Parent/child provisioning, manual plan entitlements/writable staff terms and seat limits, audited handover records | Onboarding UI, positions, complete succession workflow, vendors, marketplace, subscription billing, partner API and webhooks |
+| Launch | Explicitly disabled live payments, no external secrets committed | Provider choice/contract and test keys, SMTP and approved sender, any identity/SMS/push credentials, institutional approval, TLS/production deploy, backup drills and live operational sign-off |
+
+### Verification evidence
+
+- [MySQL 8 CI for the integrated pilot](https://github.com/Shaikie/UniPass/actions/runs/49372276182) passed Composer validation and install, audit, migrations/seed, Pest, PHPStan, Pint, TypeScript, Vite and HTTP smoke tests.
+- [MySQL 8 CI for date-filtered reporting](https://github.com/Shaikie/UniPass/actions/runs/49372961766) passed the same gates.
+- The local PHP/SQLite suite and two Chromium browser journeys also passed during implementation. SQLite is not proof of MySQL lock behavior. Use the [current PR](https://github.com/Shaikie/UniPass/pull/14) to find the exact latest verified SHA and the new browser/concurrency workflow.
+- Do not merge on the strength of historical checks if the exact current head is red or still running. Do not mark this as production-ready until the applicable gaps above are closed.
