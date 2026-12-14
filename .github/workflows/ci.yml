@@ -42,7 +42,7 @@ jobs:
       - run: cp .env.example .env && php artisan key:generate
       - run: php artisan migrate --seed --force
       - run: SESSION_DRIVER=array vendor/bin/pest
-      - run: vendor/bin/phpstan analyse app --no-progress
+      - run: vendor/bin/phpstan analyse app --no-progress --memory-limit=512M
       - run: vendor/bin/pint --test
       - run: npm ci
       - run: npm run typecheck

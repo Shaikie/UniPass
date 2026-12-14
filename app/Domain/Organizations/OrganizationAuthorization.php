@@ -39,7 +39,7 @@ final class OrganizationAuthorization
             ->where('a.organization_id', $id)->where('a.user_id', $userId)->where('m.status', 'active')->where('o.status', 'active')
             ->where('p.name', $permission)->where('p.guard_name', 'web')->whereNull('a.revoked_at')->where('a.starts_at', '<=', $now)
             ->where(fn ($q) => $q->whereNull('a.expires_at')->orWhere('a.expires_at', '>', $now))
-            ->where(fn ($q) => $q->whereNull('a.term_id')->orWhere(fn ($q) => $q->where('t.starts_at','<=',$now)->where('t.expires_at','>',$now)))
+            ->where(fn ($q) => $q->whereNull('a.term_id')->orWhere(fn ($q) => $q->where('t.starts_at', '<=', $now)->where('t.expires_at', '>', $now)))
             ->exists();
     }
 }
