@@ -68,7 +68,7 @@ final class PurchaseTicket
             $payment = PaymentIntent::create(['organization_id' => $event->organization_id, 'order_id' => $order->id, 'idempotency_key' => $idempotencyKey, 'provider' => 'sandbox', 'status' => 'pending', 'amount_minor' => $order->total_minor, 'fee_minor' => $fee, 'net_minor' => $subtotal, 'currency' => $category->currency, 'metadata' => ['seat_hold_key' => $seatKey]]);
             $result = $this->gateway->initiate($payment->amount_minor, $payment->currency, $idempotencyKey);
             abort_unless($this->gateway->confirmed($result['reference'], $payment->amount_minor, $payment->currency, $payment->idempotency_key), 503, 'Sandbox payment could not be verified.');
-            $payment->update(['provider_reference' => $result['reference'], 'status' => 'confirmed']);
+            $payment->update(['provider_reference' => $result['reference'], 'status' => 'confirmed', 'confirmed_at' => now()]);
             $accounts = app(PilotAccounts::class)->forOrganization($event->organization_id, $order->currency);
             if ($order->subtotal_minor > 0) {
                 $this->ledger->execute($event->organization_id, 'Ticket payment '.$order->public_id, $accounts['CASH_CLEARING'], $accounts['ORGANIZER_FUNDS'], $order->subtotal_minor, $order->currency);

@@ -32,7 +32,7 @@ export default function Reports({ user, organization, from, to, events, metrics 
     </section>
     {metrics && <section className={`mt-5 ${panel}`}><h2 className="mb-4 text-xl font-bold">Sandbox finance</h2>
       <dl className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">{Object.entries(metrics).map(([label, total]) => <div key={label} className="rounded-xl bg-slate-50 p-4"><dt className="text-sm">{label}</dt><dd className="mt-2 text-xl font-semibold">{money(total)}</dd></div>)}</dl>
-      <p className="mt-3 text-sm text-slate-600">Payments are counted on their creation date; refunds and approved expenses are counted on their completion or decision date.</p>
+      <p className="mt-3 text-sm text-slate-600">Payments are counted on their confirmation date; refunds and approved expenses are counted on their completion or decision date.</p>
     </section>}
     <section className={`mt-5 ${panel}`}>
       <h2 className="mb-4 text-xl font-bold">Event activity</h2>

@@ -64,6 +64,6 @@ final class SandboxGateway implements PaymentGateway
             return null;
         }
 
-        return $event;
+        return array_intersect_key($event, array_flip(['id', 'reference', 'type', 'amount_minor', 'currency']));
     }
 }

@@ -68,10 +68,10 @@ export function Contribute({ campaign, signedIn }: {campaign:Campaign; signedIn:
     const anonymous = data.has('anonymous');
     const body = JSON.stringify({amount_minor,anonymous});
     if (key.current?.body !== body) key.current = {value:newKey(), body};
-    const result = await write<{public_id:string}>(`/api/campaigns/${campaign.id}/contribute`, {amount_minor,anonymous}, 'POST', key.current.value);
+    const result = await write<{public_id:string;status:string}>(`/api/campaigns/${campaign.id}/contribute`, {amount_minor,anonymous}, 'POST', key.current.value);
     key.current = undefined;
     setReceipt(result.public_id);
-    return 'Contribution recorded. No money was charged.';
+    return result.status === 'confirmed' ? 'Sandbox contribution confirmed. No money was charged.' : (result.status === 'pending' ? 'Waiting for sandbox confirmation. No money was charged.' : 'This sandbox request is ' + result.status.replaceAll('_', ' ') + '.');
   }}>
     {campaign.fixed_amount_minor ? <p className="text-sm">Fixed contribution: {money(campaign.fixed_amount_minor,campaign.currency)}</p> : <label className="block text-sm">Amount (TZS)<input type="number" name="amount" min="1" max="100000000" className={field} required/></label>}
     {campaign.allow_anonymous && <label className="flex items-center gap-2 text-sm"><input name="anonymous" type="checkbox"/> Contribute anonymously</label>}

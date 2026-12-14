@@ -41,7 +41,7 @@ class ReportsController extends Controller
         $metrics = null;
         if ($finance) {
             $payments = $window(DB::table('payment_intents')->where('organization_id', $org)
-                ->whereIn('status', ['confirmed', 'refunded'])->where('provider', 'sandbox')->where('currency', 'TZS'), 'created_at');
+                ->whereIn('status', ['confirmed', 'refunded'])->where('provider', 'sandbox')->where('currency', 'TZS'), DB::raw('COALESCE(confirmed_at, created_at)'));
             $refunds = $window(DB::table('refunds as r')->join('payment_intents as p', 'p.id', '=', 'r.payment_intent_id')
                 ->where('r.organization_id', $org)->where('p.organization_id', $org)->where('r.status', 'completed')
                 ->where('p.provider', 'sandbox')->where('r.currency', 'TZS'), DB::raw('COALESCE(r.decided_at, r.created_at)'));

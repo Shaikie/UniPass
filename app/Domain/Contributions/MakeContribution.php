@@ -3,8 +3,6 @@
 namespace App\Domain\Contributions;
 
 use App\Domain\Fees\FeeEngine;
-use App\Domain\Ledger\PilotAccounts;
-use App\Domain\Ledger\PostLedgerTransaction;
 use App\Domain\Payments\PaymentGateway;
 use App\Models\Campaign;
 use App\Models\Contribution;
@@ -14,7 +12,7 @@ use Illuminate\Support\Str;
 
 final class MakeContribution
 {
-    public function __construct(private FeeEngine $fees, private PaymentGateway $gateway, private PostLedgerTransaction $ledger) {}
+    public function __construct(private FeeEngine $fees, private PaymentGateway $gateway, private ConfirmContribution $confirm) {}
 
     public function execute(Campaign $campaign, ?int $userId, int $amountMinor, bool $anonymous, string $idempotencyKey): Contribution
     {
@@ -41,15 +39,18 @@ final class MakeContribution
             }
             $fee = $this->fees->commission($amountMinor, 0);
             $contribution = Contribution::create(['organization_id' => $campaign->organization_id, 'campaign_id' => $campaign->id, 'user_id' => $userId, 'amount_minor' => $amountMinor, 'currency' => $campaign->currency, 'status' => 'pending', 'anonymous' => $anonymous, 'public_id' => (string) Str::ulid()]);
-            $payment = PaymentIntent::create(['organization_id' => $campaign->organization_id, 'contribution_id' => $contribution->id, 'idempotency_key' => $idempotencyKey, 'provider' => 'sandbox', 'status' => 'pending', 'amount_minor' => $amountMinor + $fee, 'fee_minor' => $fee, 'net_minor' => $amountMinor, 'currency' => $campaign->currency]);
+            $async = (bool) config('unipass.sandbox_async_contributions');
+            $payment = PaymentIntent::create([
+                'organization_id' => $campaign->organization_id, 'contribution_id' => $contribution->id, 'idempotency_key' => $idempotencyKey,
+                'provider' => 'sandbox', 'status' => 'pending', 'amount_minor' => $amountMinor + $fee, 'fee_minor' => $fee,
+                'net_minor' => $amountMinor, 'currency' => $campaign->currency, 'expires_at' => $async ? now()->addMinutes(10) : null,
+            ]);
             $result = $this->gateway->initiate($payment->amount_minor, $payment->currency, $idempotencyKey);
-            if (! $this->gateway->confirmed($result['reference'], $payment->amount_minor, $payment->currency, $payment->idempotency_key)) {
-                throw new \RuntimeException('Payment verification failed.');
+            abort_unless($this->gateway->confirmed($result['reference'], $payment->amount_minor, $payment->currency, $payment->idempotency_key), 503, 'Sandbox payment could not be verified.');
+            $payment->update(['provider_reference' => $result['reference']]);
+            if (! $async) {
+                $this->confirm->apply($payment);
             }
-            $payment->update(['provider_reference' => $result['reference'], 'status' => 'confirmed']);
-            $contribution->update(['status' => 'confirmed']);
-            $accounts = app(PilotAccounts::class)->forOrganization($campaign->organization_id, $campaign->currency);
-            $this->ledger->execute($campaign->organization_id, 'Contribution '.$contribution->public_id, $accounts['CASH_CLEARING'], $accounts['ORGANIZER_FUNDS'], $amountMinor, $campaign->currency);
 
             return $contribution->fresh();
         });

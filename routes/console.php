@@ -4,6 +4,7 @@ use App\Domain\Ledger\VerifyLedger;
 use App\Domain\Organizations\ManageInstitutions;
 use App\Domain\Organizations\PilotRoles;
 use App\Domain\Partners\PartnerKeys;
+use App\Domain\Payments\SandboxContributionEvents;
 use App\Jobs\ExpireReservations;
 use App\Jobs\ExpireSeatHolds;
 use App\Models\Organization;
@@ -138,3 +139,11 @@ Artisan::command('unipass:partner-key-revoke {organization} {public_id}', functi
 
     return 0;
 })->purpose('Revoke a partner key by its public identifier without asking for the secret');
+
+Artisan::command('unipass:sandbox-expire-contributions', function () {
+    if (app()->environment(['local', 'testing']) && config('unipass.payment_mode') === 'sandbox') {
+        $this->info('Expired '.app(SandboxContributionEvents::class)->expire().' sandbox contribution requests.');
+    }
+})->purpose('Expire unconfirmed sandbox contribution requests');
+
+Schedule::command('unipass:sandbox-expire-contributions')->everyMinute()->withoutOverlapping();

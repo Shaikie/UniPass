@@ -34,3 +34,9 @@ This workflow records a reviewable institutional claim but does not assert that 
 ### Partner catalog (v1)
 
 See **docs/OPENAPI-PARTNERS.yaml**. An authorized deployment operator issues a narrow read-only token using **php artisan unipass:partner-key-issue ORGANIZATION LABEL --days=90**. Treat the output as a secret. The recipient sends it as an HTTP Bearer token over TLS; do not place it in a URL. A token grants only the named organization’s published public events, never parent/child organizations, payment or personal data. Revoke using **php artisan unipass:partner-key-revoke ORGANIZATION PUBLIC_ID**. The public ID is the part after the up1_ prefix and before the dot. Do not expose the secret in logs or support tickets. No outbound partner notifications are sent.
+
+### Signed sandbox contribution events
+
+The default sandbox confirms contributions synchronously. For local/testing only, set `UNIPASS_SANDBOX_ASYNC_CONTRIBUTIONS=true` and a random `UNIPASS_SANDBOX_WEBHOOK_SECRET` with at least 32 characters to exercise a delayed contributor payment. The fixture endpoint is `POST /api/sandbox/webhooks/contributions`. Sign the timestamp, a literal period and the unmodified JSON body with HMAC-SHA256. Send the lower-case hex signature as `X-UniPass-Signature` and Unix seconds as `X-UniPass-Timestamp`. The body holds the simulator’s ID, reference, `type` (`payment.confirmed` or `payment.failed`), integer `amount_minor`, and `currency`. Obtain fixture references from the disposable test database rather than exposing them publicly.
+
+A verified match posts a contribution once. Expired or previously failed payments that receive late success go to operator review, without issuing credit. The endpoint returns 404 in production. This is a test contract, not a third-party provider API.
