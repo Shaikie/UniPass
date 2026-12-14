@@ -1,13 +1,28 @@
-# Local runbook
+# UniPass local runbook
 
-1. Copy `.env.example` to `.env` and set database credentials.
-2. Run `docker compose up -d mysql redis`.
-3. Install PHP dependencies with `docker compose run --rm app composer install`.
-4. Generate a key with `docker compose run --rm app php artisan key:generate`.
-5. Run `docker compose run --rm app php artisan migrate --seed`.
-6. Build the frontend with `docker compose run --rm frontend npm install` and `docker compose run --rm frontend npm run build`.
-7. Start the application with `docker compose up -d app nginx` and open `http://localhost:8080`.
-8. Demo account: `demo@unipass.test` / `ChangeMe123!`; change it before any shared deployment.
-9. Run `docker compose run --rm app vendor/bin/pest`, `vendor/bin/phpstan analyse`, and `vendor/bin/pint --test`.
+## Already have a checkout?
 
-The sandbox used for this implementation did not include PHP, Composer, or Docker, so runtime verification must be performed on a machine with the documented toolchain.
+Back up local settings and inspect `git status --short` before changing branches. Fetch and switch to the handoff branch; do not clone inside the existing checkout. Preserve local work, `.env`, the existing `APP_KEY`, and the MySQL volume. Never use `docker compose down -v` or `migrate:fresh` on a database you want to keep.
+
+Then follow the [README](../README.md) commands, skipping `key:generate` if you already have an application key. Consult `.env.example` to add new development settings manually rather than overwriting your `.env`.
+
+### Docker and Fedora
+
+- Export `LOCAL_UID="$(id -u)" LOCAL_GID="$(id -g)"` before using Compose. The app entrypoint checks write access to Laravel's cache, Blade views, sessions and logs and gives an actionable error.
+- The source bind mounts use a shared SELinux label. Do not disable SELinux or make the tree world-writable. If an old root-run container left files the user does not own, inspect ownership under the checkout's `storage` and `bootstrap/cache` before repairing those specific paths.
+- Rebuild with `docker compose build app` when the base image or entrypoint changes.
+- Run `docker compose logs app nginx mysql` to diagnose a startup failure. The frontend needs a successful build before non-Inertia visits render.
+- Optionally start scheduled jobs with `docker compose --profile background up -d worker scheduler`. A checkout checks expiry at request time even without the scheduler.
+
+### Local and CI validation
+
+```sh
+docker compose run --rm app vendor/bin/phpstan analyse app --no-progress
+docker compose run --rm app vendor/bin/pint --test
+docker compose run --rm frontend npm run typecheck
+docker compose run --rm frontend npm run build
+```
+
+Run the Pest suite only against a **disposable** test database. Feature tests use Laravel's database-reset tools. GitHub CI uses a dedicated fresh MySQL 8 service; SQLite is available for fast local behavior tests, not for validating MySQL locking or deployment.
+
+Email verification and reset links use `MAIL_MAILER=log` in the local pilot. These links are secrets until used or expired. Do not share development email logs.

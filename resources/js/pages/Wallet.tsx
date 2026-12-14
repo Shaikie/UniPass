@@ -1,0 +1,58 @@
+import { useRef, useState } from 'react';
+import { Head, Link, router } from '@inertiajs/react';
+import QRCode from 'qrcode';
+import PortalLayout from '../components/PortalLayout';
+import { TaskForm, button, panel } from '../components/TaskForm';
+import { dateInDar, newKey, write } from '../http';
+
+type Ticket = { public_id:string; title:string; status:string; seat_label?:string; venue:string; starts_at:string };
+type Hold = { hold_key:string; title:string; name:string; quantity:number; expires_at:string; ticket_category_id:number };
+type Page = { data:Ticket[]; prev_page_url:string|null; next_page_url:string|null };
+
+function TicketCard({ ticket }: {ticket:Ticket}) {
+  const [qr, setQr] = useState<{ image:string; code:string }>();
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  async function show() {
+    setBusy(true); setError('');
+    try {
+      const response = await fetch(`/wallet/${ticket.public_id}/code`, { headers:{Accept:'application/json'}, cache:'no-store' });
+      const body = await response.json();
+      if (!response.ok) throw new Error(body.message || 'Code is unavailable.');
+      const image = await QRCode.toDataURL(body.code, {width:260, margin:3});
+      setQr({ image, code:body.code });
+    } catch(error) { setError(error instanceof Error ? error.message : 'Code is unavailable.'); }
+    finally { setBusy(false); }
+  }
+  return <article className={panel}>
+    <p className="text-xs font-semibold uppercase tracking-widest text-teal-800">{ticket.status}</p>
+    <h2 className="mt-2 text-xl font-bold">{ticket.title}</h2>
+    <p className="mt-2 text-sm text-slate-600">{ticket.venue || 'Campus'} · {dateInDar(ticket.starts_at)}{ticket.seat_label && ` · ${ticket.seat_label}`}</p>
+    {ticket.status === 'valid' && <button type="button" onClick={() => qr ? setQr(undefined) : void show()} disabled={busy} className={`mt-4 ${button}`}>{qr ? 'Hide code' : busy ? 'Loading…' : 'Show ticket code'}</button>}
+    {error && <p role="alert" className="mt-2 text-sm text-red-700">{error}</p>}
+    {qr && <div className="mt-4"><img src={qr.image} width="260" height="260" alt="UniPass QR admission ticket" /><p className="my-2 text-sm">Show this to a gate attendant. Anyone with the code can use the ticket.</p><code className="block select-all break-all rounded bg-slate-100 p-2 text-xs">{qr.code}</code></div>}
+  </article>;
+}
+
+function HeldTicket({ hold }: {hold:Hold}) {
+  const key = useRef<string | undefined>(undefined);
+  return <div className={panel}><h3 className="font-bold">{hold.title} · {hold.name}</h3><p className="my-2 text-sm">{hold.quantity} ticket(s). Expires {dateInDar(hold.expires_at)}.</p>
+    <TaskForm label="Complete sandbox checkout" onSubmit={async () => {
+      key.current ??= newKey();
+      await write(`/api/ticket-categories/${hold.ticket_category_id}/purchase`, { quantity:hold.quantity, hold_key:hold.hold_key }, 'POST', key.current);
+      router.reload();
+      return 'Ticket ready in your wallet.';
+    }} />
+  </div>;
+}
+
+export default function Wallet({user, tickets, holds}: {user:{name:string}; tickets:Page; holds:Hold[]}) {
+  return <PortalLayout name={user.name}><Head title="Ticket wallet" />
+    <h1 className="text-3xl font-bold">Ticket wallet</h1>
+    <p className="mb-6 mt-2 text-slate-600">Find your current tickets and unfinished reservations here.</p>
+    {holds.length > 0 && <section className="mb-8 space-y-3"><h2 className="text-xl font-bold">Reserved tickets</h2>{holds.map(hold => <HeldTicket key={hold.hold_key} hold={hold} />)}</section>}
+    {!tickets.data.length && <div className={panel}>No tickets on this page. <Link href="/#events" className="font-semibold text-teal-800 underline">Explore events</Link>.</div>}
+    <div className="grid gap-4 md:grid-cols-2">{tickets.data.map(ticket => <TicketCard key={ticket.public_id} ticket={ticket} />)}</div>
+    <nav className="mt-5 flex gap-4" aria-label="Ticket pages">{tickets.prev_page_url && <Link href={tickets.prev_page_url}>Previous</Link>}{tickets.next_page_url && <Link href={tickets.next_page_url}>Next</Link>}</nav>
+  </PortalLayout>;
+}

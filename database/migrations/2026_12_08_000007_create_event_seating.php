@@ -4,7 +4,8 @@ use Illuminate\Database\Migrations\Migration;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\Schema;
 
-return new class extends Migration {
+return new class extends Migration
+{
     public function up(): void
     {
         Schema::create('event_seats', function (Blueprint $t) {
@@ -13,8 +14,8 @@ return new class extends Migration {
             $t->foreignId('seat_id')->constrained()->restrictOnDelete();
             $t->string('status')->default('available');
             $t->timestamps();
-            $t->unique(['event_id','seat_id']);
-            $t->index(['event_id','status']);
+            $t->unique(['event_id', 'seat_id']);
+            $t->index(['event_id', 'status']);
         });
         Schema::create('seat_holds', function (Blueprint $t) {
             $t->id();
@@ -25,7 +26,7 @@ return new class extends Migration {
             $t->string('status')->default('held');
             $t->timestamp('expires_at');
             $t->timestamps();
-            $t->unique(['event_seat_id','status']);
+            $t->unique(['event_seat_id', 'status']);
         });
     }
 

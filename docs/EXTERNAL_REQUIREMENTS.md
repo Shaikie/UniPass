@@ -1,14 +1,14 @@
-# External requirements
+# Integration and go-live requirements
 
-The following are intentionally not enabled in the development environment:
+Do not put keys, passwords, real student details or payment data in commits or issue comments. Store credentials in the deployment's secret manager.
 
-- Google OAuth client ID and secret for Socialite login.
-- SMTP credentials or a transactional email provider for verification, password reset, receipts, and notifications.
-- TOTP/MFA enrollment policy and recovery-code support for privileged users.
-- Production payment-provider credentials and signed webhook contracts for M-Pesa, Mixx by Yas, Airtel Money, HaloPesa, cards, or banks.
-- SMS and push notification provider credentials.
-- Sentry DSN or another approved error-reporting endpoint.
-- Production domain, TLS certificates, object storage, backup destination, and deployment credentials.
-- Institutional approval for real student verification data, financial settlement accounts, retention periods, and privacy notices.
+| Integration | Local behavior | Before launch |
+| --- | --- | --- |
+| Application & infrastructure | Loopback Compose, demo data | Set `APP_ENV=production`, `APP_DEBUG=false`, a stable generated `APP_KEY`, HTTPS origin, secure cookies, MySQL and Redis credentials, backups and monitoring. Keep `UNIPASS_DEMO_SEED=false`. |
+| Email | Laravel signed verification and reset links, logged locally | Set `MAIL_MAILER=smtp`, `MAIL_HOST`, `MAIL_PORT`, `MAIL_USERNAME`, `MAIL_PASSWORD`, the provider's TLS settings and a verified sender. Test delivery and link host. Protect mail logs. |
+| Payment | Deterministic fake confirmations; disabled outside local/test | Select the contracted provider. Implement its authenticated payment and signed-webhook contract, settlement/reconciliation, and refund behavior, then use test credentials and obtain sign-off. **Keys alone do not enable live payments.** Keep real checkout disabled until then. |
+| Identity & membership | Local account / institutional staff review | Confirm campus approval, role provisioning and revocation, document retention and legal notices. Google OAuth, MFA enforcement and registry matching are not wired. |
+| Notifications | In-app activity; local email for account actions | Production SMS, push, receipts and bulk notification delivery require separate adapters and credentials. |
+| Operations | Finance records and sandbox ledger | Settle through an approved account after reconciliation, document an incident/backup recovery process, run a MySQL concurrency test and obtain pilot approval. |
 
-For each integration, the codebase should use an interface plus a deterministic local adapter. Real-money processing must remain disabled until provider documentation, credentials, legal approval, webhook signing, reconciliation, and operational ownership are verified.
+No external service is required to run the sandbox. Use institutional authorization and test data for validation.

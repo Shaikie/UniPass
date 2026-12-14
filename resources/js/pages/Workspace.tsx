@@ -1,0 +1,136 @@
+import { Head, Link, router } from '@inertiajs/react';
+import { useState } from 'react';
+import PortalLayout from '../components/PortalLayout';
+import { Input, TaskForm, field, panel } from '../components/TaskForm';
+import { dateInDar, money, write } from '../http';
+
+type Tenant = { id:number; name:string };
+type Event = { id:number; title:string; description?:string; venue?:string; status:string; starts_at?:string; ends_at?:string; visibility?:string; capacity?:number; event_seats_count?:number; ticket_categories?:{id:number; name:string; sold:number; inventory:number; price_minor:number; currency:string}[] };
+type Campaign = { id:number; title:string; status:string };
+type Expense = { id:number; description:string; status:string; created_by:number; amount_minor:number; currency:string };
+type Entry = { id:number; name:string; direction:string; amount_minor:number; currency:string; description:string; posted_at:string };
+type Handover = { id:number; from_user_id:number; to_user_id:number; status:string; payload?:{note?:string} };
+type Props = { user:{name:string;id:number}; organization:Tenant; abilities:Record<string,boolean>; events:Event[]; campaigns:Campaign[]; expenses:Expense[]; ledger:Entry[]; handovers:Handover[]; successors:Tenant[]; verifications:{id:number; name:string; student_number:string}[] };
+const value = (data:FormData, key:string) => String(data.get(key) ?? '').trim();
+const number = (data:FormData, key:string) => Number(data.get(key));
+const optional = (data:FormData, key:string) => value(data,key) || null;
+const cutoff = (data:FormData, key:string) => new Date(`${value(data,key)}:00+03:00`).toISOString();
+const toLocal = (date?:string) => date ? new Date(new Date(date).getTime() + 10800000).toISOString().slice(0,16) : '';
+async function save(url:string, data:Record<string,unknown>, result:string, method='POST') {
+  await write(url, data, method);
+  router.reload();
+  return result;
+}
+
+function EventFields({event}: {event?:Event}) {
+  return <>
+    <Input name="title" label="Event title" value={event?.title} />
+    <Input name="venue" label="Venue" required={false} value={event?.venue} />
+    <label className="block text-sm font-medium">Description<textarea className={field} name="description" maxLength={2000} defaultValue={event?.description} /></label>
+    <div className="grid gap-3 sm:grid-cols-2"><Input name="starts_at" label="Start (Dar es Salaam time)" type="datetime-local" value={toLocal(event?.starts_at)} /><Input name="ends_at" label="End (Dar es Salaam time)" type="datetime-local" value={toLocal(event?.ends_at)} /></div>
+    <Input name="capacity" label="Capacity" type="number" min={1} required={false} value={event?.capacity} />
+    <label className="block text-sm font-medium">Visibility<select className={field} name="visibility" defaultValue={event?.visibility ?? 'public'}><option value="public">Public listing</option><option value="restricted">Organization only</option><option value="private">Private draft workspace</option></select></label>
+  </>;
+}
+function eventValues(data:FormData) {
+  return {title:value(data,'title'), venue:optional(data,'venue'), description:optional(data,'description'), capacity:optional(data,'capacity'), starts_at:cutoff(data,'starts_at'), ends_at:cutoff(data,'ends_at'), visibility:value(data,'visibility')};
+}
+function EventEditor({event}: {event:Event}) {
+  return <details className="rounded-xl border border-slate-200 p-4"><summary className="cursor-pointer font-semibold">{event.title} · {event.status}</summary>
+    <div className="mt-3 grid gap-6 lg:grid-cols-2">
+      <TaskForm label="Save event details" reset={false} onSubmit={data => save(`/api/events/${event.id}`, eventValues(data), 'Event saved.', 'PATCH')}><EventFields event={event} /></TaskForm>
+      <div className="space-y-4"><h3 className="font-semibold">Ticket categories</h3>
+        {event.ticket_categories?.map(category => <p key={category.id} className="text-sm">{category.name} · {money(category.price_minor,category.currency)} · {category.sold}/{category.inventory} sold</p>)}
+        <TaskForm label="Add ticket category" onSubmit={data => save(`/api/events/${event.id}/ticket-categories`, {name:value(data,'name'), price_minor:number(data,'price_minor'), inventory:number(data,'inventory'), per_order_limit:number(data,'per_order_limit')}, 'Category added.')}>
+          <Input name="name" label="Category name" /><Input name="price_minor" label="Price (TZS)" type="number" min={0}/><Input name="inventory" label="Inventory" type="number" min={1}/><Input name="per_order_limit" label="Limit per order" type="number" min={1} value={4}/>
+        </TaskForm>
+        {Number(event.event_seats_count ?? 0) > 0 && <p className="text-sm">{event.event_seats_count} assigned seats</p>}
+        {event.status === 'draft' && !event.event_seats_count && <details><summary className="cursor-pointer text-sm font-semibold">Add optional assigned seating</summary><TaskForm label="Create numbered seats" onSubmit={data => save(`/api/events/${event.id}/seating`, {count:number(data,'count')}, 'Seating layout created.')}><Input name="count" label="Number of seats (up to 200)" type="number" min={1}/></TaskForm></details>}
+        {event.status === 'draft' && <TaskForm label="Publish event" onSubmit={() => save(`/api/events/${event.id}/publish`, {}, 'Event published.')} />}
+      </div>
+    </div>
+  </details>;
+}
+
+function Scanner({events}: {events:Event[]}) {
+  const [video, setVideo] = useState(false);
+  const [detected, setDetected] = useState('');
+  const [cameraError, setCameraError] = useState('');
+  async function readFile(image:File) {
+    setCameraError(''); setDetected('');
+    const Detector = (window as unknown as {BarcodeDetector?:new (opts:{formats:string[]}) => {detect(source:ImageBitmap):Promise<{rawValue:string}[]>}}).BarcodeDetector;
+    if (!Detector) { setCameraError('Photo scanning is unavailable here. Paste the code from the ticket instead.'); return; }
+    let photo:ImageBitmap|undefined;
+    try {
+      photo = await createImageBitmap(image);
+      const result = await new Detector({formats:['qr_code']}).detect(photo);
+      if (!result.length) setCameraError('No QR code found. Try a clearer image or paste the ticket code.');
+      else setDetected(result[0].rawValue);
+    } catch { setCameraError('Could not read that image. Paste the ticket code instead.'); } finally { photo?.close(); }
+  }
+  return <section className={panel}><h2 className="mb-3 text-xl font-bold">Gate check-in</h2>
+    <p className="mb-3 text-sm text-slate-600">Use the full code from the attendee’s ticket. Only a “Valid” response admits the attendee.</p>
+    {!events.length ? <p>No events ready for check-in.</p> : <TaskForm label="Validate ticket" reset={false} onSubmit={async data => {
+      const code = value(data,'code');
+      const parts = /^v1\.([A-Za-z0-9-]+)\.[0-9a-f]{64}$/.exec(code);
+      if (!parts) throw new Error('Paste a complete UniPass ticket code.');
+      const {result} = await write<{result:string}>(`/api/events/${number(data,'event')}/scan`, {public_id:parts[1], token:code, gate:optional(data,'gate')});
+      setDetected('');
+      if (result !== 'valid') throw new Error(result === 'already_used' ? 'Already checked in. Do not admit a second time.' : `Not accepted: ${result}.`);
+      return 'Valid. Attendance recorded.';
+    }}>
+      <label className="block text-sm font-medium">Event<select name="event" className={field}>{events.filter(event => event.status !== 'draft').map(event => <option key={event.id} value={event.id}>{event.title}</option>)}</select></label>
+      <Input label="Gate (optional)" name="gate" required={false}/>
+      <label className="block text-sm font-medium">Ticket code<textarea name="code" required className={field} value={detected} onChange={event => setDetected(event.target.value)} /></label>
+      <button type="button" className="text-sm font-semibold text-teal-800 underline" onClick={() => setVideo(!video)}>{video ? 'Hide image picker' : 'Scan from a photo'}</button>
+      {video && <><input aria-label="Photo of ticket QR" className={field} type="file" accept="image/*" capture="environment" onChange={event => { const file = event.target.files?.[0]; if (file) void readFile(file); }} />{cameraError && <p role="alert" className="text-sm text-red-700">{cameraError}</p>}</>}
+    </TaskForm>}
+  </section>;
+}
+
+export default function Workspace({user, organization, abilities, events, campaigns, expenses, ledger, handovers, successors, verifications}:Props) {
+  const id = organization.id;
+  return <PortalLayout name={user.name}><Head title={organization.name}/>
+    <Link className="text-sm font-semibold text-teal-800" href="/dashboard">← My portal</Link>
+    <h1 className="mb-2 mt-3 text-3xl font-bold">{organization.name}</h1>
+    <p className="mb-6 text-slate-600">Organization workspace · sandbox transactions only</p>
+    <div className="space-y-6">
+      {abilities.events && <section className={panel}><h2 className="mb-4 text-xl font-bold">Events</h2>
+        <details className="mb-5 rounded-xl bg-slate-50 p-4"><summary className="cursor-pointer font-semibold">Create an event</summary><div className="mt-4"><TaskForm label="Create draft" onSubmit={data => { const slug = value(data,'slug'); return save('/api/events', {...eventValues(data), slug, organization_id:id}, 'Draft created.'); }}>
+          <EventFields/><Input name="slug" label="Short URL name (example: campus-night)"/>
+        </TaskForm></div></details>
+        <div className="space-y-3">{events.map(event => <EventEditor key={event.id} event={event}/>)}</div>
+      </section>}
+      {abilities.scan && <Scanner events={events.filter(event => ['published','registration_open','ongoing'].includes(event.status))}/>}
+      {abilities.campaigns && <section className={panel}><h2 className="mb-4 text-xl font-bold">Contribution campaigns</h2>
+        <TaskForm label="Create campaign draft" onSubmit={data => save('/api/campaigns', { organization_id:id,title:value(data,'title'),description:optional(data,'description'),target_minor:optional(data,'target'),fixed_amount_minor:optional(data,'fixed'),allow_anonymous:data.has('anonymous') }, 'Campaign drafted.')}>
+          <Input label="Campaign title" name="title"/><Input label="Description" name="description" required={false}/><div className="grid gap-3 sm:grid-cols-2"><Input label="Target (TZS)" name="target" type="number" min={1} required={false}/><Input label="Fixed donation (optional)" name="fixed" type="number" min={1} required={false}/></div>
+          <label className="flex items-center gap-2 text-sm"><input name="anonymous" type="checkbox"/> Allow anonymous contributions</label>
+        </TaskForm>
+        <div className="mt-4 space-y-3">{campaigns.map(campaign => <div key={campaign.id} className="rounded-lg border border-slate-200 p-3"><p className="mb-2 font-medium">{campaign.title} · {campaign.status}</p>
+          {['draft','published'].includes(campaign.status) && <TaskForm label={campaign.status === 'draft' ? 'Publish campaign' : 'Close campaign'} onSubmit={() => save(`/api/campaigns/${campaign.id}/${campaign.status === 'draft' ? 'publish' : 'close'}`, {}, 'Campaign updated.')}/>}</div>)}</div>
+      </section>}
+      {abilities.finance && <section className={panel}><h2 className="text-xl font-bold">Finance</h2><p className="mb-4 text-sm text-slate-600">Sandbox ledger and expense decisions. No money is transferred.</p>
+        {abilities.expense && <TaskForm label="Submit expense" onSubmit={data => save('/api/expenses',{organization_id:id,description:value(data,'description'),amount_minor:number(data,'amount')},'Expense submitted for a separate approver.')}>
+          <Input label="Expense description" name="description" /><Input label="Amount (TZS)" name="amount" type="number" min={1}/>
+        </TaskForm>}
+        <div className="my-4 space-y-3">{expenses.length === 0 && <p className="text-sm text-slate-600">No expense requests.</p>}{expenses.map(expense => <div key={expense.id} className="rounded-lg border border-slate-200 p-3"><p className="font-medium">{expense.description} · {money(expense.amount_minor,expense.currency)}</p><p className="mb-2 text-sm">{expense.status}</p>
+          {abilities.decide && expense.status === 'submitted' && user.id !== Number(expense.created_by) && <TaskForm label="Record decision" onSubmit={data => save(`/api/expenses/${expense.id}/decision`,{decision:value(data,'decision'),note:optional(data,'note')},'Decision recorded.')}><label className="block text-sm">Decision<select name="decision" className={field}><option value="approved">Approve</option><option value="rejected">Reject</option></select></label><Input label="Note (optional)" name="note" required={false}/></TaskForm>}</div>)}</div>
+        <h3 className="font-semibold">Recent ledger entries</h3>{!ledger.length && <p className="text-sm text-slate-600">No ledger entries.</p>}
+        <ul className="divide-y divide-slate-200">{ledger.map(entry => <li key={entry.id} className="py-2 text-sm"><strong>{entry.name}</strong> · {entry.direction} {money(entry.amount_minor,entry.currency)}<div>{entry.description} · {dateInDar(entry.posted_at.includes('T') ? entry.posted_at : entry.posted_at.replace(' ','T')+'Z')}</div></li>)}</ul>
+      </section>}
+      {(abilities.handover || handovers.length > 0) && <section className={panel}><h2 className="mb-3 text-xl font-bold">Leadership handover</h2>
+        <p className="mb-3 text-sm text-slate-600">Record handover notes for the successor. Access is granted separately.</p>
+        {abilities.handover && (successors.length ? <TaskForm label="Send handover request" onSubmit={data => save('/api/handovers',{organization_id:id,to_user_id:number(data,'successor'),payload:{note:value(data,'note')}},'Handover requested.')}><label className="block text-sm">Successor<select name="successor" className={field}>{successors.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}</select></label><Input label="Handover notes" name="note"/></TaskForm> : <p>Add an active successor before creating a handover.</p>)}
+        {handovers.map(item => <div key={item.id} className="mt-3 rounded-lg border border-slate-200 p-3"><p>{item.payload?.note || 'Handover'} · {item.status}</p>{item.status === 'pending' && Number(item.to_user_id) === user.id && <TaskForm label="Accept handover" onSubmit={() => save(`/api/handovers/${item.id}/accept`,{},'Handover accepted.')}/>}</div>)}
+      </section>}
+      {abilities.review && <section className={panel}><h2 className="mb-3 text-xl font-bold">Student membership requests</h2>
+        <p className="mb-3 text-sm text-slate-600">Check each registration number against your institution’s authorized records before approving.</p>
+        {verifications.length === 0 && <p>No pending requests.</p>}
+        {verifications.map(item => <div key={item.id} className="mt-3 rounded-lg border border-slate-200 p-3"><p className="mb-2 font-semibold">{item.name} · {item.student_number}</p>
+          <TaskForm label="Save decision" onSubmit={data => save(`/api/student-verifications/${item.id}/review`,{status:value(data,'status'),review_note:optional(data,'note')},'Decision recorded.')}><label className="block text-sm">Decision<select name="status" className={field}><option value="rejected">Reject</option><option value="approved">Approve</option></select></label><Input label="Note (optional)" name="note" required={false}/></TaskForm>
+        </div>)}</section>}
+      {!Object.values(abilities).some(Boolean) && handovers.length === 0 && <p className={panel}>You’re a member of this workspace. Staff tools are available only after a role is assigned.</p>}
+    </div>
+  </PortalLayout>;
+}

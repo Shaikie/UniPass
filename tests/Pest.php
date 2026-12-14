@@ -1,2 +1,5 @@
 <?php
-pest()->extend(\Illuminate\Foundation\Testing\TestCase::class)->in('Feature');
+
+use Illuminate\Foundation\Testing\TestCase;
+
+pest()->extend(TestCase::class)->in('Feature');

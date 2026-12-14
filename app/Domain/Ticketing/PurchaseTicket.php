@@ -1,8 +1,10 @@
 <?php
+
 namespace App\Domain\Ticketing;
 
-use App\Domain\Fees\FeeEngine;
 use App\Domain\Checkin\TicketToken;
+use App\Domain\Fees\FeeEngine;
+use App\Domain\Ledger\PilotAccounts;
 use App\Domain\Ledger\PostLedgerTransaction;
 use App\Domain\Payments\SandboxGateway;
 use App\Models\Order;
@@ -17,36 +19,77 @@ final class PurchaseTicket
 {
     public function __construct(private FeeEngine $fees, private SandboxGateway $gateway, private PostLedgerTransaction $ledger, private TicketToken $tokens) {}
 
-    public function execute(int $userId, TicketCategory $category, int $quantity, string $idempotencyKey): Order
+    public function execute(int $userId, TicketCategory $category, int $quantity, string $idempotencyKey, ?string $holdKey = null, ?string $seatKey = null): Order
     {
-        if ($quantity < 1 || $quantity > $category->per_order_limit) throw new \InvalidArgumentException('Invalid quantity.');
-        return DB::transaction(function () use ($userId, $category, $quantity, $idempotencyKey) {
-            $existing = PaymentIntent::query()->where('idempotency_key', $idempotencyKey)->first();
-            if ($existing?->order_id) return Order::query()->with(['items','tickets'])->findOrFail($existing->order_id);
+        if ($quantity < 1 || $quantity > $category->per_order_limit) {
+            throw new \InvalidArgumentException('Invalid quantity.');
+        }
+
+        return DB::transaction(function () use ($userId, $category, $quantity, $idempotencyKey, $holdKey, $seatKey) {
             $category = TicketCategory::query()->whereKey($category->id)->lockForUpdate()->firstOrFail();
             $event = $category->event;
-            if (!$event || !in_array($event->status, ['published', 'registration_open', 'ongoing'], true)) throw new \RuntimeException('This event is not accepting ticket purchases.');
-            DB::table('reservations')->where('ticket_category_id',$category->id)->where('status','held')->where('expires_at','<=',now())->update(['status'=>'expired','updated_at'=>now()]);
-            $held = (int) DB::table('reservations')->where('ticket_category_id',$category->id)->where('status','held')->where('expires_at','>',now())->sum('quantity');
-            if (!$category->active || ($category->sales_start && now()->isBefore($category->sales_start)) || ($category->sales_end && now()->isAfter($category->sales_end)) || $category->sold + $held + $quantity > $category->inventory) throw new \RuntimeException('Tickets are unavailable.');
+            $idempotencyKey = hash('sha256', 'ticket:'.($event?->organization_id ?? 0).":$userId:$idempotencyKey");
+            $existing = PaymentIntent::query()->where('idempotency_key', $idempotencyKey)->first();
+            if ($existing?->order_id) {
+                $order = Order::query()->where('user_id', $userId)->with(['items', 'tickets'])->findOrFail($existing->order_id);
+                $item = $order->items->first();
+                abort_unless($item && (int) $item->ticket_category_id === (int) $category->id && (int) $item->quantity === $quantity && ($existing->metadata['seat_hold_key'] ?? null) === $seatKey, 409, 'This checkout has already been used for a different order.');
+
+                return $order;
+            }
+            abort_unless($event && $event->visibility !== 'private' && $event->ends_at->isFuture() && in_array($event->status, ['published', 'registration_open', 'ongoing'], true), 409, 'This event is not accepting ticket purchases.');
+            DB::table('reservations')->where('ticket_category_id', $category->id)->where('status', 'held')->where('expires_at', '<=', now())->update(['status' => 'expired', 'updated_at' => now()]);
+            $reservation = $holdKey ? DB::table('reservations')->where([
+                'hold_key' => $holdKey, 'user_id' => $userId, 'ticket_category_id' => $category->id,
+                'quantity' => $quantity, 'status' => 'held',
+            ])->where('expires_at', '>', now())->lockForUpdate()->first() : null;
+            abort_if($holdKey && ! $reservation, 409, 'Your hold expired or is no longer available.');
+            $seat = null;
+            $seatHold = null;
+            if ($event->eventSeats()->exists()) {
+                abort_unless($quantity === 1 && $seatKey && ! $holdKey, 422, 'Choose and hold one seat for this event.');
+                $seatHold = DB::table('seat_holds')->where(['event_id' => $event->id, 'user_id' => $userId, 'hold_key' => $seatKey, 'status' => 'held'])->where('expires_at', '>', now())->first();
+                abort_unless($seatHold, 409, 'Your seat hold expired or is no longer available.');
+                $seat = DB::table('event_seats')->where(['id' => $seatHold->event_seat_id, 'event_id' => $event->id, 'status' => 'available'])->lockForUpdate()->first();
+                abort_unless($seat && DB::table('seat_holds')->where('id', $seatHold->id)->where('status', 'held')->where('expires_at', '>', now())->lockForUpdate()->exists(), 409, 'Your seat hold expired or is no longer available.');
+            } else {
+                abort_if($seatKey, 422, 'This event does not use reserved seats.');
+            }
+
+            $held = (int) DB::table('reservations')->where('ticket_category_id', $category->id)->where('status', 'held')->where('expires_at', '>', now())->sum('quantity');
+            $held -= $reservation ? (int) $reservation->quantity : 0;
+            if (! $category->active || ($category->sales_start && now()->isBefore($category->sales_start)) || ($category->sales_end && now()->isAfter($category->sales_end)) || $category->sold + $held + $quantity > $category->inventory) {
+                abort(409, 'Tickets are unavailable.');
+            }
             $subtotal = $category->price_minor * $quantity;
             $fee = $this->fees->commission($subtotal, 500);
-            $order = Order::create(['organization_id'=>$event->organization_id,'event_id'=>$event->id,'user_id'=>$userId,'public_id'=>(string) Str::ulid(),'status'=>'paid','subtotal_minor'=>$subtotal,'fee_minor'=>$fee,'total_minor'=>$subtotal+$fee,'currency'=>$category->currency]);
-            OrderItem::create(['order_id'=>$order->id,'ticket_category_id'=>$category->id,'quantity'=>$quantity,'unit_price_minor'=>$category->price_minor,'total_minor'=>$subtotal]);
-            $payment = PaymentIntent::create(['organization_id'=>$event->organization_id,'order_id'=>$order->id,'idempotency_key'=>$idempotencyKey,'provider'=>'sandbox','status'=>'pending','amount_minor'=>$order->total_minor,'fee_minor'=>$fee,'net_minor'=>$subtotal,'currency'=>$category->currency]);
+            $order = Order::create(['organization_id' => $event->organization_id, 'event_id' => $event->id, 'user_id' => $userId, 'public_id' => (string) Str::ulid(), 'status' => 'paid', 'subtotal_minor' => $subtotal, 'fee_minor' => $fee, 'total_minor' => $subtotal + $fee, 'currency' => $category->currency]);
+            OrderItem::create(['order_id' => $order->id, 'ticket_category_id' => $category->id, 'quantity' => $quantity, 'unit_price_minor' => $category->price_minor, 'total_minor' => $subtotal]);
+            $payment = PaymentIntent::create(['organization_id' => $event->organization_id, 'order_id' => $order->id, 'idempotency_key' => $idempotencyKey, 'provider' => 'sandbox', 'status' => 'pending', 'amount_minor' => $order->total_minor, 'fee_minor' => $fee, 'net_minor' => $subtotal, 'currency' => $category->currency, 'metadata' => ['seat_hold_key' => $seatKey]]);
             $result = $this->gateway->initiate($payment->amount_minor, $payment->currency, $idempotencyKey);
-            $payment->update(['provider_reference'=>$result['reference'],'status'=>'confirmed']);
-            $cash = (int) DB::table('ledger_accounts')->where(['organization_id'=>$event->organization_id,'code'=>'CASH_CLEARING'])->value('id');
-            $organizer = (int) DB::table('ledger_accounts')->where(['organization_id'=>$event->organization_id,'code'=>'ORGANIZER_FUNDS'])->value('id');
-            $revenue = (int) DB::table('ledger_accounts')->where(['organization_id'=>$event->organization_id,'code'=>'PLATFORM_REVENUE'])->value('id');
-            if ($cash && $organizer) $this->ledger->execute($event->organization_id, 'Ticket payment '.$order->public_id, $cash, $organizer, $order->subtotal_minor, $order->currency);
-            if ($cash && $revenue && $order->fee_minor > 0) $this->ledger->execute($event->organization_id, 'Platform fee '.$order->public_id, $cash, $revenue, $order->fee_minor, $order->currency);
-            $category->increment('sold', $quantity);
-            for ($i=0; $i<$quantity; $i++) {
-                $publicId = (string) Str::ulid();
-                Ticket::create(['organization_id'=>$event->organization_id,'event_id'=>$event->id,'order_id'=>$order->id,'user_id'=>$userId,'public_id'=>$publicId,'secret_hash'=>hash('sha256', $this->tokens->issue($publicId)),'status'=>'valid']);
+            abort_unless($this->gateway->verify($result['reference'], $payment->amount_minor, $payment->currency), 503, 'Sandbox payment could not be verified.');
+            $payment->update(['provider_reference' => $result['reference'], 'status' => 'confirmed']);
+            $accounts = app(PilotAccounts::class)->forOrganization($event->organization_id, $order->currency);
+            if ($order->subtotal_minor > 0) {
+                $this->ledger->execute($event->organization_id, 'Ticket payment '.$order->public_id, $accounts['CASH_CLEARING'], $accounts['ORGANIZER_FUNDS'], $order->subtotal_minor, $order->currency);
             }
-            return $order->fresh(['items','tickets']);
-        });
+            if ($order->fee_minor > 0) {
+                $this->ledger->execute($event->organization_id, 'Platform fee '.$order->public_id, $accounts['CASH_CLEARING'], $accounts['PLATFORM_REVENUE'], $order->fee_minor, $order->currency);
+            }
+            $category->increment('sold', $quantity);
+            if ($reservation) {
+                DB::table('reservations')->where('id', $reservation->id)->update(['status' => 'consumed', 'updated_at' => now()]);
+            }
+            for ($i = 0; $i < $quantity; $i++) {
+                $publicId = (string) Str::ulid();
+                $ticket = Ticket::create(['organization_id' => $event->organization_id, 'event_id' => $event->id, 'order_id' => $order->id, 'user_id' => $userId, 'public_id' => $publicId, 'secret_hash' => hash('sha256', $this->tokens->issue($publicId)), 'status' => 'valid']);
+                if ($seat && $seatHold) {
+                    DB::table('event_seats')->where('id', $seat->id)->update(['ticket_id' => $ticket->id, 'status' => 'booked', 'updated_at' => now()]);
+                    DB::table('seat_holds')->where('id', $seatHold->id)->update(['status' => 'consumed', 'updated_at' => now()]);
+                }
+            }
+
+            return $order->fresh(['items', 'tickets']);
+        }, 3);
     }
 }

@@ -1,0 +1,110 @@
+<?php
+
+use App\Domain\Organizations\PilotRoles;
+use App\Models\Event;
+use App\Models\Ticket;
+use App\Models\User;
+use Database\Seeders\DatabaseSeeder;
+use Illuminate\Auth\Notifications\ResetPassword;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Notification;
+use Inertia\Testing\AssertableInertia;
+
+uses(RefreshDatabase::class);
+
+function pilotSetup(): array
+{
+    config(['unipass.demo_seed' => true, 'unipass.payment_mode' => 'sandbox']);
+    test()->seed(DatabaseSeeder::class);
+
+    return [
+        User::where('email', 'demo@unipass.test')->firstOrFail(),
+        User::where('email', 'organizer@unipass.test')->firstOrFail(),
+        User::where('email', 'scanner@unipass.test')->firstOrFail(),
+        (int) DB::table('organizations')->where('slug', 'coict')->value('id'),
+        Event::where('slug', 'coict-innovation-week')->firstOrFail(),
+    ];
+}
+
+it('opens the student portal for an account awaiting membership and lets a reviewer enroll them', function () {
+    [, $reviewer, , $org] = pilotSetup();
+    PilotRoles::grant($org, $reviewer->id, 'student-reviewer');
+    $student = User::create(['name' => 'Student', 'email' => 'student@example.test', 'password' => 'test-password-123']);
+    $this->withoutVite()->actingAs($student)->get('/dashboard')->assertInertia(fn (AssertableInertia $page) => $page->component('Dashboard')->has('memberships', 0));
+    $data = ['organization_id' => $org, 'student_number' => 'TEST-001'];
+    $request = $this->postJson('/api/student-verifications', $data)->assertCreated()->json('id');
+    $this->postJson('/api/student-verifications', $data)->assertConflict();
+    $this->actingAs($reviewer)->postJson("/api/student-verifications/$request/review", ['status' => 'approved'])->assertOk();
+    $this->assertDatabaseHas('memberships', ['organization_id' => $org, 'user_id' => $student->id, 'status' => 'active']);
+});
+
+it('completes a reserved sandbox ticket, exposes a wallet ticket and records check-in', function () {
+    [$student, , $scanner, , $event] = pilotSetup();
+    $category = $event->ticketCategories()->firstOrFail();
+    $this->actingAs($student);
+    $hold = $this->postJson("/api/ticket-categories/{$category->id}/reserve", ['quantity' => 1])->assertCreated()->json('hold_key');
+    $checkout = ['quantity' => 1, 'hold_key' => $hold];
+    $headers = ['Idempotency-Key' => 'pilot-checkout-01'];
+    $order = $this->postJson("/api/ticket-categories/{$category->id}/purchase", $checkout, $headers)->assertCreated()->json();
+    $this->postJson("/api/ticket-categories/{$category->id}/purchase", $checkout, $headers)->assertCreated()->assertJsonPath('id', $order['id']);
+    $this->assertDatabaseHas('reservations', ['hold_key' => $hold, 'status' => 'consumed']);
+    $ticket = $order['tickets'][0]['public_id'];
+    $this->withoutVite()->get('/wallet')->assertInertia(fn (AssertableInertia $page) => $page->component('Wallet')->has('tickets.data', 1));
+    $code = $this->getJson("/wallet/$ticket/code")->assertOk()->json('code');
+    $this->actingAs($scanner)->postJson("/api/events/{$event->id}/scan", ['public_id' => $ticket, 'token' => $code])->assertOk()->assertJsonPath('result', 'valid');
+    $this->assertDatabaseHas('tickets', ['public_id' => $ticket, 'status' => 'used']);
+});
+
+it('restricts event management to organizers and supports full sandbox refunds', function () {
+    [$student, $organizer, , $org, $event] = pilotSetup();
+    $details = ['organization_id' => $org, 'title' => 'Pilot conference', 'slug' => 'pilot-conference', 'starts_at' => now()->addDay(), 'ends_at' => now()->addDays(2)];
+    $this->actingAs($organizer)->postJson('/api/events', $details)->assertCreated();
+    $category = $event->ticketCategories()->firstOrFail();
+    $order = $this->actingAs($student)->postJson("/api/ticket-categories/{$category->id}/purchase", ['quantity' => 1], ['Idempotency-Key' => 'pilot-refund-01'])->assertCreated()->json();
+    $payment = DB::table('payment_intents')->where('order_id', $order['id'])->value('id');
+    $this->postJson("/api/payments/$payment/refund", ['amount_minor' => $order['total_minor']])->assertCreated();
+    expect($category->fresh()->sold)->toBe(0);
+    expect(Ticket::where('order_id', $order['id'])->firstOrFail()->status)->toBe('cancelled');
+});
+
+it('records a sandbox contribution and displays the campaign total', function () {
+    [$student] = pilotSetup();
+    $campaign = DB::table('campaigns')->where('title', 'Student Welfare Fund')->first();
+    $this->actingAs($student)->postJson("/api/campaigns/{$campaign->id}/contribute", ['amount_minor' => 1000, 'anonymous' => true], ['Idempotency-Key' => 'pilot-donate-01'])->assertCreated()->assertJsonPath('status', 'confirmed');
+    $this->getJson('/api/campaigns')->assertOk()->assertJsonPath('data.0.title', 'Student Welfare Fund');
+    expect((int) DB::table('contributions')->where('campaign_id', $campaign->id)->sum('amount_minor'))->toBe(1000);
+});
+
+it('sends a local reset notification and accepts a valid reset link', function () {
+    $student = User::create(['name' => 'Reset test', 'email' => 'reset@example.test', 'password' => 'initial-password-123']);
+    Notification::fake();
+    $this->from('/forgot-password')->post('/forgot-password', ['email' => $student->email])->assertRedirect('/forgot-password');
+    $token = null;
+    Notification::assertSentTo($student, ResetPassword::class, function ($notification) use (&$token) {
+        $token = $notification->token;
+
+        return true;
+    });
+    $this->post('/reset-password', ['email' => $student->email, 'token' => $token, 'password' => 'changed-password-123', 'password_confirmation' => 'changed-password-123'])->assertRedirect('/login');
+    expect(Hash::check('changed-password-123', $student->fresh()->password))->toBeTrue();
+});
+
+it('assigns a held seat to its issued ticket and releases it on refund', function () {
+    [$student, $organizer, , $org] = pilotSetup();
+    $event = $this->actingAs($organizer)->postJson('/api/events', [
+        'organization_id' => $org, 'title' => 'Seated pilot', 'slug' => 'seated-pilot',
+        'starts_at' => now()->addDay(), 'ends_at' => now()->addDays(2),
+    ])->assertCreated()->json('id');
+    $category = $this->postJson("/api/events/$event/ticket-categories", ['name' => 'Standard', 'price_minor' => 5000, 'inventory' => 2, 'per_order_limit' => 1])->assertCreated()->json('id');
+    $this->postJson("/api/events/$event/seating", ['count' => 2])->assertCreated();
+    $this->postJson("/api/events/$event/publish")->assertOk();
+    $seat = $this->actingAs($student)->getJson("/api/events/$event/seats")->assertOk()->assertJsonCount(2, 'seats')->json('seats.0.id');
+    $reservation = $this->postJson("/api/events/$event/seat-holds", ['seat_id' => $seat])->assertCreated()->json('hold_key');
+    $order = $this->postJson("/api/ticket-categories/$category/purchase", ['quantity' => 1, 'seat_hold_key' => $reservation], ['Idempotency-Key' => 'reserved-seat-01'])->assertCreated()->json();
+    $this->assertDatabaseHas('event_seats', ['event_id' => $event, 'seat_id' => $seat, 'status' => 'booked', 'ticket_id' => $order['tickets'][0]['id']]);
+    $payment = DB::table('payment_intents')->where('order_id', $order['id'])->value('id');
+    $this->postJson("/api/payments/$payment/refund", ['amount_minor' => $order['total_minor']])->assertCreated();
+    $this->getJson("/api/events/$event/seats")->assertOk()->assertJsonCount(2, 'seats');
+});

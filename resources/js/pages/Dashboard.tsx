@@ -1,23 +1,44 @@
-import React from 'react';
-import { Head, Link } from '@inertiajs/react';
+import { Head, Link, router } from '@inertiajs/react';
 import PortalLayout from '../components/PortalLayout';
+import { Input, TaskForm, field, panel } from '../components/TaskForm';
+import { money, write } from '../http';
+import { EventCard, type ListedEvent } from './Welcome';
 
-type Order = { id: number; public_id: string; status: string; total_minor: number; currency: string; tickets?: { id: number }[] };
-type Membership = { id: number; status: string; organization?: { name: string; type: string } };
+type Order = { id:number; public_id:string; status:string; total_minor:number; currency:string; tickets?:{id:number;status:string}[]; payment?:{id:number; status:string; provider:string} };
+type Institution = { id:number; name:string };
+type Membership = { id:number; status:string; organization?: Institution & {type:string} };
+type Verification = { id:number; status:string; institution:string };
+type Notice = { id:string; title:string; body:string; read_at?:string };
+type Props = { user:{name:string;email_verified_at?:string}; orders:Order[]; memberships:Membership[]; institutions:Institution[]; verifications:Verification[]; notifications:Notice[]; memberEvents:ListedEvent[] };
 
-export default function Dashboard({ user, orders = [], memberships = [] }: { user: { name: string }; orders?: Order[]; memberships?: Membership[] }) {
+export default function Dashboard({user, orders=[], memberships=[], institutions=[], verifications=[], notifications=[], memberEvents=[]}:Props) {
   const ticketCount = orders.reduce((sum, order) => sum + (order.tickets?.length ?? 0), 0);
-  return <PortalLayout name={user.name}>
-    <Head title="My portal" />
-    <header className="mb-8"><p className="text-sm font-semibold uppercase tracking-widest text-teal-700">Student workspace</p><h1 className="mt-2 text-3xl font-bold tracking-tight sm:text-4xl">Welcome, {user.name}</h1><p className="mt-2 text-slate-600">Manage your campus experience in one place.</p></header>
-    <div className="grid gap-4 sm:grid-cols-3">
-      {[['Orders', orders.length], ['Tickets in orders', ticketCount], ['Active memberships', memberships.filter(m => m.status === 'active').length]].map(([label, value]) => <div key={label} className="rounded-2xl border border-slate-200 bg-white p-5"><p className="text-sm text-slate-600">{label}</p><p className="mt-3 text-3xl font-bold tabular-nums">{value}</p></div>)}
-    </div>
-    <div className="mt-8 grid gap-6 xl:grid-cols-2">
-      <section id="tickets" className="scroll-mt-6 rounded-2xl border border-slate-200 bg-white p-5 sm:p-6"><div className="flex flex-wrap items-center justify-between gap-3"><h2 className="text-xl font-bold">My orders</h2><Link href="/" className="text-sm font-semibold text-teal-700 hover:underline">Discover events</Link></div>
-        {orders.length === 0 ? <div className="mt-5 rounded-xl border border-dashed border-slate-300 p-8 text-center"><p className="font-semibold">No orders yet</p><p className="mt-2 text-sm text-slate-600">Your event orders will appear here.</p></div> : <div className="mt-5 divide-y divide-slate-100">{orders.map(o => <article key={o.id} className="py-4"><div className="flex flex-wrap items-center justify-between gap-2"><span className="break-all font-semibold">Order {o.public_id}</span><span className="rounded-full bg-slate-100 px-3 py-1 text-xs font-medium uppercase">{o.status}</span></div><p className="mt-2 text-sm text-slate-600">{o.tickets?.length ?? 0} ticket(s) · {Number(o.total_minor).toLocaleString()} {o.currency}</p></article>)}</div>}
+  return <PortalLayout name={user.name}><Head title="My portal" />
+    <header className="mb-6"><p className="text-sm font-semibold uppercase tracking-widest text-teal-800">Campus portal</p><h1 className="mt-2 text-3xl font-bold tracking-tight sm:text-4xl">Welcome, {user.name}</h1></header>
+    {!user.email_verified_at && <p className="mb-4 text-sm"><Link className="font-semibold text-teal-800 underline" href="/verify-email">Verify your email address</Link></p>}<div className="grid gap-3 sm:grid-cols-3">{[['Recent orders', orders.length], ['Tickets in these orders', ticketCount], ['Active memberships', memberships.length]].map(([label, value]) => <div key={label} className={panel}><span className="text-sm text-slate-600">{label}</span><p className="mt-2 text-3xl font-bold tabular-nums">{value}</p></div>)}</div>
+    <div className="mt-6 grid gap-5 xl:grid-cols-2">
+      <section id="orders" className={panel}><div className="mb-3 flex items-center justify-between gap-2"><h2 className="text-xl font-bold">My orders</h2><Link href="/wallet" className="text-sm font-semibold text-teal-800 underline">Ticket wallet</Link></div>
+        {!orders.length ? <p className="text-sm text-slate-600">No orders yet. <Link className="text-teal-800 underline" href="/#events">Find a campus event</Link>.</p> : <ul className="divide-y divide-slate-200">{orders.map(order => <li key={order.id} className="py-3 text-sm"><p className="break-all font-medium">Order {order.public_id}</p><p>{order.status} · {order.tickets?.length ?? 0} ticket(s) · {money(order.total_minor, order.currency)}</p>
+          {order.payment?.status === 'confirmed' && order.payment.provider === 'sandbox' && order.total_minor > 0 && !order.tickets?.some(ticket => ticket.status === 'used') && <details className="mt-2"><summary className="cursor-pointer text-teal-800">Refund options</summary><div className="mt-2"><TaskForm label="Refund and cancel tickets" onSubmit={async () => { await write(`/api/payments/${order.payment?.id}/refund`, {amount_minor: order.total_minor}); router.reload(); return 'Sandbox refund completed.'; }}><p className="text-xs">This cancels the entire order. No real money is transferred.</p></TaskForm></div></details>}
+        </li>)}</ul>}
       </section>
-      <section id="workspaces" className="scroll-mt-6 rounded-2xl border border-slate-200 bg-white p-5 sm:p-6"><h2 className="text-xl font-bold">My workspaces</h2>{memberships.length === 0 ? <p className="mt-5 rounded-xl border border-dashed border-slate-300 p-8 text-center text-sm text-slate-600">No organization memberships yet.</p> : <div className="mt-5 space-y-3">{memberships.map(m => <article key={m.id} className="flex items-center gap-4 rounded-xl border border-slate-200 p-4"><span aria-hidden="true" className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-teal-50 font-bold text-teal-800">{m.organization?.name?.charAt(0) || '?'}</span><div className="min-w-0"><p className="break-words font-semibold">{m.organization?.name ?? 'Organization'}</p><p className="text-sm text-slate-600">{m.organization?.type} · {m.status}</p></div></article>)}</div>}</section>
+      <section id="workspaces" className={panel}><h2 className="mb-3 text-xl font-bold">My workspaces</h2>
+        {memberships.length === 0 && <p className="text-sm text-slate-600">No memberships yet. Submit a student request below for your college to review.</p>}
+        <ul className="space-y-2">{memberships.map(m => <li key={m.id} className="rounded-lg border border-slate-200 p-3">{m.organization && <Link href={`/workspaces/${m.organization.id}`} className="font-semibold text-teal-800 underline">{m.organization.name}</Link>}<p className="text-sm text-slate-600">{m.status}</p></li>)}</ul>
+      </section>
+      <section className={panel}><h2 className="mb-3 text-xl font-bold">Request student membership</h2>
+        {institutions.length ? <TaskForm label="Send verification request" onSubmit={async data => {
+          await write('/api/student-verifications',{organization_id:Number(data.get('organization_id')),student_number:String(data.get('student_number'))});
+          router.reload();
+          return 'Request submitted for review.';
+        }}><label className="block text-sm">Institution<select name="organization_id" className={field}>{institutions.map(institution => <option key={institution.id} value={institution.id}>{institution.name}</option>)}</select></label><Input label="Registration number" name="student_number"/></TaskForm> : <p className="text-sm text-slate-600">No institutions are accepting requests right now.</p>}
+        <ul className="mt-3 space-y-1 text-sm">{verifications.map(row => <li key={row.id}>{row.institution} · <strong>{row.status}</strong></li>)}</ul>
+      </section>
+      <section className={panel}><h2 className="mb-3 text-xl font-bold">Notifications</h2>
+        {!notifications.length && <p className="text-sm text-slate-600">You’re all caught up.</p>}
+        <div className="divide-y divide-slate-200">{notifications.map(notice => <article key={notice.id} className="py-3"><h3 className="font-semibold">{notice.title}</h3><p className="my-1 text-sm">{notice.body}</p>{!notice.read_at && <TaskForm label="Mark as read" onSubmit={async () => { await write(`/api/notifications/${notice.id}/read`); router.reload(); return 'Read.'; }}/>}</article>)}</div>
+      </section>
     </div>
+    {memberEvents.length > 0 && <section className="mt-6"><h2 className="mb-3 text-xl font-bold">Members-only events</h2><div className="grid gap-4 md:grid-cols-2">{memberEvents.map(event => <EventCard key={event.id} event={event} signedIn />)}</div></section>}
   </PortalLayout>;
 }

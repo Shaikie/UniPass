@@ -1,4 +1,5 @@
 <?php
+
 use App\Domain\Organizations\TenantContext;
 
 it('does not allow an unactivated tenant context', function () {

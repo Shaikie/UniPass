@@ -1,0 +1,68 @@
+<?php
+
+namespace App\Http\Controllers;
+
+use App\Models\User;
+use Illuminate\Auth\Events\PasswordReset;
+use Illuminate\Foundation\Auth\EmailVerificationRequest;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Password;
+use Illuminate\Support\Str;
+use Inertia\Inertia;
+
+class AccountAccessController extends Controller
+{
+    public function forgot()
+    {
+        return Inertia::render('AccountAccess', ['mode' => 'forgot', 'status' => session('access_status')]);
+    }
+
+    public function sendReset(Request $request)
+    {
+        $data = $request->validate(['email' => 'required|email|max:255']);
+        Password::sendResetLink($data);
+
+        return back()->with('access_status', 'If an account uses that email, a reset link will be sent.');
+    }
+
+    public function reset(Request $request, string $token)
+    {
+        return Inertia::render('AccountAccess', ['mode' => 'reset', 'token' => $token, 'email' => $request->query('email', '')]);
+    }
+
+    public function savePassword(Request $request)
+    {
+        $data = $request->validate(['email' => 'required|email', 'token' => 'required|string', 'password' => 'required|string|min:12|max:72|confirmed']);
+        $status = Password::reset($data, function (User $user, string $password) {
+            $user->forceFill(['password' => $password, 'remember_token' => Str::random(60)])->save();
+            if (config('session.driver') === 'database') {
+                DB::table(config('session.table', 'sessions'))->where('user_id', $user->id)->delete();
+            }
+            event(new PasswordReset($user));
+        });
+
+        return $status === Password::PASSWORD_RESET ? redirect()->route('login') : back()->withErrors(['email' => 'The link is invalid or has expired. Request a new one.']);
+    }
+
+    public function verification()
+    {
+        return Inertia::render('AccountAccess', ['mode' => 'verify', 'status' => session('access_status')]);
+    }
+
+    public function sendVerification(Request $request)
+    {
+        if (! $request->user()->hasVerifiedEmail()) {
+            $request->user()->sendEmailVerificationNotification();
+        }
+
+        return back()->with('access_status', 'If your address is not verified, a verification link will be sent.');
+    }
+
+    public function verify(EmailVerificationRequest $request)
+    {
+        $request->fulfill();
+
+        return redirect('/dashboard');
+    }
+}

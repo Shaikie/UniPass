@@ -4,8 +4,9 @@ namespace Tests\Feature;
 
 use App\Models\Event;
 use Illuminate\Foundation\Testing\RefreshDatabase;
-use Illuminate\Support\Facades\DB;
 use Illuminate\Foundation\Testing\TestCase;
+use Illuminate\Support\Facades\DB;
+use Inertia\Testing\AssertableInertia;
 
 class PublicEventVisibilityTest extends TestCase
 {
@@ -51,7 +52,7 @@ class PublicEventVisibilityTest extends TestCase
         $this->assertSame($expected, array_column($response->json('data'), 'id'));
 
         $this->get('/')->assertOk()->assertInertia(
-            fn (\Inertia\Testing\AssertableInertia $page) => $page
+            fn (AssertableInertia $page) => $page
                 ->component('Welcome')
                 ->has('events', count($expected))
                 ->where('events.0.id', $expected[0])

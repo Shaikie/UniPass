@@ -4,7 +4,8 @@ use Illuminate\Database\Migrations\Migration;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\Schema;
 
-return new class extends Migration {
+return new class extends Migration
+{
     public function up(): void
     {
         Schema::create('notifications', function (Blueprint $t) {
@@ -17,7 +18,7 @@ return new class extends Migration {
             $t->json('data')->nullable();
             $t->timestamp('read_at')->nullable();
             $t->timestamps();
-            $t->index(['user_id','read_at','created_at']);
+            $t->index(['user_id', 'read_at', 'created_at']);
         });
     }
 

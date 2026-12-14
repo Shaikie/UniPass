@@ -2,12 +2,13 @@
 
 namespace App\Models;
 
+use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
-class StudentVerification extends \Illuminate\Database\Eloquent\Model
+class StudentVerification extends Model
 {
     protected $fillable = [
-        'user_id', 'institution', 'student_number', 'status', 'reviewed_by',
+        'user_id', 'organization_id', 'institution', 'student_number', 'status', 'reviewed_by',
         'reviewed_at', 'review_note', 'metadata',
     ];
 
@@ -16,6 +17,13 @@ class StudentVerification extends \Illuminate\Database\Eloquent\Model
         return ['reviewed_at' => 'datetime', 'metadata' => 'array'];
     }
 
-    public function user(): BelongsTo { return $this->belongsTo(User::class); }
-    public function reviewer(): BelongsTo { return $this->belongsTo(User::class, 'reviewed_by'); }
+    public function user(): BelongsTo
+    {
+        return $this->belongsTo(User::class);
+    }
+
+    public function reviewer(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'reviewed_by');
+    }
 }

@@ -1,0 +1,111 @@
+<?php
+
+namespace App\Http\Controllers;
+
+use App\Domain\Audit\AuditRecorder;
+use App\Domain\Organizations\OrganizationAuthorization;
+use App\Models\Campaign;
+use App\Models\Event;
+use App\Models\Expense;
+use App\Models\Handover;
+use App\Models\Organization;
+use App\Models\StudentVerification;
+use App\Models\TicketCategory;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
+use Inertia\Inertia;
+
+class WorkspaceController extends Controller
+{
+    public function show(Request $request, Organization $organization, OrganizationAuthorization $authorization)
+    {
+        $user = $request->user();
+        $id = (int) $organization->id;
+        abort_unless($organization->status === 'active' && DB::table('memberships')->where([
+            'organization_id' => $id, 'user_id' => $user->id, 'status' => 'active',
+        ])->exists(), 403);
+
+        $allows = fn (string $permission) => $authorization->forOrganization($id, $user->id, $permission);
+        $abilities = [
+            'events' => $allows('events.manage'),
+            'campaigns' => $allows('campaigns.manage'),
+            'scan' => $allows('tickets.scan'),
+            'finance' => $allows('finance.view'),
+            'expense' => $allows('expenses.request'),
+            'decide' => $allows('expenses.decide'),
+            'review' => $allows('students.review'),
+            'handover' => $allows('handovers.manage'),
+        ];
+
+        $events = Event::query()->where('organization_id', $id)->orderByDesc('starts_at');
+        $handover = Handover::query()->where('organization_id', $id)
+            ->where(fn ($q) => $q->where('from_user_id', $user->id)->orWhere('to_user_id', $user->id));
+        $ledger = $abilities['finance'] ? DB::table('ledger_transactions as transactions')
+            ->join('ledger_entries as entries', 'entries.ledger_transaction_id', '=', 'transactions.id')
+            ->join('ledger_accounts as accounts', 'accounts.id', '=', 'entries.ledger_account_id')
+            ->where('transactions.organization_id', $id)->where('accounts.organization_id', $id)
+            ->orderByDesc('transactions.id')->orderBy('entries.id')->limit(40)
+            ->get(['entries.id', 'accounts.name', 'entries.direction', 'entries.amount_minor', 'entries.currency', 'transactions.description', 'transactions.posted_at']) : [];
+
+        return Inertia::render('Workspace', [
+            'user' => $user->only(['id', 'name']),
+            'organization' => $organization->only(['id', 'name', 'slug']),
+            'abilities' => $abilities,
+            'events' => $abilities['events'] ? $events->with('ticketCategories')->withCount('eventSeats')->limit(50)->get()
+                : ($abilities['scan'] ? $events->whereIn('status', ['published', 'registration_open', 'ongoing'])->limit(50)->get(['id', 'title', 'status']) : []),
+            'verifications' => $abilities['review'] ? StudentVerification::query()
+                ->join('users', 'users.id', '=', 'student_verifications.user_id')->where('student_verifications.organization_id', $id)
+                ->where('student_verifications.status', 'pending')->where('student_verifications.user_id', '!=', $user->id)
+                ->orderBy('student_verifications.id')->limit(50)
+                ->get(['student_verifications.id', 'student_verifications.student_number', 'users.name']) : [],
+            'campaigns' => $abilities['campaigns'] ? Campaign::query()->where('organization_id', $id)->latest()->limit(50)->get() : [],
+            'expenses' => $abilities['finance'] ? Expense::query()->where('organization_id', $id)->latest()->limit(30)->get() : [],
+            'ledger' => $ledger,
+            'handovers' => $handover->latest()->limit(20)->get(),
+            'successors' => $abilities['handover'] ? DB::table('memberships')->join('users', 'users.id', '=', 'memberships.user_id')
+                ->where('memberships.organization_id', $id)->where('memberships.status', 'active')->where('users.id', '!=', $user->id)
+                ->orderBy('users.name')->limit(100)->get(['users.id', 'users.name']) : [],
+        ]);
+    }
+
+    public function seating(Request $request, Event $event, OrganizationAuthorization $authorization)
+    {
+        abort_unless($authorization->forOrganization((int) $event->organization_id, $request->user()->id, 'events.manage'), 403);
+        $data = $request->validate(['count' => 'required|integer|min:1|max:200']);
+
+        return DB::transaction(function () use ($event, $data) {
+            $event = Event::query()->lockForUpdate()->findOrFail($event->id);
+            abort_unless($event->status === 'draft' && ! $event->eventSeats()->exists(), 409, 'Only a draft without a layout can be assigned seats.');
+            abort_if($event->capacity && (int) $data['count'] > $event->capacity, 422, 'Seat count exceeds event capacity.');
+            $layout = DB::table('venue_layouts')->insertGetId([
+                'organization_id' => $event->organization_id, 'name' => $event->title,
+                'venue' => $event->venue ?? 'Campus', 'layout' => json_encode(['type' => 'numbered', 'count' => $data['count']]),
+            ]);
+            for ($i = 1; $i <= $data['count']; $i++) {
+                $seat = DB::table('seats')->insertGetId(['venue_layout_id' => $layout, 'label' => 'Seat '.$i]);
+                $event->eventSeats()->create(['seat_id' => $seat, 'status' => 'available']);
+            }
+
+            return response()->json(['seats' => (int) $data['count']], 201);
+        });
+    }
+
+    public function category(Request $request, Event $event, OrganizationAuthorization $authorization, AuditRecorder $audit)
+    {
+        abort_unless($authorization->forOrganization((int) $event->organization_id, $request->user()->id, 'events.manage'), 403);
+        $data = $request->validate([
+            'name' => 'required|string|max:100', 'price_minor' => 'required|integer|min:0|max:100000000',
+            'inventory' => 'required|integer|min:1|max:100000', 'per_order_limit' => 'required|integer|min:1|max:50|lte:inventory',
+        ]);
+
+        return DB::transaction(function () use ($event, $data, $audit) {
+            $event = Event::query()->lockForUpdate()->findOrFail($event->id);
+            abort_if(in_array($event->status, ['completed', 'cancelled'], true), 409, 'This event is closed.');
+            abort_if($event->capacity && $event->ticketCategories()->sum('inventory') + (int) $data['inventory'] > $event->capacity, 422, 'Ticket inventory would exceed event capacity.');
+            $category = $event->ticketCategories()->create([...$data, 'currency' => $event->currency]);
+            $audit->record('ticket.category.created', TicketCategory::class, $category->id, null, $category->toArray(), (int) $event->organization_id);
+
+            return response()->json($category, 201);
+        });
+    }
+}

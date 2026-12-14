@@ -1,10 +1,5 @@
-# Frontend acceptance checklist
+# Pilot interface status
 
-Student portal increment: shared responsive layout, navigation to existing sections, order counts and active membership counts from server props, order and workspace empty states.
+The integrated student portal includes real membership and order data, notifications and the dedicated wallet. Public listings support sandbox transactions. Role-based workspaces cover organizer actions, seat setup, online scan, finance, handover and membership decisions.
 
-- [ ] Vite build passes in CI
-- [ ] Browser smoke test at mobile and desktop widths
-- [ ] Keyboard navigation and focus review
-- [ ] Verify authenticated dashboard data and tenant boundaries
-
-Landing and authentication redesign, organizer and finance workspaces, ticket wallet, scanner, dark mode and translations remain future increments. No new backend routes or permissions are introduced.
+Run `npm run typecheck` and `npm run build`. Browser acceptance should exercise login, a complete checkout, code display, check-in, and a failed repeat at both phone and desktop sizes. Photo-based QR reading needs browser BarcodeDetector support; gate staff can always paste the full ticket code instead. Offline check-in is not implemented.

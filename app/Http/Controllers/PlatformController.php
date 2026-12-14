@@ -1,7 +1,9 @@
 <?php
+
 namespace App\Http\Controllers;
 
 use App\Domain\Checkin\ScanTicket;
+use App\Domain\Checkin\TicketToken;
 use App\Domain\Contributions\MakeContribution;
 use App\Domain\Contributions\ManageCampaigns;
 use App\Domain\Events\ManageEvents;
@@ -9,105 +11,128 @@ use App\Domain\Expenses\ApproveExpense;
 use App\Domain\Expenses\RequestExpense;
 use App\Domain\Handover\TransferLeadership;
 use App\Domain\Notifications\NotifyUser;
-use App\Domain\Seating\HoldSeat;
+use App\Domain\Organizations\OrganizationAuthorization;
 use App\Domain\Payments\RefundPayment;
+use App\Domain\Seating\HoldSeat;
 use App\Domain\Ticketing\HoldTickets;
 use App\Domain\Ticketing\PurchaseTicket;
 use App\Models\Campaign;
 use App\Models\Event;
+use App\Models\Organization;
 use App\Models\PaymentIntent;
-use App\Models\TicketCategory;
-use App\Models\UserNotification;
+use App\Models\Reservation;
 use App\Models\StudentVerification;
+use App\Models\Ticket;
+use App\Models\TicketCategory;
+use App\Models\User;
+use App\Models\UserNotification;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
-use App\Models\User;
-use App\Domain\Organizations\TenantContext;
 use Inertia\Inertia;
 
 class PlatformController extends Controller
 {
-    public function loginPage() { return Inertia::render('Login'); }
-    public function registerPage() { return Inertia::render('Register'); }
+    public function loginPage()
+    {
+        return Inertia::render('Login');
+    }
+
+    public function registerPage()
+    {
+        return Inertia::render('Register');
+    }
 
     public function home()
     {
         return Inertia::render('Welcome', [
             'tagline' => __('messages.tagline'),
-            'events' => Event::query()->whereIn('status',['published','registration_open','ongoing'])->where('visibility','public')->with('ticketCategories')->orderBy('starts_at')->limit(12)->get(),
-            'campaigns' => Campaign::query()->where('status','published')->withSum(['contributions as raised_minor' => fn($q) => $q->where('status','confirmed')], 'amount_minor')->latest()->limit(12)->get(),
+            'signedIn' => Auth::check(),
+            'events' => Event::query()->whereIn('status', ['published', 'registration_open', 'ongoing'])->where('visibility', 'public')->where('ends_at', '>', now())->withExists('eventSeats as assigned_seating')->with(['ticketCategories' => fn ($q) => $q->where('active', true)])->orderBy('starts_at')->limit(12)->get(),
+            'campaigns' => Campaign::query()->where('status', 'published')->where(fn ($q) => $q->whereNull('deadline')->orWhere('deadline', '>', now()))->withSum(['contributions as raised_minor' => fn ($q) => $q->where('status', 'confirmed')], 'amount_minor')->latest()->limit(12)->get(),
         ]);
     }
 
     public function events()
     {
-        return response()->json(Event::query()->whereIn('status',['published','registration_open','ongoing'])->where('visibility','public')->with('ticketCategories')->orderBy('starts_at')->paginate(20));
+        return response()->json(Event::query()->whereIn('status', ['published', 'registration_open', 'ongoing'])->where('visibility', 'public')->where('ends_at', '>', now())->withExists('eventSeats as assigned_seating')->with(['ticketCategories' => fn ($q) => $q->where('active', true)])->orderBy('starts_at')->paginate(20));
     }
 
     public function campaigns()
     {
-        return response()->json(Campaign::query()->where('status','published')->withSum(['contributions as raised_minor' => fn($q) => $q->where('status','confirmed')], 'amount_minor')->latest()->paginate(20));
+        return response()->json(Campaign::query()->where('status', 'published')->where(fn ($q) => $q->whereNull('deadline')->orWhere('deadline', '>', now()))->withSum(['contributions as raised_minor' => fn ($q) => $q->where('status', 'confirmed')], 'amount_minor')->latest()->paginate(20));
     }
 
     public function login(Request $request)
     {
-        $data = $request->validate(['email'=>'required|email','password'=>'required|string']);
-        if (!Auth::attempt($data, $request->boolean('remember'))) return back()->withErrors(['email'=>'Invalid credentials.']);
+        $data = $request->validate(['email' => 'required|email', 'password' => 'required|string']);
+        if (! Auth::attempt($data, $request->boolean('remember'))) {
+            return back()->withErrors(['email' => 'Invalid credentials.']);
+        }
         $request->session()->regenerate();
+
         return redirect()->intended('/dashboard');
     }
 
     public function register(Request $request)
     {
-        $data = $request->validate(['name'=>'required|string|max:120','email'=>'required|email|max:255|unique:users,email','password'=>'required|string|min:12|confirmed']);
+        $data = $request->validate(['name' => 'required|string|max:120', 'email' => 'required|email|max:255|unique:users,email', 'password' => 'required|string|min:12|max:72|confirmed']);
         $user = User::create($data);
         Auth::login($user);
         $request->session()->regenerate();
+
         return redirect('/dashboard');
     }
 
     public function logout(Request $request)
     {
-        Auth::logout(); $request->session()->invalidate(); $request->session()->regenerateToken(); return redirect('/');
+        Auth::logout();
+        $request->session()->invalidate();
+        $request->session()->regenerateToken();
+
+        return redirect('/');
     }
 
     public function submitStudentVerification(Request $request)
     {
         $data = $request->validate([
-            'institution' => 'required|string|max:160',
+            'organization_id' => 'required|integer|min:1',
             'student_number' => 'required|string|max:120',
         ]);
+        $organization = Organization::query()->where('status', 'active')->whereIn('type', ['university', 'college'])->findOrFail($data['organization_id']);
 
-        $verification = StudentVerification::create([
-            ...$data,
-            'user_id' => Auth::id(),
-            'status' => 'pending',
-        ]);
+        $verification = DB::transaction(function () use ($data, $organization, $request) {
+            $user = User::query()->lockForUpdate()->findOrFail($request->user()->id);
+            abort_if($user->studentVerifications()->where('organization_id', $organization->id)->whereIn('status', ['pending', 'approved'])->exists(), 409, 'You already have a pending or approved request for this organization.');
+
+            return $user->studentVerifications()->create([...$data, 'institution' => $organization->name, 'status' => 'pending']);
+        });
 
         return response()->json($verification, 201);
     }
 
     public function studentVerificationStatus()
     {
-        return response()->json(Auth::user()->studentVerifications()->latest()->get());
+        return response()->json(request()->user()->studentVerifications()->latest()->paginate(20));
     }
 
-    public function reviewStudentVerification(Request $request, StudentVerification $verification)
+    public function reviewStudentVerification(Request $request, StudentVerification $verification, OrganizationAuthorization $authorization)
     {
-        abort_unless(Auth::user()->hasAnyRole(['admin', 'super-admin']), 403);
-        $data = $request->validate([
-            'status' => 'required|in:approved,rejected',
-            'review_note' => 'nullable|string|max:1000',
-        ]);
+        $reviewer = $request->user();
+        abort_unless($verification->organization_id && $authorization->forOrganization((int) $verification->organization_id, $reviewer->id, 'students.review'), 403);
+        abort_if((int) $verification->user_id === $reviewer->id, 403, 'You cannot review your own request.');
+        $data = $request->validate(['status' => 'required|in:approved,rejected', 'review_note' => 'nullable|string|max:1000']);
 
-        $verification->update([
-            ...$data,
-            'reviewed_by' => Auth::id(),
-            'reviewed_at' => now(),
-        ]);
+        return DB::transaction(function () use ($verification, $reviewer, $data) {
+            $verification = StudentVerification::query()->lockForUpdate()->findOrFail($verification->id);
+            abort_unless($verification->status === 'pending', 409, 'This request has already been reviewed.');
+            $verification->update([...$data, 'reviewed_by' => $reviewer->id, 'reviewed_at' => now()]);
+            if ($data['status'] === 'approved') {
+                DB::table('memberships')->insertOrIgnore(['organization_id' => $verification->organization_id, 'user_id' => $verification->user_id, 'status' => 'active']);
+            }
 
-        return response()->json($verification->fresh());
+            return response()->json($verification->fresh());
+        });
     }
 
     public function purchase(Request $request, TicketCategory $category, PurchaseTicket $purchase)
@@ -115,10 +140,11 @@ class PlatformController extends Controller
         abort_unless(Auth::check(), 401);
         $category->loadMissing('event');
         abort_unless($category->event && DB::table('memberships')->where('organization_id', $category->event->organization_id)->where('user_id', Auth::id())->where('status', 'active')->exists(), 403);
-        $data = $request->validate(['quantity'=>'required|integer|min:1|max:50']);
+        $data = $request->validate(['quantity' => 'required|integer|min:1|max:50', 'hold_key' => 'nullable|string|max:40', 'seat_hold_key' => 'nullable|string|max:40']);
         $key = $request->header('Idempotency-Key') ?: $request->input('idempotency_key');
-        abort_if(!$key || strlen($key) > 120, 422, 'Idempotency-Key is required.');
-        return response()->json($purchase->execute((int) Auth::id(), $category, (int) $data['quantity'], $key), 201);
+        abort_if(! is_string($key) || $key === '' || strlen($key) > 120, 422, 'Idempotency-Key is required.');
+
+        return response()->json($purchase->execute((int) Auth::id(), $category, (int) $data['quantity'], $key, $data['hold_key'] ?? null, $data['seat_hold_key'] ?? null), 201);
     }
 
     public function reserve(Request $request, TicketCategory $category, HoldTickets $hold)
@@ -126,29 +152,26 @@ class PlatformController extends Controller
         abort_unless(Auth::check(), 401);
         $category->loadMissing('event');
         abort_unless($category->event && DB::table('memberships')->where('organization_id', $category->event->organization_id)->where('user_id', Auth::id())->where('status', 'active')->exists(), 403);
-        $data = $request->validate(['quantity'=>'required|integer|min:1|max:50']);
+        $data = $request->validate(['quantity' => 'required|integer|min:1|max:50']);
+
         return response()->json($hold->execute((int) Auth::id(), $category, (int) $data['quantity']), 201);
     }
 
     public function scan(Request $request, Event $event, ScanTicket $scanner)
     {
         abort_unless(Auth::check(), 401);
-        $context = app(\App\Domain\Organizations\TenantContext::class);
-        $context->activate((int) $event->organization_id);
-        try {
-            abort_unless(app(\App\Domain\Organizations\OrganizationAuthorization::class)->allows((int) Auth::id(), 'tickets.scan'), 403);
-        } finally {
-            $context->clear();
-        }
-        $data = $request->validate(['public_id'=>'required|string','token'=>'nullable|string|max:300','gate'=>'nullable|string|max:80']);
-        return response()->json(['result'=>$scanner->execute($event->organization_id, $event->id, $data['public_id'], Auth::id(), $data['gate'] ?? null, $data['token'] ?? null)]);
+        abort_unless(app(OrganizationAuthorization::class)->forOrganization((int) $event->organization_id, (int) Auth::id(), 'tickets.scan'), 403);
+        $data = $request->validate(['public_id' => 'required|string', 'token' => 'nullable|string|max:300', 'gate' => 'nullable|string|max:80']);
+
+        return response()->json(['result' => $scanner->execute($event->organization_id, $event->id, $data['public_id'], Auth::id(), $data['gate'] ?? null, $data['token'] ?? null)]);
     }
 
     public function contribute(Request $request, Campaign $campaign, MakeContribution $contribute)
     {
-        $data = $request->validate(['amount_minor'=>'required|integer|min:1','anonymous'=>'sometimes|boolean']);
+        $data = $request->validate(['amount_minor' => 'required|integer|min:1|max:100000000', 'anonymous' => 'sometimes|boolean']);
         $key = $request->header('Idempotency-Key') ?: $request->input('idempotency_key');
-        abort_if(!$key || strlen($key) > 120, 422, 'Idempotency-Key is required.');
+        abort_if(! is_string($key) || $key === '' || strlen($key) > 120, 422, 'Idempotency-Key is required.');
+
         return response()->json($contribute->execute($campaign, Auth::id(), (int) $data['amount_minor'], (bool) ($data['anonymous'] ?? false), $key), 201);
     }
 
@@ -158,40 +181,46 @@ class PlatformController extends Controller
         $ownsOrder = $payment->order_id && DB::table('orders')->where('id', $payment->order_id)->where('user_id', Auth::id())->exists();
         $ownsContribution = $payment->contribution_id && DB::table('contributions')->where('id', $payment->contribution_id)->where('user_id', Auth::id())->exists();
         abort_unless($ownsOrder || $ownsContribution, 403);
-        $data = $request->validate(['amount_minor'=>'required|integer|min:1']);
+        $data = $request->validate(['amount_minor' => 'required|integer|min:1']);
+
         return response()->json($refund->execute((int) Auth::id(), $payment, (int) $data['amount_minor']), 201);
     }
 
     public function requestExpense(Request $request, RequestExpense $requestExpense)
     {
         abort_unless(Auth::check(), 401);
-        $data = $request->validate(['organization_id'=>'required|integer|min:1','description'=>'required|string|max:500','amount_minor'=>'required|integer|min:1','currency'=>'sometimes|string|size:3']);
+        $data = $request->validate(['organization_id' => 'required|integer|min:1', 'description' => 'required|string|max:500', 'amount_minor' => 'required|integer|min:1', 'currency' => 'sometimes|in:TZS']);
+
         return response()->json($requestExpense->execute((int) $data['organization_id'], (int) Auth::id(), $data['description'], (int) $data['amount_minor'], $data['currency'] ?? 'TZS'), 201);
     }
 
     public function approveExpense(Request $request, int $expense, ApproveExpense $approveExpense)
     {
         abort_unless(Auth::check(), 401);
-        $data = $request->validate(['decision'=>'required|in:approved,rejected','note'=>'nullable|string|max:1000']);
+        $data = $request->validate(['decision' => 'required|in:approved,rejected', 'note' => 'nullable|string|max:1000']);
+
         return response()->json($approveExpense->execute($expense, (int) Auth::id(), $data['decision'], $data['note'] ?? null));
     }
 
     public function createHandover(Request $request, TransferLeadership $transfer)
     {
         abort_unless(Auth::check(), 401);
-        $data = $request->validate(['organization_id'=>'required|integer|min:1','to_user_id'=>'required|integer|min:1','payload'=>'sometimes|array']);
+        $data = $request->validate(['organization_id' => 'required|integer|min:1', 'to_user_id' => 'required|integer|min:1', 'payload' => 'sometimes|array']);
+
         return response()->json($transfer->create((int) $data['organization_id'], (int) Auth::id(), (int) $data['to_user_id'], $data['payload'] ?? []), 201);
     }
 
     public function acceptHandover(int $handover, TransferLeadership $transfer)
     {
         abort_unless(Auth::check(), 401);
+
         return response()->json($transfer->accept($handover, (int) Auth::id()));
     }
 
     public function notifications()
     {
         abort_unless(Auth::check(), 401);
+
         return response()->json(UserNotification::query()->where('user_id', Auth::id())->latest()->paginate(30));
     }
 
@@ -199,62 +228,118 @@ class PlatformController extends Controller
     {
         abort_unless(Auth::check(), 401);
         $notify->markRead((int) Auth::id(), $notification);
+
         return response()->noContent();
     }
 
     public function notificationPreference(Request $request, NotifyUser $notify)
     {
         abort_unless(Auth::check(), 401);
-        $data = $request->validate(['channel'=>'required|in:in_app,email,sms,push','enabled'=>'required|boolean']);
+        $data = $request->validate(['channel' => 'required|in:in_app,email,sms,push', 'enabled' => 'required|boolean']);
         $notify->setPreference((int) Auth::id(), $data['channel'], (bool) $data['enabled']);
-        return response()->json(['channel'=>$data['channel'],'enabled'=>(bool) $data['enabled']]);
+
+        return response()->json(['channel' => $data['channel'], 'enabled' => (bool) $data['enabled']]);
     }
 
-    public function holdSeat(Request $request, int $event, HoldSeat $holdSeat)
+    private function assertSeatAccess(Event $event, int $userId): void
     {
-        abort_unless(Auth::check(), 401);
-        abort_unless(DB::table('memberships')->where('organization_id', DB::table('events')->where('id',$event)->value('organization_id'))->where('user_id', Auth::id())->where('status','active')->exists(), 403);
-        $data = $request->validate(['seat_id'=>'required|integer|min:1']);
-        return response()->json($holdSeat->execute($event, (int) $data['seat_id'], (int) Auth::id()), 201);
+        abort_unless($event->visibility !== 'private' && $event->ends_at->isFuture() &&
+            in_array($event->status, ['published', 'registration_open'], true), 404);
+        abort_unless(DB::table('memberships')->where([
+            'organization_id' => $event->organization_id, 'user_id' => $userId, 'status' => 'active',
+        ])->exists(), 403);
+    }
+
+    public function availableSeats(Request $request, Event $event)
+    {
+        $this->assertSeatAccess($event, $request->user()->id);
+        $seats = DB::table('event_seats as e')->join('seats as s', 's.id', '=', 'e.seat_id')
+            ->where(['e.event_id' => $event->id, 'e.status' => 'available', 's.active' => true])
+            ->whereNotExists(fn ($q) => $q->selectRaw('1')->from('seat_holds as h')->whereColumn('h.event_seat_id', 'e.id')->where('h.status', 'held')->where('h.expires_at', '>', now()))
+            ->orderBy('e.id')->limit(200)->get(['s.id', 's.label']);
+
+        return response()->json(['seats' => $seats]);
+    }
+
+    public function holdSeat(Request $request, Event $event, HoldSeat $holdSeat)
+    {
+        $this->assertSeatAccess($event, $request->user()->id);
+        $data = $request->validate(['seat_id' => 'required|integer|min:1']);
+
+        return response()->json($holdSeat->execute((int) $event->id, (int) $data['seat_id'], $request->user()->id), 201);
     }
 
     public function createEvent(Request $request, ManageEvents $events)
     {
         abort_unless(Auth::check(), 401);
-        $data = $request->validate(['organization_id'=>'required|integer|min:1','title'=>'required|string|max:180','slug'=>'required|string|max:180','description'=>'nullable|string','venue'=>'nullable|string|max:180','starts_at'=>'required|date','ends_at'=>'required|date|after:starts_at','visibility'=>'sometimes|in:public,private,restricted','capacity'=>'nullable|integer|min:1','currency'=>'sometimes|string|size:3']);
+        $data = $request->validate(['organization_id' => 'required|integer|min:1', 'title' => 'required|string|max:180', 'slug' => 'required|alpha_dash:ascii|max:180', 'description' => 'nullable|string', 'venue' => 'nullable|string|max:180', 'starts_at' => 'required|date', 'ends_at' => 'required|date|after:starts_at', 'visibility' => 'sometimes|in:public,private,restricted', 'capacity' => 'nullable|integer|min:1', 'currency' => 'sometimes|in:TZS']);
+
         return response()->json($events->create((int) $data['organization_id'], (int) Auth::id(), $data), 201);
     }
 
     public function updateEvent(Request $request, Event $event, ManageEvents $events)
     {
         abort_unless(Auth::check(), 401);
-        $data = $request->validate(['title'=>'sometimes|string|max:180','description'=>'nullable|string','venue'=>'nullable|string|max:180','starts_at'=>'sometimes|date','ends_at'=>'sometimes|date','visibility'=>'sometimes|in:public,private,restricted','capacity'=>'nullable|integer|min:1']);
+        $data = $request->validate(['title' => 'sometimes|string|max:180', 'description' => 'nullable|string', 'venue' => 'nullable|string|max:180', 'starts_at' => 'sometimes|date', 'ends_at' => 'sometimes|date', 'visibility' => 'sometimes|in:public,private,restricted', 'capacity' => 'nullable|integer|min:1']);
+
         return response()->json($events->update($event, (int) Auth::id(), $data));
     }
 
     public function publishEvent(Event $event, ManageEvents $events)
     {
         abort_unless(Auth::check(), 401);
+
         return response()->json($events->publish($event, (int) Auth::id()));
     }
 
     public function createCampaign(Request $request, ManageCampaigns $campaigns)
     {
         abort_unless(Auth::check(), 401);
-        $data = $request->validate(['organization_id'=>'required|integer|min:1','title'=>'required|string|max:180','description'=>'nullable|string','target_minor'=>'nullable|integer|min:1','fixed_amount_minor'=>'nullable|integer|min:1','deadline'=>'nullable|date','allow_anonymous'=>'sometimes|boolean','currency'=>'sometimes|string|size:3']);
+        $data = $request->validate(['organization_id' => 'required|integer|min:1', 'title' => 'required|string|max:180', 'description' => 'nullable|string', 'target_minor' => 'nullable|integer|min:1', 'fixed_amount_minor' => 'nullable|integer|min:1', 'deadline' => 'nullable|date', 'allow_anonymous' => 'sometimes|boolean', 'currency' => 'sometimes|in:TZS']);
+
         return response()->json($campaigns->create((int) $data['organization_id'], (int) Auth::id(), $data), 201);
     }
 
     public function publishCampaign(Campaign $campaign, ManageCampaigns $campaigns)
     {
         abort_unless(Auth::check(), 401);
+
         return response()->json($campaigns->publish($campaign, (int) Auth::id()));
     }
 
     public function closeCampaign(Campaign $campaign, ManageCampaigns $campaigns)
     {
         abort_unless(Auth::check(), 401);
+
         return response()->json($campaigns->close($campaign, (int) Auth::id()));
+    }
+
+    public function wallet()
+    {
+        $user = request()->user();
+        $tickets = Ticket::query()->where('tickets.user_id', $user->id)
+            ->join('events', 'events.id', '=', 'tickets.event_id')
+            ->leftJoin('event_seats', 'event_seats.ticket_id', '=', 'tickets.id')->leftJoin('seats', 'seats.id', '=', 'event_seats.seat_id')
+            ->select('tickets.public_id', 'tickets.status', 'events.title', 'events.venue', 'events.starts_at', 'seats.label as seat_label')
+            ->orderByDesc('tickets.id')->paginate(30);
+        $holds = Reservation::query()->where('reservations.user_id', $user->id)->where('reservations.status', 'held')
+            ->where('reservations.expires_at', '>', now())
+            ->join('events', 'events.id', '=', 'reservations.event_id')
+            ->join('ticket_categories', 'ticket_categories.id', '=', 'reservations.ticket_category_id')
+            ->select('reservations.hold_key', 'reservations.quantity', 'reservations.expires_at', 'reservations.ticket_category_id', 'events.title', 'ticket_categories.name')
+            ->limit(30)->get();
+
+        return Inertia::render('Wallet', ['user' => $user->only('name'), 'tickets' => $tickets, 'holds' => $holds]);
+    }
+
+    public function ticketCode(string $publicId, TicketToken $tokens)
+    {
+        $ticket = Ticket::query()->where('public_id', $publicId)->where('user_id', request()->user()->id)->firstOrFail();
+        abort_unless($ticket->status === 'valid', 409, 'This ticket is no longer valid.');
+        $code = $tokens->issue($ticket->public_id);
+        abort_unless(hash_equals($ticket->secret_hash, hash('sha256', $code)), 409, 'This ticket must be reissued by the organizer.');
+
+        return response()->json(['code' => $code])->header('Cache-Control', 'private, no-store');
     }
 
     public function dashboard()
@@ -262,18 +347,22 @@ class PlatformController extends Controller
         abort_unless(Auth::check(), 401);
         $user = Auth::user();
 
-        // Activate tenant context from the user's active membership before querying
-        // tenant-scoped models (e.g. Membership uses the BelongsToOrganization scope).
-        $membership = DB::table('memberships')
-            ->join('organizations', 'organizations.id', '=', 'memberships.organization_id')
-            ->where('memberships.user_id', $user->id)
-            ->where('memberships.status', 'active')
-            ->where('organizations.status', 'active')
-            ->first();
-        abort_unless($membership, 403, 'No active organization membership.');
+        $memberships = DB::table('memberships')->join('organizations', 'organizations.id', '=', 'memberships.organization_id')
+            ->where('memberships.user_id', $user->id)->where('memberships.status', 'active')->where('organizations.status', 'active')
+            ->orderBy('organizations.name')->get(['memberships.id', 'organization_id', 'memberships.status', 'organizations.name', 'organizations.type'])
+            ->map(fn ($row) => ['id' => $row->id, 'status' => $row->status, 'organization' => ['id' => $row->organization_id, 'name' => $row->name, 'type' => $row->type]]);
 
-        app(TenantContext::class)->activate((int) $membership->organization_id);
-
-        return Inertia::render('Dashboard', ['user'=>$user->only(['id','name','email']), 'orders'=>$user->orders()->with(['items','tickets'])->latest()->limit(20)->get(), 'memberships'=>$user->memberships()->with('organization')->where('status','active')->get()]);
+        return Inertia::render('Dashboard', [
+            'user' => $user->only(['id', 'name', 'email', 'email_verified_at']),
+            'orders' => $user->orders()->with(['items', 'tickets', 'payment:id,order_id,status,provider'])->latest()->limit(20)->get(),
+            'memberships' => $memberships,
+            'memberEvents' => Event::query()->whereIn('organization_id', $memberships->pluck('organization.id'))
+                ->where('visibility', 'restricted')->withExists('eventSeats as assigned_seating')->where('ends_at', '>', now())
+                ->whereIn('status', ['published', 'registration_open', 'ongoing'])->with(['ticketCategories' => fn ($q) => $q->where('active', true)])
+                ->orderBy('starts_at')->limit(20)->get(),
+            'institutions' => Organization::query()->where('status', 'active')->whereIn('type', ['university', 'college'])->orderBy('name')->limit(100)->get(['id', 'name']),
+            'verifications' => $user->studentVerifications()->latest()->limit(5)->get(['id', 'institution', 'status', 'created_at']),
+            'notifications' => UserNotification::query()->where('user_id', $user->id)->latest()->limit(10)->get(),
+        ]);
     }
 }
