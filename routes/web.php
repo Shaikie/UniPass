@@ -2,6 +2,7 @@
 
 use App\Http\Controllers\AccountAccessController;
 use App\Http\Controllers\CertificatesController;
+use App\Http\Controllers\PartnerEventsController;
 use App\Http\Controllers\PlatformController;
 use App\Http\Controllers\ReportsController;
 use App\Http\Controllers\StaffController;
@@ -77,3 +78,5 @@ Route::middleware(['auth', 'throttle:checkout'])->controller(CertificatesControl
     Route::get('/wallet/attendance/print/{code}', 'print')->where('code', '[a-f0-9]{64}')->name('certificate.print');
     Route::delete('/api/events/{event}/certificates/{code}', 'revoke')->where('code', '[a-f0-9]{64}');
 });
+
+Route::get('/api/v1/organizations/{organization:slug}/events', PartnerEventsController::class)->middleware('throttle:partners');

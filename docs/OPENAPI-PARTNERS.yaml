@@ -1,0 +1,55 @@
+openapi: 3.1.0
+info:
+  title: UniPass Partner Events
+  version: 1.0.0
+paths:
+  /api/v1/organizations/{organization}/events:
+    get:
+      operationId: listPartnerEvents
+      description: Returns upcoming public events for the exact organization granted to the credential. Does not include private events, attendees, or finance data.
+      security:
+        - PartnerKey: []
+      parameters:
+        - name: organization
+          in: path
+          required: true
+          schema: {type: string}
+        - name: limit
+          in: query
+          schema: {type: integer, minimum: 1, maximum: 100, default: 25}
+        - name: after
+          in: query
+          schema: {type: integer, minimum: 1}
+      responses:
+        '200':
+          description: Event page
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [organization, data, next_after]
+                properties:
+                  organization: {type: string}
+                  next_after: {type: [integer, 'null']}
+                  data:
+                    type: array
+                    items:
+                      type: object
+                      required: [id, slug, title, status, starts_at, ends_at]
+                      properties:
+                        id: {type: integer}
+                        slug: {type: string}
+                        title: {type: string}
+                        venue: {type: [string, 'null']}
+                        status: {type: string, enum: [published, registration_open, ongoing]}
+                        starts_at: {type: string, format: date-time}
+                        ends_at: {type: string, format: date-time}
+        '401': {description: Invalid, expired, revoked, or wrong-organization credential}
+        '404': {description: Unknown organization}
+        '422': {description: Query parameters are invalid}
+        '429': {description: Rate limited}
+components:
+  securitySchemes:
+    PartnerKey:
+      type: http
+      scheme: bearer

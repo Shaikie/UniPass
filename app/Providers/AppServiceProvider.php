@@ -22,6 +22,9 @@ class AppServiceProvider extends ServiceProvider
     {
         RateLimiter::for('login', fn (Request $request) => Limit::perMinute(10)->by(strtolower((string) $request->input('email')).'|'.$request->ip()));
         RateLimiter::for('checkout', fn (Request $request) => Limit::perMinute(30)->by((string) ($request->user()?->id ?: $request->ip())));
+        RateLimiter::for('partners', function (Request $request) {
+            return [Limit::perMinute(240)->by('ip:'.$request->ip()), Limit::perMinute(60)->by('credential:'.hash('sha256', (string) $request->bearerToken()))];
+        });
         RateLimiter::for('scan', fn (Request $request) => Limit::perMinute(120)->by((string) ($request->user()?->id ?: $request->ip())));
     }
 }

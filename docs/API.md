@@ -30,3 +30,7 @@ All amounts are integer minor units. Public discovery hides pending or unpublish
 - `POST /api/student-verifications/{verification}/review` accepts `status=approved|rejected` and an optional `review_note`; it is restricted to `admin` and `super-admin` roles.
 
 This workflow records a reviewable institutional claim but does not assert that the identifier exists at an institution. An institutional registry or approved provider remains an external requirement.
+
+### Partner catalog (v1)
+
+See **docs/OPENAPI-PARTNERS.yaml**. An authorized deployment operator issues a narrow read-only token using **php artisan unipass:partner-key-issue ORGANIZATION LABEL --days=90**. Treat the output as a secret. The recipient sends it as an HTTP Bearer token over TLS; do not place it in a URL. A token grants only the named organization’s published public events, never parent/child organizations, payment or personal data. Revoke using **php artisan unipass:partner-key-revoke ORGANIZATION PUBLIC_ID**. The public ID is the part after the up1_ prefix and before the dot. Do not expose the secret in logs or support tickets. No outbound partner notifications are sent.

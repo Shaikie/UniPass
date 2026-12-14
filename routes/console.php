@@ -3,6 +3,7 @@
 use App\Domain\Ledger\VerifyLedger;
 use App\Domain\Organizations\ManageInstitutions;
 use App\Domain\Organizations\PilotRoles;
+use App\Domain\Partners\PartnerKeys;
 use App\Jobs\ExpireReservations;
 use App\Jobs\ExpireSeatHolds;
 use App\Models\Organization;
@@ -105,3 +106,35 @@ Artisan::command('unipass:ledger-verify {--organization=}', function () {
 })->purpose('Find unbalanced, incomplete or cross-organization ledger postings without modifying data');
 
 Schedule::command('unipass:ledger-verify')->dailyAt('01:00')->timezone('Africa/Dar_es_Salaam')->withoutOverlapping();
+
+Artisan::command('unipass:partner-key-issue {organization} {label} {--days=90}', function () {
+    $org = Organization::where('slug', $this->argument('organization'))->where('status', 'active')->first();
+    $days = filter_var($this->option('days'), FILTER_VALIDATE_INT);
+    if (! $org || $days === false) {
+        $this->error('Use an active organization slug and an integer number of days.');
+
+        return 1;
+    }
+    try {
+        $this->line(app(PartnerKeys::class)->issue($org, $this->argument('label'), $days));
+
+        return 0;
+    } catch (ValidationException $e) {
+        $this->error($e->getMessage());
+
+        return 1;
+    }
+})->purpose('Issue a read-only public-events key to an approved partner; displays the secret only once');
+
+Artisan::command('unipass:partner-key-revoke {organization} {public_id}', function () {
+    $org = Organization::where('slug', $this->argument('organization'))->first();
+    if (! $org) {
+        $this->error('Unknown organization.');
+
+        return 1;
+    }
+    app(PartnerKeys::class)->revoke($org, $this->argument('public_id'));
+    $this->info('Partner key revoked.');
+
+    return 0;
+})->purpose('Revoke a partner key by its public identifier without asking for the secret');
