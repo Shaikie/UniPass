@@ -5,7 +5,7 @@ import PortalLayout from '../components/PortalLayout';
 import { TaskForm, button, panel } from '../components/TaskForm';
 import { dateInDar, money, newKey, write } from '../http';
 
-type Ticket = { public_id:string; title:string; status:string; seat_label?:string; venue:string; starts_at:string };
+type Ticket = { public_id:string; event_id:number; event_status:string; attendance_certificates:boolean|number; title:string; status:string; seat_label?:string; venue:string; starts_at:string };
 type Hold = { hold_key:string; title:string; name:string; quantity:number; expires_at:string; ticket_category_id:number };
 type Payment = { id: number; title?: string; amount_minor: number; currency: string; refund_status?: string };
 type Page = { data:Ticket[]; prev_page_url:string|null; next_page_url:string|null };
@@ -30,6 +30,11 @@ function TicketCard({ ticket }: {ticket:Ticket}) {
     <h2 className="mt-2 text-xl font-bold">{ticket.title}</h2>
     <p className="mt-2 text-sm text-slate-600">{ticket.venue || 'Campus'} · {dateInDar(ticket.starts_at)}{ticket.seat_label && ` · ${ticket.seat_label}`}</p>
     {ticket.status === 'valid' && <button type="button" onClick={() => qr ? setQr(undefined) : void show()} disabled={busy} className={`mt-4 ${button}`}>{qr ? 'Hide code' : busy ? 'Loading…' : 'Show ticket code'}</button>}
+    {ticket.status === 'used' && ticket.event_status === 'completed' && !!Number(ticket.attendance_certificates) &&
+      <form className="mt-4" method="post" action={`/wallet/attendance/${ticket.event_id}`}>
+        <input type="hidden" name="_token" value={document.querySelector<HTMLMetaElement>('meta[name=csrf-token]')?.content ?? ''}/>
+        <button type="submit" className={button}>Open attendance certificate</button>
+      </form>}
     {error && <p role="alert" className="mt-2 text-sm text-red-700">{error}</p>}
     {qr && <div className="mt-4"><img src={qr.image} width="260" height="260" alt="UniPass QR admission ticket" /><p className="my-2 text-sm">Show this to a gate attendant. Anyone with the code can use the ticket.</p><code className="block select-all break-all rounded bg-slate-100 p-2 text-xs">{qr.code}</code></div>}
   </article>;

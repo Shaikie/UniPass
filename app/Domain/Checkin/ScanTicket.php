@@ -3,6 +3,7 @@
 namespace App\Domain\Checkin;
 
 use App\Models\Checkin;
+use App\Models\Event;
 use App\Models\Ticket;
 use Illuminate\Support\Facades\DB;
 
@@ -20,6 +21,12 @@ final class ScanTicket
             $verifiedId = $this->tokens->verify($token);
             if ($verifiedId === null || ! hash_equals($verifiedId, $publicId)) {
                 return 'invalid';
+            }
+
+            // Keep the event open through the ticket transition; completing it takes an exclusive lock.
+            $event = Event::query()->whereKey($eventId)->where('organization_id', $organizationId)->sharedLock()->first();
+            if (! $event || ! in_array($event->status, ['published', 'registration_open', 'ongoing'], true)) {
+                return 'closed';
             }
 
             $ticket = Ticket::query()->where('organization_id', $organizationId)->where('event_id', $eventId)->where('public_id', $publicId)->lockForUpdate()->first();

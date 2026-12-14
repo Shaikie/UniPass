@@ -9,7 +9,7 @@ class Event extends Model
 {
     protected $fillable = ['organization_id', 'title', 'slug', 'description', 'status', 'visibility', 'venue', 'starts_at', 'ends_at', 'capacity', 'currency'];
 
-    protected $casts = ['starts_at' => 'datetime', 'ends_at' => 'datetime', 'capacity' => 'integer'];
+    protected $casts = ['starts_at' => 'datetime', 'ends_at' => 'datetime', 'capacity' => 'integer', 'attendance_certificates' => 'boolean'];
 
     public function ticketCategories(): HasMany
     {

@@ -5,7 +5,7 @@ import { Input, TaskForm, field, panel } from '../components/TaskForm';
 import { dateInDar, money, write } from '../http';
 
 type Tenant = { id:number; name:string };
-type Event = { id:number; title:string; description?:string; venue?:string; status:string; starts_at?:string; ends_at?:string; visibility?:string; capacity?:number; event_seats_count?:number; ticket_categories?:{id:number; name:string; sold:number; inventory:number; price_minor:number; currency:string}[] };
+type Event = { id:number; title:string; description?:string; venue?:string; status:string; starts_at?:string; ends_at?:string; visibility?:string; capacity?:number; event_seats_count?:number; attendance_certificates?:boolean; ticket_categories?:{id:number; name:string; sold:number; inventory:number; price_minor:number; currency:string}[] };
 type Campaign = { id:number; title:string; status:string };
 type Expense = { id:number; description:string; status:string; created_by:number; amount_minor:number; currency:string };
 type Refund = { id: number; amount_minor: number; currency: string };
@@ -48,6 +48,15 @@ function EventEditor({event}: {event:Event}) {
         {Number(event.event_seats_count ?? 0) > 0 && <p className="text-sm">{event.event_seats_count} assigned seats</p>}
         {event.status === 'draft' && !event.event_seats_count && <details><summary className="cursor-pointer text-sm font-semibold">Add optional assigned seating</summary><TaskForm label="Create numbered seats" onSubmit={data => save(`/api/events/${event.id}/seating`, {count:number(data,'count')}, 'Seating layout created.')}><Input name="count" label="Number of seats (up to 200)" type="number" min={1}/></TaskForm></details>}
         {event.status === 'draft' && <TaskForm label="Publish event" onSubmit={() => save(`/api/events/${event.id}/publish`, {}, 'Event published.')} />}
+        {event.ends_at && Date.parse(event.ends_at) < Date.now() && ['published','registration_open','ongoing'].includes(event.status) &&
+          <details><summary className="cursor-pointer text-sm font-semibold">Close this event</summary>
+            <TaskForm label="Complete event" onSubmit={data => save(`/api/events/${event.id}/complete`, {certificates:data.has('certificates')}, 'Event completed.')}>
+              <label className="flex items-center gap-2 text-sm"><input type="checkbox" name="certificates"/> Enable certificates for checked-in attendees</label>
+            </TaskForm>
+          </details>}
+        {event.status === 'completed' && !!event.attendance_certificates && <TaskForm label="Revoke certificate" onSubmit={data => save(`/api/events/${event.id}/certificates/${encodeURIComponent(value(data,'code'))}`, {}, 'Certificate revoked.', 'DELETE')}>
+          <Input label="Certificate code shown on the certificate" name="code"/>
+        </TaskForm>}
       </div>
     </div>
   </details>;

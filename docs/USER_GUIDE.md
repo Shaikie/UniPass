@@ -24,3 +24,7 @@ Organizers can view aggregate ticket issuance and valid attendance by event and 
 ### Sandbox refunds
 
 Open **Ticket wallet → Sandbox payments and refunds** to request a full refund. You will see it marked as requested while the ticket remains valid. A different finance approver reviews it under **Workspaces → Finance → Refund decisions**. Approval cancels unused tickets and posts accounting reversals exactly once. Already scanned tickets cannot be refunded. No real money moves in the sandbox.
+
+### Attendance certificates
+
+After the scheduled end, an organizer can complete the event and enable certificates. Only a participant with a recorded valid check-in can open their certificate from the wallet. Use the browser’s Print command to save it as a PDF. The public code verifies issuance and revocation without exposing the participant’s name; a non-public event’s title is also withheld. Organizers can revoke a certificate by code from the completed event.

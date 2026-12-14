@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Controllers\AccountAccessController;
+use App\Http\Controllers\CertificatesController;
 use App\Http\Controllers\PlatformController;
 use App\Http\Controllers\ReportsController;
 use App\Http\Controllers\StaffController;
@@ -68,3 +69,11 @@ Route::prefix('/workspaces/{organization}/staff')->middleware('auth')->controlle
 });
 
 Route::get('/workspaces/{organization}/reports', ReportsController::class)->middleware(['auth', 'throttle:checkout']);
+
+Route::get('/verify/certificate/{code}', [CertificatesController::class, 'verify'])->where('code', '[a-f0-9]{64}')->middleware('throttle:30,1')->name('certificate.verify');
+Route::middleware(['auth', 'throttle:checkout'])->controller(CertificatesController::class)->group(function () {
+    Route::post('/api/events/{event}/complete', 'close');
+    Route::post('/wallet/attendance/{event}', 'issue');
+    Route::get('/wallet/attendance/print/{code}', 'print')->where('code', '[a-f0-9]{64}')->name('certificate.print');
+    Route::delete('/api/events/{event}/certificates/{code}', 'revoke')->where('code', '[a-f0-9]{64}');
+});

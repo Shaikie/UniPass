@@ -134,3 +134,31 @@ it('requires a separate tenant approver and never posts the sandbox refund twice
     expect($category->fresh()->sold)->toBe(0);
     expect(DB::table('ledger_transactions')->where('organization_id', $org)->where('description', 'like', 'Refund%')->count())->toBe(2);
 });
+
+it('issues one verifiable certificate per attendee only after authorized completion', function () {
+    [$student, $organizer, $scanner, , $event] = pilotSetup();
+    $category = $event->ticketCategories()->firstOrFail();
+    $data = $this->actingAs($student)->postJson("/api/ticket-categories/{$category->id}/purchase", ['quantity' => 1], ['Idempotency-Key' => 'certificate-flow'])->assertCreated()->json();
+    $ticket = $data['tickets'][0]['public_id'];
+    $code = $this->getJson("/wallet/$ticket/code")->assertOk()->json('code');
+    $this->post("/wallet/attendance/$event->id")->assertNotFound();
+    $this->postJson("/api/events/$event->id/complete", ['certificates' => true])->assertForbidden();
+    $this->actingAs($organizer)->postJson("/api/events/$event->id/complete", ['certificates' => true])->assertConflict();
+    $this->actingAs($scanner)->postJson("/api/events/$event->id/scan", ['public_id' => $ticket, 'token' => $code])->assertOk()->assertJsonPath('result', 'valid');
+
+    $this->travel(17)->days();
+    $this->actingAs($organizer)->postJson("/api/events/$event->id/complete", ['certificates' => true])->assertOk()->assertJsonPath('status', 'completed');
+    $this->post("/wallet/attendance/$event->id")->assertForbidden();
+    $this->actingAs($scanner)->postJson("/api/events/$event->id/scan", ['public_id' => $ticket, 'token' => $code])->assertOk()->assertJsonPath('result', 'closed');
+    $issued = $this->actingAs($student)->post("/wallet/attendance/$event->id")->assertRedirect();
+    $link = $issued->headers->get('Location');
+    $this->post("/wallet/attendance/$event->id")->assertRedirect($link);
+    $this->get($link)->assertOk()->assertSee('Certificate of attendance')->assertSee($student->name);
+    $certificate = basename($link);
+    $this->getJson("/verify/certificate/$certificate")->assertOk()->assertJsonPath('valid', true)->assertDontSee($student->name);
+    $this->actingAs($scanner)->get($link)->assertNotFound();
+    $this->deleteJson("/api/events/$event->id/certificates/$certificate")->assertForbidden();
+    $this->actingAs($organizer)->deleteJson("/api/events/$event->id/certificates/$certificate")->assertNoContent();
+    $this->getJson("/verify/certificate/$certificate")->assertNotFound();
+    $this->assertDatabaseCount('attendance_certificates', 1);
+});

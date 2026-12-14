@@ -18,7 +18,7 @@ it('rejects unauthorized scanners and never links a foreign ticket to a check-in
         foreach ([$a, $b] as $org) {
             DB::table('memberships')->insert(['organization_id' => $org, 'user_id' => $user->id, 'status' => 'active']);
         }
-        $event = fn ($org) => DB::table('events')->insertGetId(['organization_id' => $org, 'title' => 'Test', 'slug' => 'test', 'starts_at' => now(), 'ends_at' => now()->addHour()]);
+        $event = fn ($org) => DB::table('events')->insertGetId(['organization_id' => $org, 'title' => 'Test', 'slug' => 'test', 'status' => 'published', 'starts_at' => now(), 'ends_at' => now()->addHour()]);
         $eventA = $event($a);
         $eventB = $event($b);
         $order = DB::table('orders')->insertGetId(['organization_id' => $b, 'event_id' => $eventB, 'user_id' => $user->id, 'public_id' => $suffix]);

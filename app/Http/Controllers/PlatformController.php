@@ -325,7 +325,7 @@ class PlatformController extends Controller
         $tickets = Ticket::query()->where('tickets.user_id', $user->id)
             ->join('events', 'events.id', '=', 'tickets.event_id')
             ->leftJoin('event_seats', 'event_seats.ticket_id', '=', 'tickets.id')->leftJoin('seats', 'seats.id', '=', 'event_seats.seat_id')
-            ->select('tickets.public_id', 'tickets.status', 'events.title', 'events.venue', 'events.starts_at', 'seats.label as seat_label')
+            ->select('tickets.public_id', 'tickets.status', 'tickets.event_id', 'events.title', 'events.venue', 'events.starts_at', 'events.status as event_status', 'events.attendance_certificates', 'seats.label as seat_label')
             ->orderByDesc('tickets.id')->paginate(30);
         $holds = Reservation::query()->where('reservations.user_id', $user->id)->where('reservations.status', 'held')
             ->where('reservations.expires_at', '>', now())
