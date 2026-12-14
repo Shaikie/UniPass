@@ -6,7 +6,7 @@ use Illuminate\Database\Eloquent\Model;
 
 class Refund extends Model
 {
-    protected $fillable = ['organization_id', 'payment_intent_id', 'amount_minor', 'currency', 'status', 'requested_by', 'approved_by'];
+    protected $fillable = ['organization_id', 'payment_intent_id', 'amount_minor', 'currency', 'status', 'requested_by', 'approved_by', 'decided_at'];
 
-    protected $casts = ['amount_minor' => 'integer'];
+    protected $casts = ['amount_minor' => 'integer', 'decided_at' => 'datetime'];
 }

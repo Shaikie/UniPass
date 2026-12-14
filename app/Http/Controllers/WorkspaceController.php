@@ -34,6 +34,7 @@ class WorkspaceController extends Controller
             'finance' => $allows('finance.view'),
             'expense' => $allows('expenses.request'),
             'decide' => $allows('expenses.decide'),
+            'refund' => $allows('refunds.decide'),
             'review' => $allows('students.review'),
             'handover' => $allows('handovers.manage'),
         ];
@@ -61,6 +62,9 @@ class WorkspaceController extends Controller
                 ->get(['student_verifications.id', 'student_verifications.student_number', 'users.name']) : [],
             'campaigns' => $abilities['campaigns'] ? Campaign::query()->where('organization_id', $id)->latest()->limit(50)->get() : [],
             'expenses' => $abilities['finance'] ? Expense::query()->where('organization_id', $id)->latest()->limit(30)->get() : [],
+            'refunds' => $abilities['refund'] ? DB::table('refunds')->where('organization_id', $id)
+                ->where('status', 'requested')->where('requested_by', '!=', $user->id)->oldest()
+                ->limit(50)->get(['id', 'amount_minor', 'currency', 'created_at']) : [],
             'ledger' => $ledger,
             'handovers' => $handover->latest()->limit(20)->get(),
             'successors' => $abilities['handover'] ? DB::table('memberships')->join('users', 'users.id', '=', 'memberships.user_id')

@@ -13,7 +13,7 @@ final class PilotRoles
         'student-reviewer' => ['students.review'],
         'scanner' => ['tickets.scan'],
         'finance' => ['finance.view', 'expenses.request'],
-        'finance-approver' => ['finance.view', 'expenses.decide'],
+        'finance-approver' => ['finance.view', 'expenses.decide', 'refunds.decide'],
     ];
 
     public static function grant(int $organization, int $user, string $role, ?int $termId = null): int

@@ -64,7 +64,9 @@ it('restricts event management to organizers and supports full sandbox refunds',
     $category = $event->ticketCategories()->firstOrFail();
     $order = $this->actingAs($student)->postJson("/api/ticket-categories/{$category->id}/purchase", ['quantity' => 1], ['Idempotency-Key' => 'pilot-refund-01'])->assertCreated()->json();
     $payment = DB::table('payment_intents')->where('order_id', $order['id'])->value('id');
-    $this->postJson("/api/payments/$payment/refund", ['amount_minor' => $order['total_minor']])->assertCreated();
+    $refund = $this->postJson("/api/payments/$payment/refund", ['amount_minor' => $order['total_minor']])->assertCreated()->assertJsonPath('status', 'requested')->json('id');
+    $approver = User::where('email', 'approver@unipass.test')->firstOrFail();
+    $this->actingAs($approver)->postJson("/api/refunds/$refund/decision", ['decision' => 'approved'])->assertOk()->assertJsonPath('status', 'completed');
     expect($category->fresh()->sold)->toBe(0);
     expect(Ticket::where('order_id', $order['id'])->firstOrFail()->status)->toBe('cancelled');
 });
@@ -105,6 +107,30 @@ it('assigns a held seat to its issued ticket and releases it on refund', functio
     $order = $this->postJson("/api/ticket-categories/$category/purchase", ['quantity' => 1, 'seat_hold_key' => $reservation], ['Idempotency-Key' => 'reserved-seat-01'])->assertCreated()->json();
     $this->assertDatabaseHas('event_seats', ['event_id' => $event, 'seat_id' => $seat, 'status' => 'booked', 'ticket_id' => $order['tickets'][0]['id']]);
     $payment = DB::table('payment_intents')->where('order_id', $order['id'])->value('id');
-    $this->postJson("/api/payments/$payment/refund", ['amount_minor' => $order['total_minor']])->assertCreated();
-    $this->getJson("/api/events/$event/seats")->assertOk()->assertJsonCount(2, 'seats');
+    $refund = $this->postJson("/api/payments/$payment/refund", ['amount_minor' => $order['total_minor']])->assertCreated()->assertJsonPath('status', 'requested')->json('id');
+    $approver = User::where('email', 'approver@unipass.test')->firstOrFail();
+    $this->actingAs($approver)->postJson("/api/refunds/$refund/decision", ['decision' => 'approved'])->assertOk()->assertJsonPath('status', 'completed');
+    $this->actingAs($student)->getJson("/api/events/$event/seats")->assertOk()->assertJsonCount(2, 'seats');
+});
+
+it('requires a separate tenant approver and never posts the sandbox refund twice', function () {
+    [$student, $organizer, , $org, $event] = pilotSetup();
+    $category = $event->ticketCategories()->firstOrFail();
+    $approver = User::where('email', 'approver@unipass.test')->firstOrFail();
+    PilotRoles::grant($org, $student->id, 'finance-approver');
+    $order = $this->actingAs($student)->postJson("/api/ticket-categories/{$category->id}/purchase", ['quantity' => 1], [
+        'Idempotency-Key' => 'refund-separation-01',
+    ])->assertCreated()->json();
+    $payment = DB::table('payment_intents')->where('order_id', $order['id'])->value('id');
+    $this->actingAs($organizer)->postJson("/api/payments/$payment/refund")->assertForbidden();
+    $refund = $this->actingAs($student)->postJson("/api/payments/$payment/refund")->assertCreated()->assertJsonPath('status', 'requested')->json('id');
+    $this->postJson("/api/payments/$payment/refund")->assertCreated()->assertJsonPath('id', $refund);
+    $this->postJson("/api/refunds/$refund/decision", ['decision' => 'approved'])->assertForbidden();
+    $this->actingAs($organizer)->postJson("/api/refunds/$refund/decision", ['decision' => 'approved'])->assertForbidden();
+    expect($category->fresh()->sold)->toBe(1);
+    $this->actingAs($approver)->postJson("/api/refunds/$refund/decision", ['decision' => 'approved'])->assertOk()->assertJsonPath('status', 'completed');
+    $this->postJson("/api/refunds/$refund/decision", ['decision' => 'approved'])->assertOk();
+    $this->postJson("/api/refunds/$refund/decision", ['decision' => 'rejected'])->assertConflict();
+    expect($category->fresh()->sold)->toBe(0);
+    expect(DB::table('ledger_transactions')->where('organization_id', $org)->where('description', 'like', 'Refund%')->count())->toBe(2);
 });

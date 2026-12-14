@@ -3,10 +3,11 @@ import { Head, Link, router } from '@inertiajs/react';
 import QRCode from 'qrcode';
 import PortalLayout from '../components/PortalLayout';
 import { TaskForm, button, panel } from '../components/TaskForm';
-import { dateInDar, newKey, write } from '../http';
+import { dateInDar, money, newKey, write } from '../http';
 
 type Ticket = { public_id:string; title:string; status:string; seat_label?:string; venue:string; starts_at:string };
 type Hold = { hold_key:string; title:string; name:string; quantity:number; expires_at:string; ticket_category_id:number };
+type Payment = { id: number; title?: string; amount_minor: number; currency: string; refund_status?: string };
 type Page = { data:Ticket[]; prev_page_url:string|null; next_page_url:string|null };
 
 function TicketCard({ ticket }: {ticket:Ticket}) {
@@ -46,13 +47,23 @@ function HeldTicket({ hold }: {hold:Hold}) {
   </div>;
 }
 
-export default function Wallet({user, tickets, holds}: {user:{name:string}; tickets:Page; holds:Hold[]}) {
+export default function Wallet({user, tickets, holds, payments}: {user:{name:string}; tickets:Page; holds:Hold[]; payments:Payment[]}) {
   return <PortalLayout name={user.name}><Head title="Ticket wallet" />
     <h1 className="text-3xl font-bold">Ticket wallet</h1>
     <p className="mb-6 mt-2 text-slate-600">Find your current tickets and unfinished reservations here.</p>
     {holds.length > 0 && <section className="mb-8 space-y-3"><h2 className="text-xl font-bold">Reserved tickets</h2>{holds.map(hold => <HeldTicket key={hold.hold_key} hold={hold} />)}</section>}
     {!tickets.data.length && <div className={panel}>No tickets on this page. <Link href="/#events" className="font-semibold text-teal-800 underline">Explore events</Link>.</div>}
     <div className="grid gap-4 md:grid-cols-2">{tickets.data.map(ticket => <TicketCard key={ticket.public_id} ticket={ticket} />)}</div>
+    {payments.length > 0 && <section className={`mt-8 ${panel}`}><h2 className="mb-3 text-xl font-bold">Sandbox payments and refunds</h2>
+      <ul className="divide-y divide-slate-200">{payments.map(payment => <li className="py-3" key={payment.id}>
+        <p className="font-semibold">{payment.title ?? 'Sandbox payment'} · {money(payment.amount_minor, payment.currency)}</p>
+        {payment.refund_status ? <p className="text-sm">Refund status: {payment.refund_status}</p> :
+          <details className="text-sm"><summary className="cursor-pointer font-medium text-teal-800">Request a refund</summary>
+            <p className="my-2">A separate finance approver must review this. This only affects the sandbox.</p>
+            <TaskForm label="Submit refund request" onSubmit={async () => { await write(`/api/payments/${payment.id}/refund`); router.reload(); return 'Refund requested.'; }}/>
+          </details>}
+      </li>)}</ul>
+    </section>}
     <nav className="mt-5 flex gap-4" aria-label="Ticket pages">{tickets.prev_page_url && <Link href={tickets.prev_page_url}>Previous</Link>}{tickets.next_page_url && <Link href={tickets.next_page_url}>Next</Link>}</nav>
   </PortalLayout>;
 }

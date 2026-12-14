@@ -6,8 +6,8 @@ The development branch combines the student portal, event visibility and scanner
 | --- | --- | --- |
 | Accounts and membership | Registration, session login, logged email verification and reset links, scoped manual membership review | Live email, MFA/Google OAuth, institutional identity source, membership operations UI |
 | Events and campaigns | Public and members-only discovery, event and category setup, numbered seating, organizer publish controls, contribution campaigns | Private invitations, moderation, reusable visual seat maps and larger event ops |
-| Ticketing | General admission holds; assigned-seat checkout; QR wallet; one-time online check-in; whole-order unused-ticket refunds | Offline check-in, large-load and simultaneous scanner acceptance tests, ticket transfer |
-| Finance | Sandbox contribution and ticket records, ledger and refund reversal, separate expense roles | Live provider, real settlement, reconciliation, PDF and Excel reports |
+| Ticketing | General admission holds; assigned-seat checkout; QR wallet; one-time online check-in; whole-order unused-ticket refund requests with separate approval | Offline check-in, large-load and simultaneous scanner acceptance tests, ticket transfer |
+| Finance | Sandbox contribution and ticket records, ledger and refund reversal, separate expense and refund decisions | Live provider, real settlement, reconciliation, PDF and Excel reports |
 | Leadership and notices | Tenant-scoped handover, staff assignment and revocation, leadership term UI, in-app notices | Position-specific appointment rules, automated appointment transitions, email/SMS/push notice adapters |
 | Operations | Local Compose runbook and MySQL CI configuration | Live deployment, backups, monitoring, campus onboarding and operational acceptance |
 | Later product work | Institution provisioning, staff seat entitlements, date-filtered reporting and CSV exports | Vendor marketplace, subscription billing, certificates, additional analytics and public API |

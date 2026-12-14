@@ -27,7 +27,7 @@ class ReportsController extends Controller
             throw ValidationException::withMessages(['to' => 'Choose dates in chronological order, up to 366 days apart and before 2038.']);
         }
         $period = [$first->utc(), $last->addDay()->utc()];
-        $window = static fn ($query, string $column) => $query->where($column, '>=', $period[0])->where($column, '<', $period[1]);
+        $window = static fn ($query, $column) => $query->where($column, '>=', $period[0])->where($column, '<', $period[1]);
         $tickets = $window(DB::table('tickets')->where('organization_id', $org), 'created_at')
             ->groupBy('event_id')->selectRaw('event_id, COUNT(*) AS issued');
         $attendance = $window(DB::table('checkins')->where('organization_id', $org)->where('result', 'valid'), 'scanned_at')
@@ -44,7 +44,7 @@ class ReportsController extends Controller
                 ->whereIn('status', ['confirmed', 'refunded'])->where('provider', 'sandbox')->where('currency', 'TZS'), 'created_at');
             $refunds = $window(DB::table('refunds as r')->join('payment_intents as p', 'p.id', '=', 'r.payment_intent_id')
                 ->where('r.organization_id', $org)->where('p.organization_id', $org)->where('r.status', 'completed')
-                ->where('p.provider', 'sandbox')->where('r.currency', 'TZS'), 'r.created_at');
+                ->where('p.provider', 'sandbox')->where('r.currency', 'TZS'), DB::raw('COALESCE(r.decided_at, r.created_at)'));
             $approved = $window(DB::table('expenses as e')->join('expense_approvals as a', 'a.expense_id', '=', 'e.id')
                 ->where('e.organization_id', $org)->where('e.status', 'approved')
                 ->where('a.decision', 'approved')->where('e.currency', 'TZS'), 'a.decided_at');

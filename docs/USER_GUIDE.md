@@ -20,3 +20,7 @@ For a non-demo installation, an authorized deployment operator creates the first
 ### Reports
 
 Organizers can view aggregate ticket issuance and valid attendance by event and date range, without attendee data. Staff with finance access can also view sandbox ticket payments, contributions, refunds, and approved expenses. The date filter follows Dar es Salaam time and CSV exports use the same access rules. Refunds and expenses are counted on the dates recorded, not on the original payment date. Approval is not disbursement.
+
+### Sandbox refunds
+
+Open **Ticket wallet → Sandbox payments and refunds** to request a full refund. You will see it marked as requested while the ticket remains valid. A different finance approver reviews it under **Workspaces → Finance → Refund decisions**. Approval cancels unused tickets and posts accounting reversals exactly once. Already scanned tickets cannot be refunded. No real money moves in the sandbox.

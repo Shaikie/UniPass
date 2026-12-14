@@ -20,6 +20,7 @@ use App\Models\Campaign;
 use App\Models\Event;
 use App\Models\Organization;
 use App\Models\PaymentIntent;
+use App\Models\Refund;
 use App\Models\Reservation;
 use App\Models\StudentVerification;
 use App\Models\Ticket;
@@ -178,12 +179,16 @@ class PlatformController extends Controller
     public function refund(Request $request, PaymentIntent $payment, RefundPayment $refund)
     {
         abort_unless(Auth::check(), 401);
-        $ownsOrder = $payment->order_id && DB::table('orders')->where('id', $payment->order_id)->where('user_id', Auth::id())->exists();
-        $ownsContribution = $payment->contribution_id && DB::table('contributions')->where('id', $payment->contribution_id)->where('user_id', Auth::id())->exists();
-        abort_unless($ownsOrder || $ownsContribution, 403);
-        $data = $request->validate(['amount_minor' => 'required|integer|min:1']);
+        $data = $request->validate(['amount_minor' => 'sometimes|integer|min:1']);
 
-        return response()->json($refund->execute((int) Auth::id(), $payment, (int) $data['amount_minor']), 201);
+        return response()->json($refund->request((int) Auth::id(), $payment, $data['amount_minor'] ?? null), 201);
+    }
+
+    public function decideRefund(Request $request, Refund $refund, RefundPayment $action)
+    {
+        $data = $request->validate(['decision' => 'required|in:approved,rejected']);
+
+        return response()->json($action->decide((int) $request->user()->id, $refund, $data['decision'] === 'approved'));
     }
 
     public function requestExpense(Request $request, RequestExpense $requestExpense)
@@ -329,7 +334,19 @@ class PlatformController extends Controller
             ->select('reservations.hold_key', 'reservations.quantity', 'reservations.expires_at', 'reservations.ticket_category_id', 'events.title', 'ticket_categories.name')
             ->limit(30)->get();
 
-        return Inertia::render('Wallet', ['user' => $user->only('name'), 'tickets' => $tickets, 'holds' => $holds]);
+        $payables = DB::table('payment_intents as p')
+            ->leftJoin('orders as o', fn ($join) => $join->on('o.id', '=', 'p.order_id')->on('o.organization_id', '=', 'p.organization_id'))
+            ->leftJoin('contributions as c', fn ($join) => $join->on('c.id', '=', 'p.contribution_id')->on('c.organization_id', '=', 'p.organization_id'))
+            ->leftJoin('events as e', fn ($join) => $join->on('e.id', '=', 'o.event_id')->on('e.organization_id', '=', 'o.organization_id'))
+            ->leftJoin('campaigns as campaign', fn ($join) => $join->on('campaign.id', '=', 'c.campaign_id')->on('campaign.organization_id', '=', 'c.organization_id'))
+            ->leftJoin('refunds as r', fn ($join) => $join->on('r.payment_intent_id', '=', 'p.id')->on('r.organization_id', '=', 'p.organization_id'))
+            ->where(fn ($q) => $q->where('o.user_id', $user->id)->orWhere('c.user_id', $user->id))
+            ->where('p.provider', 'sandbox')->whereIn('p.status', ['confirmed', 'refunded'])->where('p.amount_minor', '>', 0)
+            ->orderByDesc('p.id')->limit(20)->select('p.id', 'p.amount_minor', 'p.currency', 'r.status as refund_status')
+            ->selectRaw('COALESCE(e.title, campaign.title) as title')
+            ->get();
+
+        return Inertia::render('Wallet', ['user' => $user->only('name'), 'tickets' => $tickets, 'holds' => $holds, 'payments' => $payables]);
     }
 
     public function ticketCode(string $publicId, TicketToken $tokens)
