@@ -25,8 +25,8 @@ Artisan::command('unipass:enroll {organization} {email} {--role=}', function () 
     $organization = DB::table('organizations')->where('slug', $this->argument('organization'))->where('status', 'active')->value('id');
     $user = User::where('email', $this->argument('email'))->first();
     $role = $this->option('role');
-    if (! $organization || ! $user || ($role && ! isset(PilotRoles::PERMISSIONS[$role]))) {
-        $this->error('Use an active organization, registered user, and supported role.');
+    if (! $organization || ! $user || ($role && (! $user->hasVerifiedEmail() || ! isset(PilotRoles::PERMISSIONS[$role])))) {
+        $this->error('Use an active organization and a registered user. A role requires a verified email and a supported role name.');
 
         return 1;
     }

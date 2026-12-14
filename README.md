@@ -33,6 +33,7 @@ With `APP_ENV=local` and `UNIPASS_DEMO_SEED=true`, the seeded accounts below use
 | `finance@unipass.test` | Request expenses and view sandbox ledger entries |
 | `approver@unipass.test` | Decide expenses created by another user |
 | `reviewer@unipass.test` | Review student membership requests |
+| `administrator@unipass.test` | Create leadership terms and grant or revoke time-limited staff roles |
 
 ## Where to go next
 

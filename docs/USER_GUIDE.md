@@ -10,3 +10,9 @@
 8. Account recovery and email verification work with the local log mailer. No inbox, payment provider, or student registry is contacted by the demo.
 
 From an authorized server console, `php artisan unipass:enroll coict user@example.org --role=scanner` grants that role to an existing user. Available roles: `organizer`, `scanner`, `finance`, `finance-approver`, `student-reviewer`. University operators should establish a grant/revocation procedure before launch.
+
+### Staff access
+
+The organization administrator opens **Workspaces → Manage staff access and leadership terms**. Create a term, then select a staff role and enter another active member’s verified email. Scheduled grants activate at the term start and expire at its end. **Remove access** revokes an assignment immediately, without deleting the user’s membership or audit history.
+
+For a non-demo installation, an authorized deployment operator creates the first administrator for an active organization after the recipient verifies their email: `php artisan unipass:enroll ORGANIZATION_SLUG VERIFIED_EMAIL --role=organization-admin`. The web UI cannot grant or revoke this bootstrap administrator role.

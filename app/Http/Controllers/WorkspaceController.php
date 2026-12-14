@@ -27,6 +27,7 @@ class WorkspaceController extends Controller
 
         $allows = fn (string $permission) => $authorization->forOrganization($id, $user->id, $permission);
         $abilities = [
+            'staff' => $user->hasVerifiedEmail() && $allows('staff.manage'),
             'events' => $allows('events.manage'),
             'campaigns' => $allows('campaigns.manage'),
             'scan' => $allows('tickets.scan'),

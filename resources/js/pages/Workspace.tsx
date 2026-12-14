@@ -95,6 +95,7 @@ export default function Workspace({user, organization, abilities, events, campai
     <h1 className="mb-2 mt-3 text-3xl font-bold">{organization.name}</h1>
     <p className="mb-6 text-slate-600">Organization workspace · sandbox transactions only</p>
     <div className="space-y-6">
+      {abilities.staff && <section className={panel}><Link className="font-semibold text-teal-800 underline" href={`/workspaces/${id}/staff`}>Manage staff access and leadership terms</Link></section>}
       {abilities.events && <section className={panel}><h2 className="mb-4 text-xl font-bold">Events</h2>
         <details className="mb-5 rounded-xl bg-slate-50 p-4"><summary className="cursor-pointer font-semibold">Create an event</summary><div className="mt-4"><TaskForm label="Create draft" onSubmit={data => { const slug = value(data,'slug'); return save('/api/events', {...eventValues(data), slug, organization_id:id}, 'Draft created.'); }}>
           <EventFields/><Input name="slug" label="Short URL name (example: campus-night)"/>

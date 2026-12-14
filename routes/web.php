@@ -2,6 +2,7 @@
 
 use App\Http\Controllers\AccountAccessController;
 use App\Http\Controllers\PlatformController;
+use App\Http\Controllers\StaffController;
 use App\Http\Controllers\WorkspaceController;
 use Illuminate\Support\Facades\Route;
 
@@ -54,3 +55,12 @@ Route::post('/api/campaigns/{campaign}/close', [PlatformController::class, 'clos
 
 Route::get('/api/events/{event}/seats', [PlatformController::class, 'availableSeats'])->middleware('auth');
 Route::post('/api/events/{event}/seating', [WorkspaceController::class, 'seating'])->middleware(['auth', 'throttle:checkout']);
+
+Route::prefix('/workspaces/{organization}/staff')->middleware('auth')->controller(StaffController::class)->group(function () {
+    Route::get('/', 'show');
+    Route::middleware('throttle:checkout')->group(function () {
+        Route::post('/terms', 'createTerm');
+        Route::post('/assignments', 'assign');
+        Route::delete('/assignments/{assignment}', 'revoke')->whereNumber('assignment');
+    });
+});
