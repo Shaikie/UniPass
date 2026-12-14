@@ -39,3 +39,7 @@ php artisan unipass:plan-set campus-example campus
 ```
 
 Select `core`, `campus`, or `institution` only after the institution’s approval. These commands apply manual entitlements and do not start billing. An optional `--expires=YYYY-MM-DD` ends the plan at the beginning of that date in Dar es Salaam. Existing appointments are not silently revoked on a downgrade; new assignments cannot create time slots that exceed the current plan’s staff seat limit. Parents and children have separate permissions.
+
+### Ledger integrity
+
+Run **php artisan unipass:ledger-verify** before accepting a sandbox finance build. The scheduled command runs nightly at 01:00 EAT, flags unbalanced and cross-organization entries in logs, and returns a nonzero exit code if anything is wrong. It never changes ledger records. Configure production alert delivery before going live.

@@ -1,5 +1,6 @@
 <?php
 
+use App\Domain\Ledger\VerifyLedger;
 use App\Domain\Organizations\ManageInstitutions;
 use App\Domain\Organizations\PilotRoles;
 use App\Jobs\ExpireReservations;
@@ -8,6 +9,7 @@ use App\Models\Organization;
 use App\Models\User;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Schedule;
 use Illuminate\Validation\ValidationException;
 
@@ -80,3 +82,26 @@ Artisan::command('unipass:plan-set {organization} {plan} {--expires=}', function
         return 1;
     }
 })->purpose('Set an approved institutional plan without running external billing');
+
+Artisan::command('unipass:ledger-verify {--organization=}', function () {
+    $slug = $this->option('organization');
+    $org = $slug ? Organization::where('slug', $slug)->value('id') : null;
+    if ($slug && ! $org) {
+        $this->error('Unknown organization.');
+
+        return 1;
+    }
+    $violations = app(VerifyLedger::class)->violations($org ? (int) $org : null);
+    if ($violations) {
+        Log::critical('Ledger integrity check failed', ['violations' => $violations]);
+        $this->error('Ledger integrity violations found (showing at most 100). Investigate and use reversal entries; do not edit the ledger.');
+        $this->table(['Transaction ID', 'Organization ID'], $violations);
+
+        return 1;
+    }
+    $this->info('Ledger integrity check passed.');
+
+    return 0;
+})->purpose('Find unbalanced, incomplete or cross-organization ledger postings without modifying data');
+
+Schedule::command('unipass:ledger-verify')->dailyAt('01:00')->timezone('Africa/Dar_es_Salaam')->withoutOverlapping();
