@@ -2,6 +2,7 @@
 
 use App\Http\Controllers\AccountAccessController;
 use App\Http\Controllers\CertificatesController;
+use App\Http\Controllers\GoogleAccessController;
 use App\Http\Controllers\MarketplaceController;
 use App\Http\Controllers\MfaController;
 use App\Http\Controllers\PartnerEventsController;
@@ -104,3 +105,9 @@ Route::controller(MfaController::class)->group(function () {
 });
 
 Route::post('/api/sandbox/webhooks/contributions', SandboxWebhookController::class)->middleware('throttle:120,1');
+
+Route::controller(GoogleAccessController::class)->group(function () {
+    Route::get('/oauth/google', 'start')->middleware(['guest', 'throttle:10,1']);
+    Route::post('/settings/security/link-google', 'startLink')->middleware(['auth', 'throttle:mfa']);
+    Route::get('/oauth/google/callback', 'callback')->middleware('throttle:20,1');
+});

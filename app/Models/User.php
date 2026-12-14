@@ -14,7 +14,7 @@ class User extends \Illuminate\Foundation\Auth\User implements MustVerifyEmail
 
     protected $fillable = ['name', 'email', 'password'];
 
-    protected $hidden = ['password', 'remember_token', 'mfa_secret', 'mfa_recovery_hashes', 'mfa_last_step'];
+    protected $hidden = ['password', 'remember_token', 'mfa_secret', 'mfa_recovery_hashes', 'mfa_last_step', 'google_subject'];
 
     protected function casts(): array
     {

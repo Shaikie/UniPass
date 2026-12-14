@@ -27,6 +27,9 @@ class MfaController extends Controller
         return Inertia::render('MfaSettings', [
             'user' => $request->user()->only(['name']),
             'verified' => $request->user()->hasVerifiedEmail(),
+            'googleAvailable' => GoogleAccessController::available(),
+            'googleLinked' => (bool) $request->user()->google_subject,
+            'googleError' => $request->session()->get('errors')?->first('google'),
             'enabled' => (bool) $request->user()->mfa_enabled_at,
             'forceSignIn' => (bool) $request->user()->mfa_enabled_at && (int) $request->session()->get(self::RECENT) !== (int) $request->user()->id,
         ])->toResponse($request)->header('Cache-Control', 'private, no-store');

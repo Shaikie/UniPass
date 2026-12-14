@@ -1,7 +1,8 @@
-import { Head, Link, useForm } from '@inertiajs/react';
+import { Head, Link, useForm, usePage } from '@inertiajs/react';
 import { button, field, panel } from '../components/TaskForm';
 
-export default function Login() {
+export default function Login({googleAvailable}: {googleAvailable:boolean}) {
+  const oauthError = usePage<{errors?:{google?:string}}>().props.errors?.google;
   const form = useForm({email:'',password:'',remember:false});
   return <main className="grid min-h-screen place-items-center bg-slate-50 px-5"><Head title="Sign in"/>
     <div className={`w-full max-w-md ${panel}`}><Link href="/" className="font-bold text-teal-800">UniPass</Link><h1 className="my-4 text-2xl font-bold">Sign in</h1>
@@ -12,6 +13,8 @@ export default function Login() {
         {Object.values(form.errors).map((error,index) => <p role="alert" className="text-sm text-red-700" key={index}>{error}</p>)}
         <button disabled={form.processing} className={button} type="submit">Sign in</button>
       </form>
+      {oauthError && <p role="alert" className="mt-3 text-sm text-red-700">{oauthError}</p>}
+      {googleAvailable && <a href="/oauth/google" className="mt-4 inline-block rounded-xl border border-slate-300 px-3 py-2 text-sm">Sign in with linked Google account</a>}
       <div className="mt-4 flex flex-wrap gap-4 text-sm font-semibold text-teal-800"><Link href="/register" className="underline">Create account</Link><Link href="/forgot-password" className="underline">Forgot password?</Link></div>
     </div>
   </main>;

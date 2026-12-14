@@ -38,7 +38,7 @@ class PlatformController extends Controller
 {
     public function loginPage()
     {
-        return Inertia::render('Login');
+        return Inertia::render('Login', ['googleAvailable' => GoogleAccessController::available()]);
     }
 
     public function registerPage()

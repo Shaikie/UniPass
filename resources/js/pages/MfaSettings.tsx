@@ -2,10 +2,10 @@ import { Head, Link } from '@inertiajs/react';
 import { useState } from 'react';
 import QRCode from 'qrcode';
 import PortalLayout from '../components/PortalLayout';
-import { Input, TaskForm, panel } from '../components/TaskForm';
+import { Input, TaskForm, button, panel } from '../components/TaskForm';
 import { write } from '../http';
 
-export default function MfaSettings({ user, verified, enabled, forceSignIn }: {user:{name:string};verified:boolean;enabled:boolean;forceSignIn:boolean}) {
+export default function MfaSettings({ user, verified, enabled, forceSignIn, googleAvailable, googleLinked, googleError }: {user:{name:string};verified:boolean;enabled:boolean;forceSignIn:boolean;googleAvailable:boolean;googleLinked:boolean;googleError?:string}) {
   const [setup, setSetup] = useState<{secret:string; qr:string}>();
   const [recovery, setRecovery] = useState<string[]>([]);
   return <PortalLayout name={user.name}>
@@ -35,5 +35,16 @@ export default function MfaSettings({ user, verified, enabled, forceSignIn }: {u
         </>}
       </>}
     </section>
+    {googleAvailable && <section className={'mt-5 '+panel}>
+      <h2 className="mb-3 text-xl font-bold">Google sign-in</h2>
+      {googleError && <p role="alert" className="mb-3 text-sm text-red-700">{googleError}</p>}
+      {googleLinked ? <p>Google is linked to this account. Two-step verification still applies.</p> : verified ?
+        <form action="/settings/security/link-google" method="post" className="space-y-3">
+          <p className="text-sm">Link the Google account that uses your verified UniPass email.</p>
+          <input type="hidden" name="_token" value={document.querySelector<HTMLMetaElement>('meta[name=csrf-token]')?.content ?? ''}/>
+          <Input label="Current password for linking Google" name="password" type="password"/>
+          <button type="submit" className={button}>Link Google account</button>
+        </form> : <p>Verify your email before linking Google.</p>}
+    </section>}
   </PortalLayout>;
 }
