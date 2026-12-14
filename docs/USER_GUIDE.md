@@ -16,3 +16,7 @@ From an authorized server console, `php artisan unipass:enroll coict user@exampl
 The organization administrator opens **Workspaces → Manage staff access and leadership terms**. Create a term, then select a staff role and enter another active member’s verified email. Scheduled grants activate at the term start and expire at its end. **Remove access** revokes an assignment immediately, without deleting the user’s membership or audit history.
 
 For a non-demo installation, an authorized deployment operator creates the first administrator for an active organization after the recipient verifies their email: `php artisan unipass:enroll ORGANIZATION_SLUG VERIFIED_EMAIL --role=organization-admin`. The web UI cannot grant or revoke this bootstrap administrator role.
+
+### Reports
+
+Organizers can view aggregate ticket issuance and valid attendance by event and date range, without attendee data. Staff with finance access can also view sandbox ticket payments, contributions, refunds, and approved expenses. The date filter follows Dar es Salaam time and CSV exports use the same access rules. Refunds and expenses are counted on the dates recorded, not on the original payment date. Approval is not disbursement.

@@ -2,6 +2,7 @@
 
 use App\Http\Controllers\AccountAccessController;
 use App\Http\Controllers\PlatformController;
+use App\Http\Controllers\ReportsController;
 use App\Http\Controllers\StaffController;
 use App\Http\Controllers\WorkspaceController;
 use Illuminate\Support\Facades\Route;
@@ -64,3 +65,5 @@ Route::prefix('/workspaces/{organization}/staff')->middleware('auth')->controlle
         Route::delete('/assignments/{assignment}', 'revoke')->whereNumber('assignment');
     });
 });
+
+Route::get('/workspaces/{organization}/reports', ReportsController::class)->middleware(['auth', 'throttle:checkout']);
