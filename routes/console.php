@@ -239,7 +239,6 @@ Artisan::command('unipass:reconcile-statement {organization} {provider} {from} {
     return 0;
 })->purpose('Compare a normalized provider statement to one tenant without changing financial data');
 
-
 Artisan::command('unipass:runtime-heartbeat {--max-age=180}', function () {
     if (! config('unipass.runtime_heartbeat') || config('queue.default') === 'sync' || config('cache.default') === 'array') {
         $this->error('Runtime heartbeat requires an asynchronous queue and shared cache.');
