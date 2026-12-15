@@ -2,6 +2,7 @@
 
 namespace App\Domain\Ticketing;
 
+use App\Models\Event;
 use App\Models\Reservation;
 use App\Models\TicketCategory;
 use Illuminate\Support\Facades\Cache;
@@ -20,7 +21,7 @@ final class HoldTickets
         return $lock->block(5, function () use ($userId, $category, $quantity) {
             return DB::transaction(function () use ($userId, $category, $quantity) {
                 $category = TicketCategory::query()->whereKey($category->id)->lockForUpdate()->firstOrFail();
-                $event = $category->event;
+                $event = Event::query()->find($category->event_id);
                 abort_unless($event && $event->visibility !== 'private' && $event->ends_at->isFuture() && in_array($event->status, ['published', 'registration_open'], true), 409, 'This event is not accepting reservations.');
                 abort_if(TicketWaitlist::active($category->id, $event->organization_id)->exists(), 409, 'This category is serving its waitlist first.');
                 abort_if($event->eventSeats()->exists(), 422, 'Choose an assigned seat instead.');

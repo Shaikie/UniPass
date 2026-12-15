@@ -3,6 +3,7 @@
 namespace App\Domain\Ticketing;
 
 use App\Domain\Payments\PaymentGateway;
+use App\Models\Event;
 use App\Models\Order;
 use App\Models\OrderItem;
 use App\Models\PaymentIntent;
@@ -25,12 +26,12 @@ final class PurchaseTicket
 
         return DB::transaction(function () use ($userId, $category, $quantity, $idempotencyKey, $holdKey, $seatKey, $quotedTotal, $promoCode) {
             $category = TicketCategory::query()->whereKey($category->id)->lockForUpdate()->firstOrFail();
-            $event = $category->event;
-            $idempotencyKey = hash('sha256', 'ticket:'.($event?->organization_id ?? 0).":$userId:$idempotencyKey");
+            $event = Event::query()->find($category->event_id);
+            $idempotencyKey = hash('sha256', 'ticket:'.($event->organization_id ?? 0).":$userId:$idempotencyKey");
             $existing = PaymentIntent::query()->where('idempotency_key', $idempotencyKey)->first();
             if ($existing?->order_id) {
                 $order = Order::query()->where('user_id', $userId)->with(['items', 'tickets'])->findOrFail($existing->order_id);
-                $item = $order->items->first();
+                $item = OrderItem::query()->where('order_id', $order->id)->first();
                 abort_unless($item && (int) $item->ticket_category_id === (int) $category->id && (int) $item->quantity === $quantity && ($existing->metadata['seat_hold_key'] ?? null) === $seatKey
                     && ($existing->metadata['promo_code'] ?? null) === $promoCode && ($quotedTotal === null || $order->total_minor === $quotedTotal), 409, 'This checkout has already been used for a different order.');
 
@@ -49,11 +50,11 @@ final class PurchaseTicket
             if ($event->eventSeats()->exists()) {
                 abort_unless($quantity === 1 && $seatKey && ! $holdKey, 422, 'Choose and hold one seat for this event.');
                 $seatHold = DB::table('seat_holds')->where(['event_id' => $event->id, 'user_id' => $userId, 'hold_key' => $seatKey, 'status' => 'held'])->where('expires_at', '>', now())->first();
-                abort_unless($seatHold, 409, 'Your seat hold expired or is no longer available.');
+                abort_unless($seatHold !== null, 409, 'Your seat hold expired or is no longer available.');
                 $seat = DB::table('event_seats')->where(['id' => $seatHold->event_seat_id, 'event_id' => $event->id, 'status' => 'available'])->lockForUpdate()->first();
                 abort_unless($seat && DB::table('seat_holds')->where('id', $seatHold->id)->where('hold_key', $seatKey)->where('status', 'held')->where('expires_at', '>', now())->lockForUpdate()->exists(), 409, 'Your seat hold expired or is no longer available.');
             } else {
-                abort_if($seatKey, 422, 'This event does not use reserved seats.');
+                abort_if($seatKey !== null, 422, 'This event does not use reserved seats.');
             }
 
             $held = (int) DB::table('reservations')->where('ticket_category_id', $category->id)->whereIn('status', ['held', 'payment_held'])->where('expires_at', '>', now())->sum('quantity');
@@ -94,10 +95,10 @@ final class PurchaseTicket
                 $order->update(['expires_at' => $expiry]);
                 $payment->update([
                     'provider_reference' => $result['reference'], 'expires_at' => $expiry,
-                    'metadata' => [...$payment->metadata, 'allocation_id' => $allocation, 'seat_hold_id' => $seatHold?->id],
+                    'metadata' => [...($payment->metadata ?? []), 'allocation_id' => $allocation, 'seat_hold_id' => $seatHold?->id],
                 ]);
 
-                return $order->fresh(['items', 'tickets']);
+                return $order->refresh()->load(['items', 'tickets']);
             }
             abort_unless($this->gateway->confirmed($result['reference'], $payment->amount_minor, $payment->currency, $payment->idempotency_key), 503, 'Sandbox payment could not be verified.');
             $payment->update(['provider_reference' => $result['reference']]);

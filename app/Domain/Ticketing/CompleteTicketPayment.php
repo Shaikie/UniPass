@@ -18,7 +18,7 @@ final class CompleteTicketPayment
     public function __construct(private PostLedgerTransaction $ledger, private TicketToken $tokens) {}
 
     /** Caller must hold the category lock with the allocation validated inside its transaction. */
-    public function execute(Order $order, PaymentIntent $payment, TicketCategory $category, int $quantity, ?object $reservation, ?object $seat, ?object $seatHold): Order
+    public function execute(Order $order, PaymentIntent $payment, TicketCategory $category, int $quantity, ?\stdClass $reservation, ?\stdClass $seat, ?\stdClass $seatHold): Order
     {
         abort_unless($order->status === 'pending' && $payment->status === 'pending', 409);
         $payment->update(['status' => 'confirmed', 'confirmed_at' => now()]);
@@ -48,6 +48,6 @@ final class CompleteTicketPayment
                 $order->public_id, $payment->amount_minor, $payment->currency);
         }
 
-        return $order->fresh(['items', 'tickets']);
+        return $order->refresh()->load(['items', 'tickets']);
     }
 }
