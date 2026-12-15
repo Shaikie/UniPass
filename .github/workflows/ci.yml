@@ -73,6 +73,17 @@ jobs:
       - run: npm ci
       - run: npm run typecheck
       - run: npm run build
+      - name: Exercise 200 authenticated buyers over localhost HTTP
+        env:
+          UNIPASS_DISPOSABLE_HTTP_LOAD: '1'
+          CACHE_STORE: redis
+          BCRYPT_ROUNDS: '4'
+        run: |
+          PHP_CLI_SERVER_WORKERS=16 php artisan serve --host=127.0.0.1 --port=8094 --no-reload > /tmp/unipass-load.log 2>&1 &
+          server=$!
+          trap 'kill "$server" 2>/dev/null || true' EXIT
+          curl --retry 5 --retry-connrefused --retry-delay 1 --fail http://127.0.0.1:8094/ready
+          php tests/Acceptance/checkout-load.php --http
       - name: Browser acceptance and HTTP smoke test
         run: |
           php artisan db:seed --force
