@@ -76,6 +76,7 @@ export default function Wallet({user, tickets, holds, payments, checkoutStatuses
     {payments.length > 0 && <section className={`mt-8 ${panel}`}><h2 className="mb-3 text-xl font-bold">Sandbox payments and refunds</h2>
       <ul className="divide-y divide-slate-200">{payments.map(payment => <li className="py-3" key={payment.id}>
         <p className="font-semibold">{payment.title ?? 'Sandbox payment'} · {money(payment.amount_minor, payment.currency)}</p>
+        <a href={`/wallet/payments/${payment.id}/receipt`} className="text-sm font-medium text-teal-800 underline">Download sandbox receipt</a>
         {payment.refund_status ? <p className="text-sm">Refund status: {payment.refund_status}</p> :
           <details className="text-sm"><summary className="cursor-pointer font-medium text-teal-800">Request a refund</summary>
             <p className="my-2">A separate finance approver must review this. This only affects the sandbox.</p>

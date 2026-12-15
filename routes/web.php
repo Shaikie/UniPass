@@ -9,6 +9,7 @@ use App\Http\Controllers\MembershipInvitationController;
 use App\Http\Controllers\MfaController;
 use App\Http\Controllers\OfflineCheckinController;
 use App\Http\Controllers\PartnerEventsController;
+use App\Http\Controllers\PaymentReceiptController;
 use App\Http\Controllers\PlatformController;
 use App\Http\Controllers\ReportsController;
 use App\Http\Controllers\SandboxWebhookController;
@@ -39,6 +40,7 @@ Route::post('/register', [PlatformController::class, 'register'])->middleware(['
 Route::post('/logout', [PlatformController::class, 'logout'])->middleware('auth');
 Route::get('/dashboard', [PlatformController::class, 'dashboard'])->middleware('auth');
 Route::get('/wallet', [PlatformController::class, 'wallet'])->middleware('auth')->name('wallet');
+Route::get('/wallet/payments/{payment}/receipt', PaymentReceiptController::class)->middleware(['auth', 'throttle:checkout']);
 Route::get('/wallet/{publicId}/code', [PlatformController::class, 'ticketCode'])->middleware(['auth', 'throttle:checkout']);
 Route::get('/workspaces/{organization}', [WorkspaceController::class, 'show'])->middleware('auth');
 Route::post('/api/events/{event}/ticket-categories', [WorkspaceController::class, 'category'])->middleware(['auth', 'throttle:checkout']);

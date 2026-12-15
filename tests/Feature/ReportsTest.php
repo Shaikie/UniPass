@@ -9,6 +9,8 @@ use Database\Seeders\DatabaseSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Inertia\Testing\AssertableInertia;
+use PhpOffice\PhpSpreadsheet\Cell\DataType;
+use PhpOffice\PhpSpreadsheet\IOFactory;
 
 uses(RefreshDatabase::class);
 
@@ -50,5 +52,39 @@ it('filters reporting by tenant and EAT dates and restricts financial totals to 
         ->assertInertia(fn (AssertableInertia $page) => $page->where('metrics.Ticket payments', (int) $payment->amount_minor));
     $csv = $this->get("$base?from=2026-12-15&to=2026-12-15&format=csv")->assertOk()->assertDownload('unipass-report-2026-12-15-2026-12-15.csv')->streamedContent();
     expect($csv)->toContain("'=Formula-like name")->not->toContain($student->email);
+    $export = "$base?from=2026-12-15&to=2026-12-15";
+    $this->actingAs($student)->get("$export&format=pdf")->assertForbidden();
+    $this->get("$export&format=xlsx")->assertForbidden();
+    $this->actingAs($finance)->get("/wallet/payments/$payment->id/receipt")->assertNotFound();
+    $receipt = $this->actingAs($student)->get("/wallet/payments/$payment->id/receipt")
+        ->assertOk()->assertDownload("unipass-sandbox-receipt-$payment->id.pdf");
+    expect($receipt->getContent())->toStartWith('%PDF-');
+    $pdf = $this->actingAs($finance)->get("$export&format=pdf")->assertOk()
+        ->assertHeader('Content-Type', 'application/pdf')->assertDownload('unipass-report-2026-12-15-2026-12-15.pdf');
+    expect($pdf->getContent())->toStartWith('%PDF-')->toContain('%%EOF');
+    foreach ([[$finance, true], [$organizer, false]] as [$who, $canViewFinance]) {
+        $file = tempnam(sys_get_temp_dir(), 'unipass-xlsx');
+        try {
+            $xlsx = $this->actingAs($who)->get("$export&format=xlsx")->assertOk()
+                ->assertDownload('unipass-report-2026-12-15-2026-12-15.xlsx')->streamedContent();
+            file_put_contents($file, $xlsx);
+            $book = IOFactory::createReader('Xlsx')->load($file);
+            $sheet = $book->getActiveSheet();
+            $range = $sheet->toArray();
+            $row = count($range);
+            expect($sheet->getCell("A$row")->getValue())->toBe('=Formula-like name')
+                ->and($sheet->getCell("A$row")->getDataType())->toBe(DataType::TYPE_STRING)
+                ->and($sheet->getCell("B$row")->getValue())->toBe(1);
+            expect(collect($range)->contains(fn ($r) => $r[0] === 'Ticket payments'))->toBe($canViewFinance);
+            if ($canViewFinance) {
+                expect($sheet->getCell('B4')->getValue())->toBe((int) $payment->amount_minor)
+                    ->and($sheet->getCell('B4')->getDataType())->toBe(DataType::TYPE_NUMERIC);
+            }
+            $book->disconnectWorksheets();
+        } finally {
+            unlink($file);
+        }
+    }
+    $this->getJson("$export&format=html")->assertUnprocessable();
     $this->getJson("$base?from=2026-12-16&to=2026-12-15")->assertUnprocessable();
 });

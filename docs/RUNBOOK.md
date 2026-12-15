@@ -112,3 +112,14 @@ a reason. Reviewed event details cannot be edited after approval; organizers
 can post follow-up announcements. Announcements are plain text and only
 active members of that event's organization can read them. No messages are
 sent outside the platform.
+
+
+### Download workspace reports and sandbox receipts
+
+Finance and event staff can export the same inclusive EAT date range as CSV,
+PDF or XLSX from Workspace → Reports. Finance figures are only present for
+actors with finance permission. Very large exports should use CSV, which
+streams instead of buffering the report (PDF limit: 1,000 rows; XLSX: 5,000
+rows, including headers). Late sandbox compensation is shown separately
+from refunds of booked proceeds. The buyer's wallet offers PDF sandbox
+receipts for confirmed or refunded payments; these never represent real money.

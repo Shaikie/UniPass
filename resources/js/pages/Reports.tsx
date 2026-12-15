@@ -11,7 +11,7 @@ type Props = {
 };
 export default function Reports({ user, organization, from, to, events, metrics }: Props) {
   const url = `/workspaces/${organization.id}/reports`;
-  const csv = `${url}?${new URLSearchParams({from,to,format:'csv'})}`;
+  const download = (format: string) => `${url}?${new URLSearchParams({from,to,format})}`;
   function filter(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const form = new FormData(event.currentTarget);
@@ -27,7 +27,7 @@ export default function Reports({ user, organization, from, to, events, metrics 
         <Input label="From" name="from" type="date" value={from}/>
         <Input label="To" name="to" type="date" value={to}/>
         <button type="submit" className={button}>Apply dates</button>
-        <a className="pb-2 text-sm font-semibold text-teal-800 underline" href={csv}>Download CSV</a>
+        {['csv', 'pdf', 'xlsx'].map(format => <a key={format} className="pb-2 text-sm font-semibold text-teal-800 underline" href={download(format)}>Download {format.toUpperCase()}</a>)}
       </form>
     </section>
     {metrics && <section className={`mt-5 ${panel}`}><h2 className="mb-4 text-xl font-bold">Sandbox finance</h2>

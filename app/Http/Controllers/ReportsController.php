@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Domain\Organizations\OrganizationAuthorization;
+use App\Domain\Reporting\ReportDownload;
 use App\Models\Organization;
 use Carbon\CarbonImmutable;
 use Illuminate\Http\Request;
@@ -12,14 +13,14 @@ use Inertia\Inertia;
 
 class ReportsController extends Controller
 {
-    public function __invoke(Request $request, Organization $organization, OrganizationAuthorization $authorization)
+    public function __invoke(Request $request, Organization $organization, OrganizationAuthorization $authorization, ReportDownload $download)
     {
         $org = (int) $organization->id;
         $can = fn (string $permission): bool => $authorization->forOrganization($org, (int) $request->user()->id, $permission);
         $finance = $can('finance.view');
         abort_unless($finance || $can('events.manage'), 403);
 
-        $values = $request->validate(['from' => 'sometimes|required|date_format:Y-m-d', 'to' => 'sometimes|required|date_format:Y-m-d', 'format' => 'sometimes|in:csv']);
+        $values = $request->validate(['from' => 'sometimes|required|date_format:Y-m-d', 'to' => 'sometimes|required|date_format:Y-m-d', 'format' => 'sometimes|in:csv,pdf,xlsx']);
         $today = CarbonImmutable::today('Africa/Dar_es_Salaam');
         $first = CarbonImmutable::parse($values['from'] ?? $today->subDays(29)->toDateString(), $today->timezone);
         $last = CarbonImmutable::parse($values['to'] ?? $today->toDateString(), $today->timezone);
@@ -51,31 +52,30 @@ class ReportsController extends Controller
             $metrics = [
                 'Ticket payments' => (int) (clone $payments)->whereNotNull('order_id')->sum('amount_minor'),
                 'Contributions' => (int) (clone $payments)->whereNotNull('contribution_id')->sum('amount_minor'),
-                'Refunds' => (int) $refunds->sum('r.amount_minor'),
+                'Refunds' => (int) (clone $refunds)->where('p.status', 'refunded')->sum('r.amount_minor'),
+                'Late payment compensation (not booked proceeds)' => (int) $refunds->where('p.status', 'compensated')->sum('r.amount_minor'),
                 'Approved expenses (not disbursements)' => (int) $approved->sum('e.amount_minor'),
             ];
         }
 
-        if (($values['format'] ?? null) === 'csv') {
-            return response()->streamDownload(static function () use ($events, $metrics, $first, $last) {
-                $out = fopen('php://output', 'w');
-                fputcsv($out, ['From (EAT)', 'To (EAT)', 'Mode'], ',', '"', '');
-                fputcsv($out, [$first->toDateString(), $last->toDateString(), 'Sandbox only'], ',', '"', '');
+        if (isset($values['format'])) {
+            $rows = static function () use ($events, $metrics, $first, $last): \Generator {
+                yield ['From (EAT)', 'To (EAT)', 'Mode'];
+                yield [$first->toDateString(), $last->toDateString(), 'Sandbox only'];
                 if ($metrics !== null) {
-                    fputcsv($out, ['Metric', 'TZS'], ',', '"', '');
+                    yield ['Metric', 'TZS'];
                     foreach ($metrics as $label => $amount) {
-                        fputcsv($out, [$label, $amount], ',', '"', '');
+                        yield [$label, $amount];
                     }
                 }
-                fputcsv($out, ['Event', 'Tickets issued', 'Valid check-ins'], ',', '"', '');
+                yield ['Event', 'Tickets issued', 'Valid check-ins'];
                 foreach ($events->cursor() as $event) {
-                    $title = preg_match('/^[\s\x00-\x20]*[=+@-]|^[\r\n\t]/u', $event->title) ? "'".$event->title : $event->title;
-                    fputcsv($out, [$title, (int) $event->issued, (int) $event->attended], ',', '"', '');
+                    yield [$event->title, (int) $event->issued, (int) $event->attended];
                 }
-                fclose($out);
-            }, 'unipass-report-'.$first->toDateString().'-'.$last->toDateString().'.csv', [
-                'Content-Type' => 'text/csv; charset=UTF-8', 'Cache-Control' => 'private, no-store',
-            ]);
+            };
+            $format = $values['format'];
+
+            return $download->render($format, 'unipass-report-'.$first->toDateString().'-'.$last->toDateString().'.'.$format, $rows());
         }
 
         return Inertia::render('Reports', [
