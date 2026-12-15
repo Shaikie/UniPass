@@ -10,6 +10,7 @@ parameters:
         - app/Domain/Handover
         - app/Domain/Identity
         - app/Domain/Notifications
+        - app/Domain/Payments
         - app/Domain/Reporting
         - app/Domain/Seating
         - app/Domain/Ticketing

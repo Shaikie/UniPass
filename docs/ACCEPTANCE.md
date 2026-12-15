@@ -34,4 +34,4 @@ activation disabled until appropriate credentials, an approved service and
 testing are in place. Synthetic MySQL restore and Redis worker/scheduler
 rehearsals are part of CI. They do not prove real-data restoration or production
 operational readiness. The baseline-free Larastan level 8 gate is currently
-scoped to Fees and Ledger; the full application findings remain open.
+scoped to the passing financial, ticketing, events, leadership, identity, notification and reporting modules; the full application findings remain open.
