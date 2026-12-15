@@ -35,7 +35,7 @@ return new class extends Migration
         Schema::create('contribution_installment_attempts', function (Blueprint $table) {
             $table->id();
             $table->foreignId('organization_id')->constrained()->restrictOnDelete();
-            $table->foreignId('contribution_installment_id')->constrained()->restrictOnDelete();
+            $table->foreignId('contribution_installment_id')->constrained(indexName: 'contrib_attempt_installment_fk')->restrictOnDelete();
             $table->foreignId('contribution_id')->constrained()->restrictOnDelete()->unique();
             $table->timestamp('created_at')->useCurrent();
         });
