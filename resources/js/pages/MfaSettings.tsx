@@ -3,9 +3,9 @@ import { useState } from 'react';
 import QRCode from 'qrcode';
 import PortalLayout from '../components/PortalLayout';
 import { Input, TaskForm, button, panel } from '../components/TaskForm';
-import { write } from '../http';
+import { dateInDar, write } from '../http';
 
-export default function MfaSettings({ user, verified, enabled, forceSignIn, googleAvailable, googleLinked, googleError }: {user:{name:string};verified:boolean;enabled:boolean;forceSignIn:boolean;googleAvailable:boolean;googleLinked:boolean;googleError?:string}) {
+export default function MfaSettings({ user, verified, enabled, forceSignIn, googleAvailable, googleLinked, googleError, loginActivity = [], canRevokeOtherSessions }: {user:{name:string};verified:boolean;enabled:boolean;forceSignIn:boolean;googleAvailable:boolean;googleLinked:boolean;googleError?:string;loginActivity?:{action:string;at:string}[];canRevokeOtherSessions?:boolean}) {
   const [setup, setSetup] = useState<{secret:string; qr:string}>();
   const [recovery, setRecovery] = useState<string[]>([]);
   return <PortalLayout name={user.name}>
@@ -46,5 +46,18 @@ export default function MfaSettings({ user, verified, enabled, forceSignIn, goog
           <button type="submit" className={button}>Link Google account</button>
         </form> : <p>Verify your email before linking Google.</p>}
     </section>}
+    <section className={`mt-5 ${panel}`}><h2 className="mb-3 text-xl font-bold">Recent account activity</h2>
+      <p className="mb-3 text-sm text-slate-600">Your last 20 sign-ins and sign-outs from the past 30 days.</p>
+      {loginActivity.length ? <ul className="divide-y divide-slate-200">{loginActivity.map((item,index) => <li className="py-2 text-sm" key={`${item.at}-${index}`}>
+        {item.action === 'account.logout' ? 'Signed out' : item.action === 'account.login.mfa' ? 'Signed in with two-step verification' : item.action === 'account.login.google' ? 'Signed in with Google' : 'Signed in with password'} · {dateInDar(item.at)}
+      </li>)}</ul> : <p>No recent sign-ins or sign-outs recorded.</p>}
+      {canRevokeOtherSessions && <details className="mt-4"><summary className="cursor-pointer font-semibold">Sign out other devices</summary>
+        <p className="my-2 text-sm">This keeps your current session and signs out your other active or remembered sessions.</p>
+        <TaskForm label="Sign out other devices" onSubmit={async data => {
+          await write('/settings/security/revoke-other-sessions',{password:String(data.get('password') ?? '')});
+          return 'Other devices signed out.';
+        }}><Input name="password" label="Current password" type="password" /></TaskForm>
+      </details>}
+    </section>
   </PortalLayout>;
 }

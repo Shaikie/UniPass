@@ -118,6 +118,7 @@ Route::controller(MfaController::class)->group(function () {
     Route::post('/mfa/challenge', 'complete')->middleware(['guest', 'throttle:mfa']);
     Route::middleware('auth')->group(function () {
         Route::get('/settings/security', 'settings');
+        Route::post('/settings/security/revoke-other-sessions', 'revokeOtherSessions')->middleware('throttle:mfa');
         Route::post('/settings/security/setup', 'begin')->middleware('throttle:mfa');
         Route::post('/settings/security/enable', 'enable')->middleware('throttle:mfa');
     });

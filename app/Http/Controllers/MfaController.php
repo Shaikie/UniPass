@@ -6,6 +6,7 @@ use App\Domain\Audit\AuditRecorder;
 use App\Domain\Identity\AccountMfa;
 use App\Models\User;
 use Illuminate\Http\Request;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
@@ -31,8 +32,37 @@ class MfaController extends Controller
             'googleLinked' => (bool) $request->user()->google_subject,
             'googleError' => $request->session()->get('errors')?->first('google'),
             'enabled' => (bool) $request->user()->mfa_enabled_at,
+            'loginActivity' => DB::table('audit_logs')
+                ->where('actor_id', $request->user()->id)->where('entity_type', User::class)
+                ->where('entity_id', (string) $request->user()->id)
+                ->whereIn('action', ['account.login', 'account.login.google', 'account.login.mfa', 'account.logout'])
+                ->where('created_at', '>=', now()->subDays(30))->latest('id')->limit(20)
+                ->get(['action', 'created_at'])->map(fn ($entry) => [
+                    'action' => $entry->action,
+                    'at' => Carbon::parse($entry->created_at)->toIso8601String(),
+                ]),
+            'canRevokeOtherSessions' => config('session.driver') === 'database',
             'forceSignIn' => (bool) $request->user()->mfa_enabled_at && (int) $request->session()->get(self::RECENT) !== (int) $request->user()->id,
         ])->toResponse($request)->header('Cache-Control', 'private, no-store');
+    }
+
+    public function revokeOtherSessions(Request $request)
+    {
+        abort_unless(config('session.driver') === 'database', 409, 'Session management is not configured.');
+        $data = $request->validate(['password' => 'required|string|max:256']);
+        $account = $request->user();
+        if (! Hash::check($data['password'], $account->getAuthPassword())) {
+            throw ValidationException::withMessages(['password' => 'Incorrect password.']);
+        }
+        DB::transaction(function () use ($account, $request) {
+            $account->setRememberToken(Str::random(60));
+            $account->save();
+            DB::table(config('session.table', 'sessions'))->where('user_id', $account->id)
+                ->where('id', '!=', $request->session()->getId())->delete();
+            $this->audit->record('account.sessions.revoked', User::class, (int) $account->id);
+        });
+
+        return response()->noContent();
     }
 
     public function begin(Request $request)
