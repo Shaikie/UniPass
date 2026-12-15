@@ -18,5 +18,14 @@ paid hold using the reservation cancellation endpoint.
 
 This is synchronous simulation, not a live store. It neither pays vendors
 nor collects money. A real provider, late callbacks, per-vendor settlement,
-market-specific commission and independent marketplace refund resolution
-remain separate work; do not enable money movement on this sandbox contract.
+and market-specific commission remain separate work; do not enable money movement on this sandbox contract.
+
+## Uncollected paid pickups
+
+Buyers can request a full sandbox refund for paid, uncollected items. A request
+blocks pickup until a tenant finance approver decides it. Neither the buyer
+nor the vendor may approve. Approving verifies the original sandbox charge and
+its exact ledger allocation, records one opposite posting, then returns the
+stock. Rejecting keeps the reservation paid and available for pickup. Fulfilled
+items and partial refunds are not supported. A failed gateway verification
+leaves the review open. This process does not move real money.

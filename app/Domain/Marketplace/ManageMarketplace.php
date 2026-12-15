@@ -134,6 +134,11 @@ final class ManageMarketplace
                 return;
             }
             if ($fulfill) {
+                $pendingRefund = DB::table('market_refunds as r')
+                    ->join('market_payments as p', fn ($join) => $join->on('p.id', '=', 'r.payment_id')->on('p.organization_id', '=', 'r.organization_id'))
+                    ->where(['p.organization_id' => $org->id, 'p.reservation_id' => $reservation->id, 'r.status' => 'requested'])
+                    ->lockForUpdate()->first(['r.id']);
+                abort_if($pendingRefund, 409, 'A finance decision is pending for this pickup.');
                 $needsPayment = (bool) $reservation->sandbox_checkout_required;
                 abort_unless($reservation->status === 'paid' || (! $needsPayment && $reservation->status === 'held' && now()->lt($reservation->expires_at)),
                     409, 'This reservation is not paid or is no longer open.');

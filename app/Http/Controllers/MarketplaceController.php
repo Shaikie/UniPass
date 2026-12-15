@@ -5,6 +5,8 @@ namespace App\Http\Controllers;
 use App\Domain\Marketplace\ManageMarketplace;
 use App\Domain\Marketplace\MarketAccess;
 use App\Domain\Marketplace\PayMarketReservation;
+use App\Domain\Marketplace\RefundMarketPayment;
+use App\Domain\Organizations\OrganizationAuthorization;
 use App\Models\Organization;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -14,16 +16,21 @@ class MarketplaceController extends Controller
 {
     public function __construct(private readonly MarketAccess $access, private readonly ManageMarketplace $market) {}
 
-    public function show(Request $request, Organization $organization)
+    public function show(Request $request, Organization $organization, OrganizationAuthorization $roles)
     {
         $user = $request->user();
         $canBrowse = $this->access->canBrowse($organization, $user);
         $moderator = $this->access->canModerate($organization, $user);
         $org = $organization->id;
-        $mine = DB::table('market_reservations as r')->join('market_offers as p', fn ($join) => $join->on('p.id', '=', 'r.offer_id')->on('p.organization_id', '=', 'r.organization_id'))
+        $refundsEnabled = RefundMarketPayment::enabled();
+        $canRefund = $refundsEnabled && $roles->forOrganization((int) $org, (int) $user->id, 'refunds.decide');
+        $mine = DB::table('market_reservations as r')
+            ->leftJoin('market_payments as m', fn ($join) => $join->on('m.reservation_id', '=', 'r.id')->on('m.organization_id', '=', 'r.organization_id'))
+            ->leftJoin('market_refunds as f', fn ($join) => $join->on('f.payment_id', '=', 'm.id')->on('f.organization_id', '=', 'm.organization_id'))
+            ->join('market_offers as p', fn ($join) => $join->on('p.id', '=', 'r.offer_id')->on('p.organization_id', '=', 'r.organization_id'))
             ->where('r.organization_id', $org)->where('r.user_id', $user->id)->orderByDesc('r.id')->limit(50)
-            ->get(['p.name', 'r.public_code', 'r.quantity', 'r.quoted_unit_price', 'r.currency', 'r.status', 'r.expires_at', 'r.sandbox_checkout_required']);
-        abort_unless($canBrowse || $mine->isNotEmpty(), 403);
+            ->get(['p.name', 'r.public_code', 'r.quantity', 'r.quoted_unit_price', 'r.currency', 'r.status', 'r.expires_at', 'r.sandbox_checkout_required', 'f.status as refund_status']);
+        abort_unless($canBrowse || $canRefund || $mine->isNotEmpty(), 403);
         $vendor = $canBrowse ? DB::table('market_vendors')->where(['organization_id' => $org, 'user_id' => $user->id])->first(['id', 'name', 'status']) : null;
         $offers = DB::table('market_offers as p')->join('market_vendors as v', fn ($join) => $join->on('v.id', '=', 'p.vendor_id')->on('v.organization_id', '=', 'p.organization_id'))
             ->leftJoin('events as e', fn ($join) => $join->on('e.id', '=', 'p.event_id')->on('e.organization_id', '=', 'p.organization_id'))
@@ -33,6 +40,9 @@ class MarketplaceController extends Controller
             ->where('r.organization_id', $org)->where('p.vendor_id', $vendor->id)
             ->where(fn ($q) => $q->where('r.status', 'paid')->orWhere(fn ($held) => $held->where('r.status', 'held')
                 ->where('r.expires_at', '>', now())->where('r.sandbox_checkout_required', false)))
+            ->whereNotExists(fn ($q) => $q->selectRaw('1')->from('market_refunds as f')
+                ->join('market_payments as m', fn ($join) => $join->on('m.id', '=', 'f.payment_id')->on('m.organization_id', '=', 'f.organization_id'))
+                ->whereColumn('m.reservation_id', 'r.id')->whereColumn('m.organization_id', 'r.organization_id')->where('f.status', 'requested'))
             ->orderBy('r.expires_at')->limit(50)
             ->get(['p.name', 'r.public_code', 'r.quantity', 'r.quoted_unit_price', 'r.currency', 'r.expires_at']) : [];
         $catalog = $canBrowse ? (clone $offers)->where('p.status', 'approved')->where('v.status', 'approved')
@@ -56,6 +66,15 @@ class MarketplaceController extends Controller
             'vendor' => $vendor,
             'catalog' => $catalog,
             'mine' => $mine,
+            'refundsEnabled' => $refundsEnabled,
+            'refundQueue' => $canRefund ? DB::table('market_refunds as f')
+                ->join('market_payments as m', fn ($join) => $join->on('m.id', '=', 'f.payment_id')->on('m.organization_id', '=', 'f.organization_id'))
+                ->join('market_reservations as r', fn ($join) => $join->on('r.id', '=', 'm.reservation_id')->on('r.organization_id', '=', 'm.organization_id'))
+                ->join('market_offers as p', fn ($join) => $join->on('p.id', '=', 'r.offer_id')->on('p.organization_id', '=', 'r.organization_id'))
+                ->join('market_vendors as v', fn ($join) => $join->on('v.id', '=', 'p.vendor_id')->on('v.organization_id', '=', 'p.organization_id'))
+                ->where(['f.organization_id' => $org, 'f.status' => 'requested'])->where('f.requested_by', '!=', $user->id)
+                ->where('v.user_id', '!=', $user->id)->oldest('f.id')->limit(35)
+                ->get(['f.id', 'p.name', 'm.currency', 'm.amount_minor']) : [],
             'pickup' => $pickup,
             'events' => $vendor?->status === 'approved' ? DB::table('events')->where('organization_id', $org)->where('ends_at', '>', now())
                 ->whereIn('visibility', ['public', 'restricted'])->whereIn('status', ['published', 'registration_open', 'ongoing'])
@@ -114,6 +133,18 @@ class MarketplaceController extends Controller
         abort_unless(is_string($key) && preg_match('/^[a-zA-Z0-9_-]{12,100}$/D', $key), 422, 'Idempotency-Key is required.');
 
         return response()->json($pay->execute($organization, $request->user(), $code, (int) $data['expected_total_minor'], $key));
+    }
+
+    public function requestRefund(Request $request, Organization $organization, string $code, RefundMarketPayment $refund)
+    {
+        return response()->json($refund->request($organization, $request->user(), $code), 201);
+    }
+
+    public function decideRefund(Request $request, Organization $organization, int $id, RefundMarketPayment $refund)
+    {
+        $values = $request->validate(['decision' => 'required|in:approved,rejected']);
+
+        return response()->json($refund->decide($organization, $request->user(), $id, $values['decision'] === 'approved'));
     }
 
     public function updateReservation(Request $request, Organization $organization, string $code)

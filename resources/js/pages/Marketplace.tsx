@@ -5,9 +5,9 @@ import { Input, TaskForm, field, panel } from '../components/TaskForm';
 import { dateInDar, money, newKey, write } from '../http';
 
 type Item = {id:number; name:string; description:string; currency:string; unit_price:number; vendor_name:string; event_title?:string; own_listing:boolean};
-type Hold = {name:string; public_code:string; quantity:number; currency:string; quoted_unit_price:number; status?:string; expires_at:string; sandbox_checkout_required?:boolean|number};
+type Hold = {name:string; public_code:string; quantity:number; currency:string; quoted_unit_price:number; status?:string; expires_at:string; sandbox_checkout_required?:boolean|number; refund_status?:string};
 type Props = {
-  user:{id:number;name:string}; organization:{id:number;name:string}; enabled:boolean; canModerate:boolean; sandboxCheckout?:boolean;
+  user:{id:number;name:string}; organization:{id:number;name:string}; enabled:boolean; canModerate:boolean; sandboxCheckout?:boolean; refundsEnabled?:boolean; refundQueue?:{id:number; name:string; amount_minor:number; currency:string}[];
   vendor?:{name:string;status:string}; catalog?:{data:Item[];next_page_url:string|null;prev_page_url:string|null};
   mine:Hold[]; pickup:Hold[]; events:{id:number;title:string}[]; pendingVendors:{id:number;name:string}[]; pendingOffers:Item[];
 };
@@ -32,7 +32,7 @@ function Offer({ item, base, own }: {item:Item;base:string;own:boolean}) {
   </article>;
 }
 
-export default function Marketplace({ user, organization, enabled, canModerate, sandboxCheckout, vendor, catalog, mine, pickup, events, pendingVendors, pendingOffers }: Props) {
+export default function Marketplace({ user, organization, enabled, canModerate, sandboxCheckout, refundsEnabled, refundQueue = [], vendor, catalog, mine, pickup, events, pendingVendors, pendingOffers }: Props) {
   const checkoutKeys = useRef(new Map<string, string>());
   const base = '/workspaces/'+organization.id+'/marketplace';
   async function save(path:string, data:Record<string,unknown>, message:string, method='POST') {
@@ -63,7 +63,7 @@ export default function Marketplace({ user, organization, enabled, canModerate, 
         <ul className="divide-y divide-slate-200">{mine.map(item => {
           const open = item.status === 'held' && Date.parse(expires(item.expires_at)) > Date.now();
           const needsPayment = Boolean(Number(item.sandbox_checkout_required));
-          const ready = item.status === 'paid' || (open && !needsPayment);
+          const ready = (item.status === 'paid' && item.refund_status !== 'requested') || (open && !needsPayment);
           async function checkout() {
             let key = checkoutKeys.current.get(item.public_code);
             if (!key) {
@@ -78,6 +78,8 @@ export default function Marketplace({ user, organization, enabled, canModerate, 
           return <li className="space-y-1 py-3" key={item.public_code}>
             <p className="font-semibold">{item.name} × {item.quantity} · {money(Number(item.quoted_unit_price)*item.quantity,item.currency)}</p>
             <p className="text-sm">{ready ? 'Pickup code: '+item.public_code : open ? 'Awaiting sandbox payment' : item.status === 'held' ? 'Expired' : item.status}</p>
+            {item.refund_status && <p className="text-sm">Refund status: {item.refund_status}</p>}
+            {refundsEnabled && item.status === 'paid' && !item.refund_status && <TaskForm label="Request sandbox refund" onSubmit={() => save('/reservations/'+item.public_code+'/refund', {}, 'Refund sent for independent approval.')}/>}
             {open && <><p className="text-sm">Expires {dateInDar(expires(item.expires_at))}</p>
             {needsPayment && sandboxCheckout && <TaskForm label="Pay in sandbox" onSubmit={checkout}/>}
             <TaskForm label="Cancel reservation" onSubmit={() => save('/reservations/'+item.public_code,{action:'cancel'},'Reservation cancelled.','PATCH')}/></>}
@@ -102,6 +104,14 @@ export default function Marketplace({ user, organization, enabled, canModerate, 
           <p className="mb-2 text-sm">{item.name} × {item.quantity} · {item.public_code}</p>
           <TaskForm label="Confirm picked up" onSubmit={() => save('/reservations/'+item.public_code,{action:'fulfill'},'Pickup recorded.','PATCH')}/>
         </li>)}</ul>
+      </section>}
+      {refundQueue.length > 0 && <section className={panel}><h2 className="mb-3 text-xl font-bold">Marketplace refund decisions</h2>
+        {refundQueue.map(refund => <article key={refund.id} className="mb-3 rounded border p-3">
+          <p className="font-semibold">{refund.name} · {money(refund.amount_minor, refund.currency)}</p>
+          <TaskForm label="Record refund decision" onSubmit={data => save('/refunds/'+refund.id+'/decision', {decision:read(data,'decision')}, 'Refund decision recorded.')}>
+            <label className="block text-sm">Decision<select name="decision" className={field}><option value="rejected">Reject</option><option value="approved">Approve sandbox refund</option></select></label>
+          </TaskForm>
+        </article>)}
       </section>}
       {canModerate && <section className={panel}><h2 className="mb-3 text-xl font-bold">Moderation queue</h2>
         {!pendingVendors.length && !pendingOffers.length && <p>Nothing is waiting for review.</p>}

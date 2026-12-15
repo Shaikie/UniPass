@@ -130,6 +130,8 @@ Route::prefix('/workspaces/{organization}/marketplace')->middleware(['auth', 'th
     Route::post('/moderate/{target}/{id}', 'moderate')->whereIn('target', ['vendor', 'offer'])->whereNumber('id');
     Route::post('/offers/{offer}/reserve', 'reserve')->whereNumber('offer');
     Route::post('/reservations/{code}/checkout', 'checkout')->where('code', '[0-9A-HJKMNP-TV-Z]{26}');
+    Route::post('/reservations/{code}/refund', 'requestRefund')->where('code', '[0-9A-HJKMNP-TV-Z]{26}');
+    Route::post('/refunds/{id}/decision', 'decideRefund')->whereNumber('id');
     Route::patch('/reservations/{code}', 'updateReservation')->where('code', '[0-9A-HJKMNP-TV-Z]{26}');
 });
 

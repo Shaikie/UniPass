@@ -117,3 +117,68 @@ it('requires a valid buyer, confirmed amount and live hold for sandbox vendor le
     $this->assertDatabaseHas('market_reservations', ['public_code' => $code, 'status' => 'fulfilled']);
     $this->assertDatabaseHas('ledger_accounts', ['organization_id' => $org->id, 'code' => "MARKET_VENDOR_$vendorId", 'type' => 'liability']);
 });
+
+it('reverses only uncollected paid reservations once and only by independent tenant approval', function () {
+    config(['unipass.payment_mode' => 'sandbox', 'unipass.market_sandbox_checkout' => true]);
+    $org = Organization::create(['slug' => 'refund-campus', 'name' => 'Refund campus', 'type' => 'campus']);
+    $away = Organization::create(['slug' => 'foreign-finance', 'name' => 'Foreign finance', 'type' => 'campus']);
+    app(ManageInstitutions::class)->setPlan($org, 'campus', null);
+    $make = function (string $role, Organization $scope): User {
+        $user = User::create(['name' => $role, 'email' => "$role@market-refund.example.test", 'password' => 'sandbox-test-password']);
+        $user->markEmailAsVerified();
+        DB::table('memberships')->insert(['user_id' => $user->id, 'organization_id' => $scope->id, 'status' => 'active']);
+        PilotRoles::grant($scope->id, $user->id, 'finance-approver');
+
+        return $user;
+    };
+    $vendor = $make('vendor', $org);
+    $buyer = $make('buyer', $org);
+    $approver = $make('approver', $org);
+    $foreign = $make('foreign', $away);
+    $vendorId = DB::table('market_vendors')->insertGetId(['organization_id' => $org->id, 'user_id' => $vendor->id, 'name' => 'Verified vendor', 'status' => 'approved']);
+    $offer = DB::table('market_offers')->insertGetId(['organization_id' => $org->id, 'vendor_id' => $vendorId,
+        'name' => 'Pack', 'description' => 'Pickup', 'unit_price' => 800, 'stock' => 1, 'status' => 'approved']);
+    $base = "/workspaces/$org->id/marketplace";
+    $first = ['Idempotency-Key' => 'market-refund-checkout-1'];
+    $second = ['Idempotency-Key' => 'market-refund-checkout-2'];
+    $this->actingAs($buyer);
+    $code = $this->postJson("$base/offers/$offer/reserve", ['quantity' => 1], $first)->assertCreated()->json('code');
+    $path = "$base/reservations/$code";
+    $this->postJson("$path/refund")->assertNotFound();
+    $this->postJson("$path/checkout", ['expected_total_minor' => 800], $first)->assertOk();
+    $refundId = $this->postJson("$path/refund")->assertCreated()->assertJsonPath('status', 'requested')->json('id');
+    $this->postJson("$path/refund")->assertCreated()->assertJsonPath('id', $refundId);
+    $decision = "$base/refunds/$refundId/decision";
+    $approve = ['decision' => 'approved'];
+    $this->postJson($decision, $approve)->assertForbidden();
+    $this->actingAs($vendor)->postJson($decision, $approve)->assertForbidden();
+    $this->patchJson($path, ['action' => 'fulfill'])->assertConflict();
+    $this->actingAs($foreign)->postJson($decision, $approve)->assertForbidden();
+    $this->postJson("/workspaces/$away->id/marketplace/refunds/$refundId/decision", $approve)->assertNotFound();
+    $gateway = $this->mock(PaymentGateway::class);
+    $gateway->shouldReceive('refund')->once()->andReturnNull();
+    $this->actingAs($approver)->postJson($decision, $approve)->assertStatus(503);
+    $this->assertDatabaseHas('market_refunds', ['id' => $refundId, 'status' => 'requested']);
+    $this->assertDatabaseCount('ledger_entries', 2);
+    $this->app->forgetInstance(PaymentGateway::class);
+    $this->actingAs($approver)->postJson($decision, $approve)->assertOk()->assertJsonPath('status', 'completed');
+    $this->postJson($decision, $approve)->assertOk();
+    $this->postJson($decision, ['decision' => 'rejected'])->assertConflict();
+    $this->assertDatabaseHas('market_reservations', ['public_code' => $code, 'status' => 'refunded']);
+    $vendorAccount = DB::table('ledger_accounts')->where(['organization_id' => $org->id, 'code' => "MARKET_VENDOR_$vendorId"])->value('id');
+    $this->assertDatabaseHas('ledger_entries', ['ledger_account_id' => $vendorAccount, 'amount_minor' => 800, 'direction' => 'credit']);
+    $this->assertDatabaseHas('ledger_entries', ['ledger_account_id' => $vendorAccount, 'amount_minor' => 800, 'direction' => 'debit']);
+    $this->assertDatabaseCount('ledger_entries', 4);
+    $resold = $this->actingAs($buyer)->postJson("$base/offers/$offer/reserve", ['quantity' => 1], $second)->assertCreated()->json('code');
+    $this->postJson("$base/reservations/$resold/checkout", ['expected_total_minor' => 800], $second)->assertOk();
+    $this->actingAs($vendor)->patchJson("$base/reservations/$resold", ['action' => 'fulfill'])->assertNoContent();
+    $this->actingAs($buyer)->postJson("$base/reservations/$resold/refund")->assertConflict();
+    DB::table('market_offers')->where('id', $offer)->update(['stock' => 2]);
+    $third = ['Idempotency-Key' => 'market-refund-checkout-3'];
+    $unused = $this->postJson("$base/offers/$offer/reserve", ['quantity' => 1], $third)->assertCreated()->json('code');
+    $this->postJson("$base/reservations/$unused/checkout", ['expected_total_minor' => 800], $third)->assertOk();
+    $rejectedId = $this->postJson("$base/reservations/$unused/refund")->assertCreated()->json('id');
+    $this->actingAs($approver)->postJson("$base/refunds/$rejectedId/decision", ['decision' => 'rejected'])->assertOk()->assertJsonPath('status', 'rejected');
+    $this->actingAs($vendor)->patchJson("$base/reservations/$unused", ['action' => 'fulfill'])->assertNoContent();
+    $this->assertDatabaseCount('ledger_entries', 8);
+});
