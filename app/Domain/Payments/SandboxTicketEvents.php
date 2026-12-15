@@ -71,7 +71,7 @@ final class SandboxTicketEvents
                 }
             }
             $event = $category->event;
-            $canIssue = $event && $event->ends_at->isFuture() && in_array($event->status, ['published', 'registration_open', 'ongoing'], true)
+            $canIssue = $event && $event->ends_at->isFuture() && in_array($event->status, ['published', 'registration_open', 'ongoing', 'closed'], true)
                 && $payment->status === 'pending' && $order->status === 'pending'
                 && $payment->expires_at?->isFuture() && $order->expires_at?->isFuture()
                 && $allocation && $category->sold + (int) $item->quantity <= $category->inventory

@@ -5,7 +5,7 @@ import { Input, TaskForm, field, panel } from '../components/TaskForm';
 import { dateInDar, money, write } from '../http';
 
 type Tenant = { id:number; name:string };
-type Event = { id:number; title:string; fee_type?:string; description?:string; venue?:string; status:string; starts_at?:string; ends_at?:string; visibility?:string; capacity?:number; event_seats_count?:number; attendance_certificates?:boolean; ticket_categories?:{id:number; name:string; sold:number; inventory:number; price_minor:number; currency:string}[] };
+type Event = { id:number; title:string; fee_type?:string; description?:string; venue?:string; status:string; starts_at?:string; ends_at?:string; visibility?:string; capacity?:number; event_seats_count?:number; attendance_certificates?:boolean; cover_available?:boolean; ticket_categories?:{id:number; name:string; sold:number; inventory:number; price_minor:number; currency:string}[] };
 type Campaign = { id:number; title:string; status:string };
 type Expense = { id:number; description:string; status:string; created_by:number; amount_minor:number; currency:string };
 type Refund = { id: number; amount_minor: number; currency: string; payment_status?:string };
@@ -39,6 +39,15 @@ function eventValues(data:FormData) {
 }
 function EventEditor({event, moderation}: {event:Event; moderation:boolean}) {
   return <details className="rounded-xl border border-slate-200 p-4"><summary className="cursor-pointer font-semibold">{event.title} · {event.status}</summary>
+    <div className="my-3 space-y-3">
+      {event.cover_available && <img className="max-h-40 rounded-lg object-cover" src={`/events/${event.id}/cover`} alt="" />}
+      {event.status === 'draft' && <TaskForm label="Upload cover image" onSubmit={async data => {
+        const token = document.querySelector<HTMLMetaElement>('meta[name="csrf-token"]')?.content ?? '';
+        const response = await fetch(`/api/events/${event.id}/cover`, {method:'POST', headers:{Accept:'application/json','X-CSRF-TOKEN':token},body:data});
+        if (!response.ok) { const body = await response.json().catch(() => ({})); throw new Error(body.message || 'Cover upload failed.'); }
+        router.reload(); return 'Cover image updated.';
+      }}><label className="block text-sm">JPEG, PNG or WebP, up to 2 MB<input type="file" required name="cover" accept="image/jpeg,image/png,image/webp" className={field}/></label></TaskForm>}
+    </div>
     <div className="mt-3 grid gap-6 lg:grid-cols-2">
       <TaskForm label="Save event details" reset={false} onSubmit={data => save(`/api/events/${event.id}`, eventValues(data), 'Event saved.', 'PATCH')}><EventFields event={event} /></TaskForm>
       <div className="space-y-4"><h3 className="font-semibold">Ticket categories</h3>
@@ -62,13 +71,22 @@ function EventEditor({event, moderation}: {event:Event; moderation:boolean}) {
         {Number(event.event_seats_count ?? 0) > 0 && <p className="text-sm">{event.event_seats_count} assigned seats</p>}
         {event.status === 'draft' && !event.event_seats_count && <details><summary className="cursor-pointer text-sm font-semibold">Add optional assigned seating</summary><TaskForm label="Create numbered seats" onSubmit={data => save(`/api/events/${event.id}/seating`, {count:number(data,'count')}, 'Seating layout created.')}><Input name="count" label="Number of seats (up to 200)" type="number" min={1}/></TaskForm></details>}
         {event.status === 'draft' && <TaskForm label={moderation ? "Submit for review" : "Publish event"} onSubmit={() => save(`/api/events/${event.id}/publish`, {}, moderation ? "Sent for independent review." : "Event published.")} />}
-        {event.ends_at && Date.parse(event.ends_at) < Date.now() && ['published','registration_open','ongoing'].includes(event.status) &&
+        {['published','registration_open'].includes(event.status) && event.starts_at && event.ends_at && Date.parse(event.starts_at) <= Date.now() && Date.parse(event.ends_at) > Date.now() && <TaskForm label="Mark event as ongoing" onSubmit={() => save(`/api/events/${event.id}/lifecycle`, {action:'start'}, 'Event marked as ongoing.')} />}
+        {['published','registration_open','ongoing'].includes(event.status) && <TaskForm label="Close ticket sales" onSubmit={() => save(`/api/events/${event.id}/lifecycle`, {action:'close_registration'}, 'Ticket sales closed. Valid tickets can still be checked in.')} />}
+        {['draft','published','registration_open','closed'].includes(event.status) && event.starts_at && Date.parse(event.starts_at) > Date.now() && <TaskForm label="Change event status" onSubmit={data => save(`/api/events/${event.id}/lifecycle`, {action:value(data,'action'),reason:value(data,'reason')}, 'Event status updated.')}>
+          <label className="block text-sm">Action<select name="action" className={field}><option value="postpone">Postpone</option><option value="cancel">Cancel</option></select></label>
+          <Input name="reason" label="Reason" />
+        </TaskForm>}
+        {event.status === 'postponed' && <TaskForm label="Set new dates and return to draft" onSubmit={data => save(`/api/events/${event.id}/lifecycle`, {action:'reschedule',starts_at:cutoff(data,'starts_at'),ends_at:cutoff(data,'ends_at')}, 'New dates saved. Publish or submit the draft again.')}>
+          <Input name="starts_at" label="New start (Dar es Salaam)" type="datetime-local"/><Input name="ends_at" label="New end (Dar es Salaam)" type="datetime-local"/>
+        </TaskForm>}
+        {event.ends_at && Date.parse(event.ends_at) < Date.now() && ['published','registration_open','ongoing','closed'].includes(event.status) &&
           <details><summary className="cursor-pointer text-sm font-semibold">Close this event</summary>
             <TaskForm label="Complete event" onSubmit={data => save(`/api/events/${event.id}/complete`, {certificates:data.has('certificates')}, 'Event completed.')}>
               <label className="flex items-center gap-2 text-sm"><input type="checkbox" name="certificates"/> Enable certificates for checked-in attendees</label>
             </TaskForm>
           </details>}
-        {['published','registration_open','ongoing','completed'].includes(event.status) && event.visibility !== 'private' &&
+        {['published','registration_open','ongoing','closed','completed'].includes(event.status) && event.visibility !== 'private' &&
           <TaskForm label="Post member announcement" onSubmit={data => save(`/api/events/${event.id}/announcements`, {title:value(data,'title'),body:value(data,'body')}, 'Announcement posted for active organization members.')}>
             <Input name="title" label="Announcement title" /><label className="block text-sm">Message<textarea name="body" className={field} required maxLength={3000} /></label>
           </TaskForm>}
@@ -206,7 +224,7 @@ export default function Workspace({user, organization, marketplace, eventModerat
       </section>}
       {eventReviews.length > 0 && <section className={panel}><h2 className="text-xl font-bold">Events awaiting approval</h2>
         {eventReviews.map(event => <details key={event.id} className="mb-3"><summary>{event.title}</summary>
-          <p>{event.description}</p><p>Visibility: {event.visibility}</p>
+          <p>{event.description}</p>{event.cover_available && <img src={`/events/${event.id}/cover`} className="max-h-40 rounded-lg" alt="" />}<p>Visibility: {event.visibility}</p>
           <TaskForm label="Record event decision" onSubmit={data => save(`/api/events/${event.id}/moderation`, {decision:value(data,'decision'),reason:optional(data,'reason')}, 'Event decision recorded.')}>
             <label className="block text-sm">Decision<select name="decision" className={field}><option value="rejected">Return to draft</option><option value="approved">Approve and publish</option></select></label><Input name="reason" label="Reason (required when returning to draft)" required={false} />
           </TaskForm>

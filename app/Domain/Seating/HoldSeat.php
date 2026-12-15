@@ -2,6 +2,7 @@
 
 namespace App\Domain\Seating;
 
+use App\Models\Event;
 use App\Models\EventSeat;
 use App\Models\SeatHold;
 use Illuminate\Support\Facades\Cache;
@@ -16,6 +17,9 @@ final class HoldSeat
 
         return $lock->block(5, function () use ($eventId, $seatId, $userId) {
             return DB::transaction(function () use ($eventId, $seatId, $userId) {
+                $event = Event::query()->whereKey($eventId)->sharedLock()->firstOrFail();
+                abort_unless(in_array($event->status, ['published', 'registration_open', 'ongoing'], true)
+                    && $event->visibility !== 'private' && $event->ends_at->isFuture(), 409, 'Seat reservations are closed.');
                 $seat = EventSeat::query()->where('event_id', $eventId)->where('seat_id', $seatId)->lockForUpdate()->firstOrFail();
                 SeatHold::query()->where('event_seat_id', $seat->id)->where('status', 'held')->where('expires_at', '<=', now())->update(['status' => 'expired']);
                 if ($seat->status !== 'available' || SeatHold::query()->where('event_seat_id', $seat->id)->where('status', 'held')->where('expires_at', '>', now())->exists()) {

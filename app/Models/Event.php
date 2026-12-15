@@ -9,6 +9,15 @@ class Event extends Model
 {
     protected $fillable = ['organization_id', 'fee_type', 'title', 'slug', 'description', 'status', 'visibility', 'venue', 'starts_at', 'ends_at', 'capacity', 'currency'];
 
+    protected $hidden = ['cover_path', 'cover_mime'];
+
+    protected $appends = ['cover_available'];
+
+    public function getCoverAvailableAttribute(): bool
+    {
+        return (bool) $this->cover_path;
+    }
+
     protected $casts = ['starts_at' => 'datetime', 'ends_at' => 'datetime', 'capacity' => 'integer', 'attendance_certificates' => 'boolean'];
 
     public function ticketCategories(): HasMany

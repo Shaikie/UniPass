@@ -2,6 +2,7 @@
 
 use App\Http\Controllers\AccountAccessController;
 use App\Http\Controllers\CertificatesController;
+use App\Http\Controllers\EventLifecycleController;
 use App\Http\Controllers\EventOperationsController;
 use App\Http\Controllers\ContributionScheduleController;
 use App\Http\Controllers\GoogleAccessController;
@@ -148,3 +149,6 @@ Route::post('/api/ticket-transfers/{transfer}/decision', [TicketTransferControll
 Route::post('/api/ticket-categories/{category}/waitlist', TicketWaitlistController::class)->middleware(['auth', 'throttle:checkout']);
 Route::post('/api/ticket-categories/{category}/promo-quote', [TicketPromotionController::class, 'quote'])->middleware(['auth', 'throttle:checkout']);
 Route::post('/api/events/{event}/promotions', [TicketPromotionController::class, 'manage'])->middleware(['auth', 'throttle:checkout']);
+Route::post('/api/events/{event}/lifecycle', [EventLifecycleController::class, 'transition'])->middleware(['auth', 'throttle:checkout']);
+Route::post('/api/events/{event}/cover', [EventLifecycleController::class, 'upload'])->middleware(['auth', 'throttle:checkout']);
+Route::get('/events/{event}/cover', [EventLifecycleController::class, 'cover'])->middleware('throttle:120,1');

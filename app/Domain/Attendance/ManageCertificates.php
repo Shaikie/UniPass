@@ -21,7 +21,7 @@ final class ManageCertificates
 
         return DB::transaction(function () use ($event, $certificates) {
             $event = Event::query()->lockForUpdate()->findOrFail($event->id);
-            abort_unless($event->ends_at->isPast() && in_array($event->status, ['published', 'registration_open', 'ongoing'], true), 409, 'End the event before closing attendance.');
+            abort_unless($event->ends_at->isPast() && in_array($event->status, ['published', 'registration_open', 'ongoing', 'closed'], true), 409, 'End the event before closing attendance.');
             $before = ['status' => $event->status, 'attendance_certificates' => (bool) $event->attendance_certificates];
             $event->forceFill(['status' => 'completed', 'attendance_certificates' => $certificates])->save();
             $this->audit->record('event.completed', Event::class, $event->id, $before, [

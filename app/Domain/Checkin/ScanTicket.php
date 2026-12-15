@@ -35,7 +35,7 @@ final class ScanTicket
 
             // Keep the event open through the ticket transition; completing it takes an exclusive lock.
             $event = Event::query()->whereKey($eventId)->where('organization_id', $organizationId)->sharedLock()->first();
-            if (! $event || ! in_array($event->status, ['published', 'registration_open', 'ongoing'], true)) {
+            if (! $event || ! in_array($event->status, ['published', 'registration_open', 'ongoing', 'closed'], true)) {
                 return 'closed';
             }
 

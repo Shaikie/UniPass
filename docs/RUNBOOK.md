@@ -136,3 +136,17 @@ checkouts reserve quota only until their deadline; confirmed and subsequently
 refunded orders count toward the quota. Existing started checkouts retain their
 verified price when the promotion is disabled. Promotions are sandbox ticket
 discounts only and do not affect campaign contributions.
+
+
+Close ticket sales without closing online admission. New sales and reservations
+stop; valid admission codes and in-flight authorized payments are still
+honored. Cancel or postpone before the start only after open/paid orders have
+been resolved. Rescheduling returns the event to draft for the normal review
+and publishing workflow.
+
+Organizers may replace a draft cover with JPEG, PNG or WebP up to 2 MB and 4096
+pixels on either side. Uploads are kept on the private local disk and served
+only through the authorized image endpoint. Provision a persistent shared
+private disk for horizontally scaled workers. Do not place the cover directory
+in the public web root; use only approved display images without sensitive
+embedded metadata.

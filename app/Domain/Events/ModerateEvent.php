@@ -9,7 +9,7 @@ use Illuminate\Support\Facades\DB;
 
 final class ModerateEvent
 {
-    public const LIVE = ['published', 'registration_open', 'ongoing', 'completed'];
+    public const LIVE = ['published', 'registration_open', 'ongoing', 'closed', 'completed'];
 
     public static function required(int $organization): bool
     {
