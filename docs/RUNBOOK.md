@@ -75,7 +75,7 @@ Normalize a provider-owned settlement extract to the CSV header
 or refund amounts in whole minor units, with a charge or refund reference from
 the provider and zero refund fee until separate refund costs are supported.
 Include entries from the named provider for a single tenant and inclusive EAT
-date range. Run:
+date range. It covers ticket and contribution charges, refunds, sandbox marketplace charges and refunds, and settled sandbox plan invoices. Run:
 
 ```sh
 php artisan unipass:reconcile-statement coict sandbox 2026-12-15 2026-12-15 /restricted/statement.csv

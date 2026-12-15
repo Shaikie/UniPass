@@ -81,13 +81,13 @@ final class ReconcileStatement
         $base = fn () => DB::table('payment_intents as p')->where('p.organization_id', $organization)->where('p.provider', $provider);
         $confirmed = $base()->whereIn('p.status', ['confirmed', 'refunded'])->where('p.amount_minor', '>', 0)
             ->whereRaw('COALESCE(p.confirmed_at, p.created_at) BETWEEN ? AND ?', $range)
-            ->get(['p.id', 'p.provider_reference', 'p.amount_minor', 'p.currency', 'p.provider_cost_minor']);
+            ->cursor();
         foreach ($confirmed as $p) {
             $add('charge', $p->provider_reference, (int) $p->id, (int) $p->amount_minor, $p->currency, (int) $p->provider_cost_minor);
         }
         $late = $base()->whereIn('p.status', ['review_required', 'compensated'])->where('p.amount_minor', '>', 0)
             ->whereRaw("(SELECT MIN(e.received_at) FROM payment_events e WHERE e.payment_intent_id = p.id AND e.event_type = 'payment.confirmed') BETWEEN ? AND ?", $range)
-            ->get(['p.id', 'p.provider_reference', 'p.amount_minor', 'p.currency', 'p.provider_cost_minor', 'p.status']);
+            ->cursor();
         foreach ($late as $p) {
             if ($p->status === 'review_required') {
                 $this->invalid('Resolve late payment #'.$p->id.' in the finance workspace before reconciling this window.');
@@ -96,11 +96,28 @@ final class ReconcileStatement
         }
         $refunded = $base()->join('refunds as r', fn ($q) => $q->on('r.payment_intent_id', '=', 'p.id')->on('r.organization_id', '=', 'p.organization_id'))
             ->whereIn('p.status', ['refunded', 'compensated'])->where('r.status', 'completed')->whereBetween('r.decided_at', $range)
-            ->get(['p.id', 'p.metadata', 'r.amount_minor', 'r.currency']);
+            ->select('p.id', 'p.metadata', 'r.amount_minor', 'r.currency')->cursor();
         foreach ($refunded as $r) {
             $data = json_decode($r->metadata ?? '{}', true);
             // Refund cost is currently zero in the normalized contract, until tracked separately per provider.
             $add('refund', $data['refund_reference'] ?? null, (int) $r->id, (int) $r->amount_minor, $r->currency, 0);
+        }
+
+        foreach (DB::table('market_payments')->where('organization_id', $organization)->where('provider', $provider)
+            ->whereBetween('created_at', $range)->cursor() as $market) {
+            $add('charge', $market->provider_reference, (int) $market->id, (int) $market->amount_minor, $market->currency, 0);
+        }
+        foreach (DB::table('market_refunds as r')->join('market_payments as p', fn ($q) => $q->on('p.id', '=', 'r.payment_id')
+            ->on('p.organization_id', '=', 'r.organization_id'))->where('r.organization_id', $organization)
+            ->where('p.provider', $provider)->where('r.status', 'completed')->whereBetween('r.updated_at', $range)
+            ->select('p.id', 'p.amount_minor', 'p.currency', 'r.provider_reference')->cursor() as $market) {
+            $add('refund', $market->provider_reference, (int) $market->id, (int) $market->amount_minor, $market->currency, 0);
+        }
+        if ($provider === 'sandbox') {
+            foreach (DB::table('institution_plan_invoices')->where('organization_id', $organization)->where('status', 'settled')
+                ->where('amount_minor', '>', 0)->whereBetween('settled_at', $range)->cursor() as $invoice) {
+                $add('charge', $invoice->sandbox_reference, (int) $invoice->id, (int) $invoice->amount_minor, $invoice->currency, 0);
+            }
         }
 
         return $entries;

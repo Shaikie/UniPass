@@ -2,6 +2,7 @@
 
 use App\Domain\Payments\ReconcileStatement;
 use App\Models\Organization;
+use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 
@@ -48,4 +49,23 @@ it('compares signed-provider-normalized records by tenant, date, exact amount an
     } finally {
         unlink($file);
     }
+});
+
+it('includes only settled sandbox institution invoices in the correct tenant', function () {
+    $tenant = Organization::create(['name' => 'Billing tenant', 'slug' => 'billing-tenant', 'type' => 'university']);
+    $other = Organization::create(['name' => 'Other billing tenant', 'slug' => 'other-billing-tenant', 'type' => 'university']);
+    $operator = User::create(['name' => 'Fixture clerk', 'email' => 'fixture-clerk@example.test', 'password' => 'synthetic-password']);
+    foreach ([[$tenant->id, 'settled', 'invoice-settled'], [$tenant->id, 'pending', null], [$other->id, 'settled', 'another-tenant-invoice']] as [$org, $status, $reference]) {
+        DB::table('institution_plan_invoices')->insert([
+            'organization_id' => $org, 'plan_code' => 'fixture', 'requested_by' => $operator->id, 'status' => $status,
+            'amount_minor' => 1800, 'currency' => 'TZS', 'sandbox_reference' => $reference,
+            'settled_at' => $reference ? '2026-12-15 10:30:00' : null,
+        ]);
+    }
+    $stream = fopen('php://temp', 'w+');
+    fwrite($stream, implode(',', ReconcileStatement::HEADER)."\ncharge,invoice-settled,1800,TZS,0\n");
+    rewind($stream);
+    expect(app(ReconcileStatement::class)->compare($tenant->id, 'sandbox', '2026-12-15', '2026-12-15', $stream))
+        ->toBe(['rows' => 1, 'expected' => 1, 'matched' => 1, 'issues' => []]);
+    fclose($stream);
 });
