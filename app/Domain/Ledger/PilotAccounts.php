@@ -7,6 +7,7 @@ use Illuminate\Support\Facades\DB;
 
 final class PilotAccounts
 {
+    /** @return Collection<string, int> */
     public function forOrganization(int $organizationId, string $currency): Collection
     {
         $names = [
@@ -21,7 +22,7 @@ final class PilotAccounts
             ]);
         }
         $accounts = DB::table('ledger_accounts')->where('organization_id', $organizationId)
-            ->where('currency', $currency)->whereIn('code', array_keys($names))->pluck('id', 'code');
+            ->where('currency', $currency)->whereIn('code', array_keys($names))->pluck('id', 'code')->map(fn ($id): int => (int) $id);
         abort_unless($accounts->count() === count($names), 409, 'This organization has not configured its currency ledger.');
 
         return $accounts;

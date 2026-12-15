@@ -5,12 +5,17 @@ namespace App\Domain\Fees;
 use App\Domain\Audit\AuditRecorder;
 use App\Domain\Organizations\Entitlements;
 use App\Models\Organization;
+use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 
+/**
+ * @phpstan-type FeeRule array{basis_points: int, minimum_minor: int, payer: 'buyer'|'organizer'}
+ * @phpstan-type FeeQuote array{principal_minor: int, fee_minor: int, total_minor: int, net_minor: int, payer: 'buyer'|'organizer', basis_points: int, minimum_minor: int}
+ */
 final class CheckoutFees
 {
     public const OPERATIONS = ['ticket', 'contribution'];
@@ -21,6 +26,7 @@ final class CheckoutFees
 
     public function __construct(private readonly FeeEngine $engine, private readonly AuditRecorder $audit) {}
 
+    /** @return FeeRule */
     public function settings(int $org, string $operation, ?string $type = null): array
     {
         if ($operation === 'contribution' && in_array($type, ['welfare', 'medical', 'funeral'], true)) {
@@ -40,22 +46,49 @@ final class CheckoutFees
         return $this->normalize($rule, $operation);
     }
 
+    /**
+     * @template TKey of array-key
+     * @template TRecord of Model|\stdClass
+     *
+     * @param  Collection<TKey, TRecord>  $records
+     * @return Collection<TKey, TRecord>
+     */
     public function decorate(Collection $records, string $operation): Collection
     {
         $resolved = [];
         foreach ($records as $record) {
-            $type = $record->fee_type ?? 'general';
-            $key = $record->organization_id.':'.$type;
-            $record->checkout_fee = $resolved[$key] ??= $this->settings((int) $record->organization_id, $operation, $type);
+            $organizationId = $record instanceof Model ? $record->getAttribute('organization_id') : ($record->organization_id ?? null);
+            if ((! is_int($organizationId) && (! is_string($organizationId) || ! ctype_digit($organizationId))) || (int) $organizationId < 1) {
+                throw new \UnexpectedValueException('Checkout records must identify their organization.');
+            }
+            $recordType = $record instanceof Model ? $record->getAttribute('fee_type') : ($record->fee_type ?? null);
+            $type = is_string($recordType) && $recordType !== '' ? $recordType : 'general';
+            $key = $organizationId.':'.$type;
+            $fee = $resolved[$key] ??= $this->settings((int) $organizationId, $operation, $type);
+            if ($record instanceof Model) {
+                $record->setAttribute('checkout_fee', $fee);
+            } else {
+                $record->checkout_fee = $fee;
+            }
         }
 
         return $records;
     }
 
+    /**
+     * @param  FeeRule  $rule
+     * @return FeeQuote
+     */
     public function quote(int $principal, array $rule): array
     {
+        if ($principal < 0 || $rule['minimum_minor'] < 0 || $rule['basis_points'] < 0) {
+            throw new \InvalidArgumentException('Checkout amounts and rates must be non-negative.');
+        }
         $fee = $principal === 0 ? 0 : min($principal, $this->engine->commission($principal, $rule['basis_points'], $rule['minimum_minor']));
         $paidByOrganizer = $rule['payer'] === 'organizer';
+        if (! $paidByOrganizer && $principal > PHP_INT_MAX - $fee) {
+            throw new \OverflowException('Checkout total exceeds the supported integer range.');
+        }
 
         return [
             'principal_minor' => $principal,
@@ -68,6 +101,7 @@ final class CheckoutFees
         ];
     }
 
+    /** @param array<string, mixed> $data Request data checked by the validator before persistence. */
     public function set(Organization $organization, array $data): void
     {
         $data = Validator::make($data, [
@@ -97,18 +131,24 @@ final class CheckoutFees
                 [...$keys, 'basis_points' => (int) $data['basis_points'], 'minimum_minor' => (int) $data['minimum_minor'],
                     'payer' => $data['payer'], 'created_at' => now(), 'updated_at' => now()],
             ], array_keys($keys), ['basis_points', 'minimum_minor', 'payer', 'updated_at']);
-            $after = DB::table($table)->where($keys)->first();
+            $after = DB::table($table)->where($keys)->firstOrFail();
             $this->audit->record('checkout.fee_rule.changed', $table, $after->id, $before ? (array) $before : null,
                 (array) $after, (int) $organization->id);
         }, 3);
     }
 
+    /** @return FeeRule */
     private function normalize(?object $rule, string $operation): array
     {
+        $payer = $rule->payer ?? 'buyer';
+        if (! in_array($payer, ['buyer', 'organizer'], true)) {
+            throw new \UnexpectedValueException('Stored checkout fee payer is invalid.');
+        }
+
         return [
             'basis_points' => (int) ($rule->basis_points ?? ($operation === 'ticket' ? 500 : 0)),
             'minimum_minor' => (int) ($rule->minimum_minor ?? 0),
-            'payer' => $rule->payer ?? 'buyer',
+            'payer' => $payer,
         ];
     }
 }
