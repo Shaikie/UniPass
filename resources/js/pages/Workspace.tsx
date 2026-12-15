@@ -4,7 +4,7 @@ import PortalLayout from '../components/PortalLayout';
 import { Input, TaskForm, field, panel } from '../components/TaskForm';
 import { dateInDar, money, write } from '../http';
 
-type Tenant = { id:number; name:string };
+type Tenant = { id:number; name:string; type?:string };
 type Event = { id:number; title:string; fee_type?:string; description?:string; venue?:string; status:string; starts_at?:string; ends_at?:string; visibility?:string; capacity?:number; event_seats_count?:number; attendance_certificates?:boolean; cover_available?:boolean; ticket_categories?:{id:number; name:string; sold:number; inventory:number; price_minor:number; currency:string}[] };
 type Campaign = { id:number; title:string; status:string };
 type Expense = { id:number; description:string; status:string; created_by:number; amount_minor:number; currency:string };
@@ -206,6 +206,7 @@ export default function Workspace({user, organization, marketplace, eventModerat
     <div className="space-y-6">
       {marketplace && <section className={panel}><Link className="font-semibold text-teal-800 underline" href={'/workspaces/'+id+'/marketplace'}>Open campus marketplace</Link></section>}
       {abilities.staff && <section className={panel}><Link className="font-semibold text-teal-800 underline" href={`/workspaces/${id}/staff`}>Manage staff access and leadership terms</Link></section>}
+      {abilities.staff && ['university', 'college'].includes(organization.type ?? '') && <section className={panel}><Link className="font-semibold text-teal-800 underline" href={`/workspaces/${id}/institution-billing`}>Institution plan billing</Link></section>}
       {(abilities.events || abilities.finance) && <section className={panel}><Link className="font-semibold text-teal-800 underline" href={`/workspaces/${id}/reports`}>View reports and exports</Link><Link className="ml-5 font-semibold text-teal-800 underline" href={`/workspaces/${id}/analytics`}>Event analytics</Link></section>}
       {abilities.events && <section className={panel}><h2 className="mb-4 text-xl font-bold">Events</h2>
         <details className="mb-5 rounded-xl bg-slate-50 p-4"><summary className="cursor-pointer font-semibold">Create an event</summary><div className="mt-4"><TaskForm label="Create draft" onSubmit={data => { const slug = value(data,'slug'); return save('/api/events', {...eventValues(data), slug, organization_id:id}, 'Draft created.'); }}>

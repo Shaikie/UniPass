@@ -6,6 +6,7 @@ use App\Http\Controllers\ContributionScheduleController;
 use App\Http\Controllers\EventLifecycleController;
 use App\Http\Controllers\EventOperationsController;
 use App\Http\Controllers\GoogleAccessController;
+use App\Http\Controllers\InstitutionAccessController;
 use App\Http\Controllers\MarketplaceController;
 use App\Http\Controllers\MembershipInvitationController;
 use App\Http\Controllers\MfaController;
@@ -101,6 +102,12 @@ Route::post('/workspaces/{organization}/staff/invitations', [MembershipInvitatio
 Route::delete('/workspaces/{organization}/staff/invitations/{invitation}', [MembershipInvitationController::class, 'revoke'])->whereNumber('invitation')->middleware(['auth', 'throttle:checkout']);
 Route::get('/membership-invitations/{token}', [MembershipInvitationController::class, 'show'])->where('token', '[a-f0-9]{64}')->middleware(['auth', 'throttle:checkout'])->name('membership-invitation.show');
 Route::post('/membership-invitations/{token}', [MembershipInvitationController::class, 'accept'])->where('token', '[a-f0-9]{64}')->middleware(['auth', 'throttle:checkout'])->name('membership-invitation.accept');
+Route::middleware(['auth', 'throttle:checkout'])->controller(InstitutionAccessController::class)->group(function () {
+    Route::get('/institutions/onboarding', 'onboarding');
+    Route::post('/institutions/onboarding', 'apply');
+    Route::get('/workspaces/{organization}/institution-billing', 'billing');
+    Route::post('/workspaces/{organization}/institution-billing', 'stage');
+});
 
 Route::get('/workspaces/{organization}/reports', ReportsController::class)->middleware(['auth', 'throttle:checkout']);
 

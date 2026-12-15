@@ -53,7 +53,7 @@ class WorkspaceController extends Controller
 
         return Inertia::render('Workspace', [
             'user' => $user->only(['id', 'name']),
-            'organization' => $organization->only(['id', 'name', 'slug']),
+            'organization' => $organization->only(['id', 'name', 'slug', 'type']),
             'abilities' => $abilities,
             'eventModeration' => ModerateEvent::required($id),
             'eventReviews' => $abilities['staff'] ? DB::table('event_review_requests as r')

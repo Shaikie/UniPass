@@ -3,8 +3,10 @@
 use App\Domain\Audit\AuditRecorder;
 use App\Domain\Fees\CheckoutFees;
 use App\Domain\Ledger\VerifyLedger;
+use App\Domain\Organizations\InstitutionOnboarding;
 use App\Domain\Organizations\ManageInstitutions;
 use App\Domain\Organizations\PilotRoles;
+use App\Domain\Organizations\SandboxInstitutionBilling;
 use App\Domain\Partners\PartnerKeys;
 use App\Domain\Payments\ReconcileStatement;
 use App\Domain\Payments\SandboxContributionEvents;
@@ -305,3 +307,44 @@ Artisan::command('unipass:platform-finance {user_id} {action}', function () {
 
     return 0;
 })->purpose('Grant or revoke a verified user’s read-only platform finance access');
+Artisan::command('unipass:institution-applications', function () {
+    $items = DB::table('institution_applications')->where('status', 'pending')->orderBy('id')->limit(100)->get(['id', 'name', 'slug', 'user_id']);
+    $this->table(['Application', 'Institution', 'Identifier', 'Applicant ID'], $items->map(fn ($row) => (array) $row)->all());
+})->purpose('List pending university applications for the platform operator');
+
+Artisan::command('unipass:institution-application-decide {id} {decision} {--operator=}', function () {
+    $data = validator(['id' => $this->argument('id'), 'decision' => $this->argument('decision'), 'operator' => $this->option('operator')],
+        ['id' => 'required|integer|min:1', 'decision' => 'required|in:approve,reject', 'operator' => 'required|string|max:80']);
+    try {
+        $input = $data->validate();
+        $id = app(InstitutionOnboarding::class)->decide((int) $input['id'], $input['decision'] === 'approve', $input['operator']);
+        $this->info($id ? 'Approved workspace '.$id.'.' : 'Application rejected.');
+
+        return 0;
+    } catch (ValidationException $e) {
+        $this->error($e->validator->errors()->first());
+
+        return 1;
+    }
+})->purpose('Approve or reject a university after offline operator verification');
+
+Artisan::command('unipass:institution-invoice-decide {organization} {invoice} {decision} {--operator=}', function () {
+    try {
+        $data = validator(['invoice' => $this->argument('invoice'), 'decision' => $this->argument('decision'), 'operator' => $this->option('operator')],
+            ['invoice' => 'required|integer|min:1', 'decision' => 'required|in:settle,void', 'operator' => 'required|string|max:80'])->validate();
+        $org = Organization::query()->where('slug', $this->argument('organization'))->where('status', 'active')->first();
+        if (! $org) {
+            $this->error('Unknown active institution.');
+
+            return 1;
+        }
+        app(SandboxInstitutionBilling::class)->decide($org, (int) $data['invoice'], $data['decision'] === 'settle', $data['operator']);
+        $this->info('Sandbox invoice decision saved. No money was transferred.');
+
+        return 0;
+    } catch (ValidationException $e) {
+        $this->error($e->validator->errors()->first());
+
+        return 1;
+    }
+})->purpose('Settle or void a sample institution invoice; never charges real money');
