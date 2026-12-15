@@ -195,6 +195,7 @@ export const swahili: Readonly<Record<string, string>> = {
   "No tickets on this page.": "Hakuna tiketi kwenye ukurasa huu.",
   "Sandbox payments and refunds": "Malipo na marejesho ya majaribio",
   "Sandbox payment": "Malipo ya majaribio",
+  "Refund amount (TZS)": "Kiasi cha kurejesha (TZS)",
   "Refund status:": "Hali ya marejesho:",
   "Request a refund": "Omba marejesho",
   "A separate finance approver must review this. This only affects the sandbox.": "Muidhinishaji mwingine wa fedha lazima akague ombi hili. Hatua hii ni ya majaribio pekee.",

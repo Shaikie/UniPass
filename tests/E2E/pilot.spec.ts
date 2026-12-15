@@ -244,3 +244,37 @@ test('organizer sets an EAT sales window and the student sees when sales open', 
     await student.close();
   }
 });
+
+test('student requests part of a sandbox contribution and a separate approver completes it', async ({page,browser}) => {
+  await signIn(page,'organizer');
+  const workspace = await page.getByRole('link',{name:'CoICT',exact:true}).getAttribute('href');
+  const organization_id = Number(workspace?.split('/').pop());
+  const title = 'Partial refund fixture ' + Date.now();
+  const campaign = await postJson(page,'/api/campaigns',{organization_id,title});
+  expect(campaign.status).toBe(201);
+  expect((await postJson(page,`/api/campaigns/${campaign.data.id}/publish`,{})).status).toBe(200);
+  const student = await browser.newPage({baseURL});
+  const approver = await browser.newPage({baseURL});
+  try {
+    await Promise.all([signIn(student,'demo'),signIn(approver,'approver')]);
+    const contribution = await postJson(student,`/api/campaigns/${campaign.data.id}/contribute`,{amount_minor:5000},'refund-fixture-'+Date.now());
+    expect(contribution.status).toBe(201);
+    await student.goto('/wallet');
+    const payment = student.getByRole('listitem').filter({hasText:title});
+    await payment.getByText('Request a refund',{exact:true}).click();
+    const original = Number(await payment.getByRole('spinbutton',{name:'Refund amount (TZS)'}).inputValue());
+    await payment.getByRole('spinbutton',{name:'Refund amount (TZS)'}).fill('2000');
+    const request = student.waitForResponse(response => response.request().method() === 'POST' && response.url().endsWith('/refund'));
+    await payment.getByRole('button',{name:'Submit refund request'}).click();
+    const result = await request;
+    expect(result.status()).toBe(201);
+    const refund = await result.json();
+    expect(refund.amount_minor).toBe(2000);
+    expect((await postJson(approver,`/api/refunds/${refund.id}/decision`,{decision:'approved'})).status).toBe(200);
+    await student.reload();
+    await payment.getByText('Request a refund',{exact:true}).click();
+    await expect(payment.getByRole('spinbutton',{name:'Refund amount (TZS)'})).toHaveValue(String(original-2000));
+  } finally {
+    await Promise.all([student.close(),approver.close()]);
+  }
+});

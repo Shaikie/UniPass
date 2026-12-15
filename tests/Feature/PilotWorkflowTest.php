@@ -1,6 +1,10 @@
 <?php
 
 use App\Domain\Organizations\PilotRoles;
+use App\Domain\Payments\ReconcileStatement;
+use App\Domain\Payments\RefundProration;
+use App\Domain\Payments\VerifyPaymentRecords;
+use App\Models\Campaign;
 use App\Models\Event;
 use App\Models\Ticket;
 use App\Models\User;
@@ -195,4 +199,63 @@ it('sets a draft category sales window in EAT and enforces its exact cutoff', fu
     } finally {
         $this->travelBack();
     }
+});
+
+it('refunds one-time contributions in independently approved portions with exact cumulative accounting', function () {
+    [$student, $organizer, , $org] = pilotSetup();
+    $approver = User::where('email', 'approver@unipass.test')->firstOrFail();
+    PilotRoles::grant($org, $student->id, 'finance-approver');
+    $campaign = Campaign::create([
+        'organization_id' => $org, 'title' => 'Partial contribution fixture', 'status' => 'published', 'currency' => 'TZS',
+    ]);
+    $contribution = $this->actingAs($student)->postJson("/api/campaigns/$campaign->id/contribute", ['amount_minor' => 5000], [
+        'Idempotency-Key' => 'contribution-partial-sandbox-01',
+    ])->assertCreated()->json('id');
+    $payment = DB::table('payment_intents')->where('contribution_id', $contribution)->first();
+    $request = "/api/payments/$payment->id/refund";
+    $firstKey = ['Idempotency-Key' => 'partial-refund-first'];
+    $secondKey = ['Idempotency-Key' => 'partial-refund-second'];
+    $this->postJson($request, ['amount_minor' => 1])->assertUnprocessable();
+    $this->actingAs($organizer)->postJson($request, ['amount_minor' => 2001], $firstKey)->assertForbidden();
+    $first = $this->actingAs($student)->postJson($request, ['amount_minor' => 2001], $firstKey)->assertCreated()->json('id');
+    $this->postJson($request, ['amount_minor' => 2001], $firstKey)->assertCreated()->assertJsonPath('id', $first);
+    $this->postJson($request, ['amount_minor' => 2002], $firstKey)->assertConflict();
+    $this->postJson($request, ['amount_minor' => 1000], $secondKey)->assertConflict();
+    $this->postJson($request, ['amount_minor' => 2001], $secondKey)->assertConflict();
+    $approve = fn ($refund) => $this->postJson("/api/refunds/$refund/decision", ['decision' => 'approved']);
+    $approve($first)->assertForbidden();
+    $this->actingAs($approver);
+    $approve($first)->assertOk()->assertJsonPath('status', 'completed');
+    $approve($first)->assertOk();
+    $this->assertDatabaseHas('payment_intents', ['id' => $payment->id, 'status' => 'confirmed']);
+    $principal = RefundProration::portion(5000, (int) $payment->amount_minor, 2001);
+    $this->assertDatabaseHas('contributions', ['id' => $contribution, 'refunded_principal_minor' => $principal, 'status' => 'confirmed']);
+    $items = collect($this->getJson('/api/campaigns')->assertOk()->json('data'));
+    expect((int) $items->firstWhere('id', $campaign->id)['raised_minor'])->toBe(5000 - $principal);
+    expect(app(VerifyPaymentRecords::class)->issues($org))->toBe([]);
+    $this->actingAs($student)->postJson($request, ['amount_minor' => (int) $payment->amount_minor], $secondKey)->assertUnprocessable();
+    $last = $this->postJson($request, ['amount_minor' => (int) $payment->amount_minor - 2001], $secondKey)->assertCreated()->json('id');
+    $this->actingAs($approver);
+    $approve($last)->assertOk()->assertJsonPath('status', 'completed');
+    $this->assertDatabaseHas('payment_intents', ['id' => $payment->id, 'status' => 'refunded']);
+    $this->assertDatabaseHas('contributions', ['id' => $contribution, 'refunded_principal_minor' => 5000, 'status' => 'refunded']);
+    expect(DB::table('refunds')->where('payment_intent_id', $payment->id)->distinct()->count('provider_reference'))->toBe(2);
+    $statement = fopen('php://temp', 'w+');
+    fputcsv($statement, ReconcileStatement::HEADER, escape: '');
+    fputcsv($statement, ['charge', $payment->provider_reference, $payment->amount_minor, 'TZS', 0], escape: '');
+    foreach (DB::table('refunds')->where('payment_intent_id', $payment->id)->orderBy('id')->get() as $row) {
+        fputcsv($statement, ['refund', $row->provider_reference, $row->amount_minor, 'TZS', 0], escape: '');
+    }
+    rewind($statement);
+    $day = now('Africa/Dar_es_Salaam')->toDateString();
+    $reconciled = app(ReconcileStatement::class)->compare($org, 'sandbox', $day, $day, $statement);
+    fclose($statement);
+    expect($reconciled['matched'])->toBe(3)->and($reconciled['issues'])->toBe([]);
+
+    $reversals = DB::table('ledger_entries as e')->join('ledger_transactions as t', 't.id', '=', 'e.ledger_transaction_id')
+        ->join('ledger_accounts as a', 'a.id', '=', 'e.ledger_account_id')->where('t.organization_id', $org)
+        ->whereIn('t.description', ["Refund $first", "Refund fee $first", "Refund $last", "Refund fee $last"])->where('e.direction', 'debit');
+    expect((int) (clone $reversals)->where('a.code', 'ORGANIZER_FUNDS')->sum('e.amount_minor'))->toBe((int) $payment->net_minor)
+        ->and((int) (clone $reversals)->where('a.code', 'PLATFORM_REVENUE')->sum('e.amount_minor'))->toBe((int) $payment->fee_minor)
+        ->and(app(VerifyPaymentRecords::class)->issues($org))->toBe([]);
 });

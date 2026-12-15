@@ -35,11 +35,21 @@ final class VerifyPaymentRecords
                     $issue = 'Checkout tenant, status, currency or amount does not match payment';
                 }
             }
-            if ($issue === null && in_array($payment->status, ['refunded', 'compensated'], true)) {
+            if ($issue === null) {
+                $sum = 0;
                 $refunds = DB::table('refunds')->where('organization_id', $organization)->where('payment_intent_id', $payment->id)
-                    ->where('status', 'completed')->limit(2)->get();
-                if ($refunds->count() !== 1 || (int) $refunds[0]->amount_minor !== (int) $payment->amount_minor
-                    || $refunds[0]->currency !== $payment->currency || empty($quote['refund_reference'])) {
+                    ->where('status', 'completed')->orderBy('id')->cursor();
+                foreach ($refunds as $refund) {
+                    $sum += (int) $refund->amount_minor;
+                    if ((int) $refund->amount_minor < 1 || $refund->currency !== $payment->currency
+                        || empty($refund->provider_reference) && ! ((int) $refund->amount_minor === (int) $payment->amount_minor && ! empty($quote['refund_reference']))) {
+                        $issue = 'Refund does not have a matching completed record and provider reference';
+                        break;
+                    }
+                }
+                $remainingValid = $payment->status === 'confirmed' && ($sum === 0 || $payment->contribution_id !== null && $sum < (int) $payment->amount_minor);
+                $closedValid = in_array($payment->status, ['refunded', 'compensated'], true) && $sum > 0 && $sum === (int) $payment->amount_minor;
+                if (! ($remainingValid || $closedValid)) {
                     $issue = 'Refund does not have a matching completed record and provider reference';
                 }
             }

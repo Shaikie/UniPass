@@ -5,14 +5,40 @@ import QRCode from 'qrcode';
 import { PromoForm, QuoteSummary, type PromoPreview } from '../components/Checkout';
 import type { CheckoutQuote } from '../fees';
 import PortalLayout from '../components/PortalLayout';
-import { Input, TaskForm, button, panel } from '../components/TaskForm';
+import { Input, TaskForm, button, field, panel } from '../components/TaskForm';
 import { dateInDar, money, newKey, write } from '../http';
 
 type Ticket = { public_id:string; event_id:number; event_status:string; attendance_certificates:boolean|number; title:string; status:string; seat_label?:string; venue:string; starts_at:string };
 type Hold = { hold_key:string; title:string; name:string; quantity:number; expires_at:string; ticket_category_id:number; currency:string; quote:CheckoutQuote };
-type Payment = { id: number; title?: string; amount_minor: number; currency: string; refund_status?: string };
+type Payment = { id: number; title?: string; amount_minor: number; currency: string; refundable_minor: number; allows_partial: boolean|number; refund_status?: string };
 type CheckoutStatus = { public_id:string; title:string; status:string; expires_at:string };
 type Page = { data:Ticket[]; prev_page_url:string|null; next_page_url:string|null };
+
+function RefundAction({payment}: {payment:Payment}) {
+  const {t,status} = useText();
+  const current = useRef<{amount:number; key:string} | undefined>(undefined);
+  const remaining = Number(payment.refundable_minor);
+  const partial = Boolean(Number(payment.allows_partial));
+  return <>
+    {payment.refund_status && <p className="text-sm">{t('Refund status:')} {status(payment.refund_status)}</p>}
+    {remaining > 0 && payment.refund_status !== 'requested' && (partial || !payment.refund_status) &&
+      <details className="text-sm"><summary className="cursor-pointer font-medium text-teal-800">{t('Request a refund')}</summary>
+        <p className="my-2">{t('A separate finance approver must review this. This only affects the sandbox.')}</p>
+        <TaskForm label={t('Submit refund request')} onSubmit={async data => {
+          const amount = partial ? Number(data.get('amount')) : remaining;
+          if (current.current?.amount !== amount) current.current = {amount, key:newKey()};
+          await write(`/api/payments/${payment.id}/refund`, {amount_minor:amount}, 'POST', current.current.key);
+          current.current = undefined;
+          router.reload();
+          return t('Refund requested.');
+        }}>
+          {partial && <label className="block">{t('Refund amount (TZS)')}
+            <input className={field} type="number" name="amount" required min={1} max={remaining} step={1} defaultValue={remaining}/>
+          </label>}
+        </TaskForm>
+      </details>}
+  </>;
+}
 
 function TicketCard({ ticket }: {ticket:Ticket}) {
   const {t,status} = useText();
@@ -84,11 +110,7 @@ export default function Wallet({user, tickets, holds, payments, checkoutStatuses
       <ul className="divide-y divide-slate-200">{payments.map(payment => <li className="py-3" key={payment.id}>
         <p className="font-semibold">{payment.title ?? t('Sandbox payment')} · {money(payment.amount_minor, payment.currency)}</p>
         <a href={`/wallet/payments/${payment.id}/receipt`} className="text-sm font-medium text-teal-800 underline">{t('Download sandbox receipt')}</a>
-        {payment.refund_status ? <p className="text-sm">{t('Refund status:')} {status(payment.refund_status)}</p> :
-          <details className="text-sm"><summary className="cursor-pointer font-medium text-teal-800">{t('Request a refund')}</summary>
-            <p className="my-2">{t('A separate finance approver must review this. This only affects the sandbox.')}</p>
-            <TaskForm label={t('Submit refund request')} onSubmit={async () => { await write(`/api/payments/${payment.id}/refund`); router.reload(); return t('Refund requested.'); }}/>
-          </details>}
+        <RefundAction payment={payment}/>
       </li>)}</ul>
     </section>}
     <nav className="mt-5 flex gap-4" aria-label={t('Ticket pages')}>{tickets.prev_page_url && <Link href={tickets.prev_page_url}>{t('Previous')}</Link>}{tickets.next_page_url && <Link href={tickets.next_page_url}>{t('Next')}</Link>}</nav>

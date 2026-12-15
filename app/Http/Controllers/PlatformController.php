@@ -53,7 +53,7 @@ class PlatformController extends Controller
             'tagline' => __('messages.tagline'),
             'signedIn' => Auth::check(),
             'events' => $fees->decorate(Event::query()->whereIn('status', ['published', 'registration_open', 'ongoing'])->where('visibility', 'public')->where('ends_at', '>', now())->withExists('eventSeats as assigned_seating')->with(['ticketCategories' => fn ($q) => $q->where('active', true)])->orderBy('starts_at')->limit(12)->get(), 'ticket'),
-            'campaigns' => $fees->decorate(Campaign::query()->where('status', 'published')->where(fn ($q) => $q->whereNull('deadline')->orWhere('deadline', '>', now()))->withSum(['contributions as raised_minor' => fn ($q) => $q->where('status', 'confirmed')], 'amount_minor')->latest()->limit(12)->get(), 'contribution'),
+            'campaigns' => $fees->decorate(Campaign::query()->where('status', 'published')->where(fn ($q) => $q->whereNull('deadline')->orWhere('deadline', '>', now()))->withSum(['contributions as raised_minor' => fn ($q) => $q->where('status', 'confirmed')], DB::raw('amount_minor - refunded_principal_minor'))->latest()->limit(12)->get(), 'contribution'),
         ]);
     }
 
@@ -64,7 +64,7 @@ class PlatformController extends Controller
 
     public function campaigns()
     {
-        return response()->json(Campaign::query()->where('status', 'published')->where(fn ($q) => $q->whereNull('deadline')->orWhere('deadline', '>', now()))->withSum(['contributions as raised_minor' => fn ($q) => $q->where('status', 'confirmed')], 'amount_minor')->latest()->paginate(20));
+        return response()->json(Campaign::query()->where('status', 'published')->where(fn ($q) => $q->whereNull('deadline')->orWhere('deadline', '>', now()))->withSum(['contributions as raised_minor' => fn ($q) => $q->where('status', 'confirmed')], DB::raw('amount_minor - refunded_principal_minor'))->latest()->paginate(20));
     }
 
     public function login(Request $request)
@@ -201,7 +201,10 @@ class PlatformController extends Controller
         abort_unless(Auth::check(), 401);
         $data = $request->validate(['amount_minor' => 'sometimes|integer|min:1']);
 
-        return response()->json($refund->request((int) Auth::id(), $payment, $data['amount_minor'] ?? null), 201);
+        $key = $request->header('Idempotency-Key');
+        abort_if($key !== null && ! preg_match('/^[a-zA-Z0-9_-]{1,80}$/D', $key), 422, 'Invalid refund idempotency key.');
+
+        return response()->json($refund->request((int) Auth::id(), $payment, $data['amount_minor'] ?? null, $key), 201);
     }
 
     public function refundLate(Request $request, PaymentIntent $payment, RefundPayment $refund)
@@ -379,10 +382,13 @@ class PlatformController extends Controller
             ->leftJoin('contributions as c', fn ($join) => $join->on('c.id', '=', 'p.contribution_id')->on('c.organization_id', '=', 'p.organization_id'))
             ->leftJoin('events as e', fn ($join) => $join->on('e.id', '=', 'o.event_id')->on('e.organization_id', '=', 'o.organization_id'))
             ->leftJoin('campaigns as campaign', fn ($join) => $join->on('campaign.id', '=', 'c.campaign_id')->on('campaign.organization_id', '=', 'c.organization_id'))
-            ->leftJoin('refunds as r', fn ($join) => $join->on('r.payment_intent_id', '=', 'p.id')->on('r.organization_id', '=', 'p.organization_id'))
             ->where(fn ($q) => $q->where('o.user_id', $user->id)->orWhere('c.user_id', $user->id))
             ->where('p.provider', 'sandbox')->whereIn('p.status', ['confirmed', 'refunded'])->where('p.amount_minor', '>', 0)
-            ->orderByDesc('p.id')->limit(20)->select('p.id', 'p.amount_minor', 'p.currency', 'r.status as refund_status')
+            ->orderByDesc('p.id')->limit(20)->select('p.id', 'p.amount_minor', 'p.currency')
+            ->selectSub(DB::table('refunds as r')->select('r.status')->whereColumn('r.payment_intent_id', 'p.id')
+                ->whereColumn('r.organization_id', 'p.organization_id')->latest('r.id')->limit(1), 'refund_status')
+            ->selectRaw("p.amount_minor - COALESCE((SELECT SUM(r.amount_minor) FROM refunds r WHERE r.payment_intent_id = p.id AND r.organization_id = p.organization_id AND r.status = 'completed'), 0) AS refundable_minor")
+            ->selectRaw('CASE WHEN c.id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM contribution_installment_attempts a WHERE a.contribution_id = c.id) THEN 1 ELSE 0 END AS allows_partial')
             ->selectRaw('COALESCE(e.title, campaign.title) as title')
             ->get();
 

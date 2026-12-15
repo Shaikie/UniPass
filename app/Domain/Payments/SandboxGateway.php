@@ -40,13 +40,14 @@ final class SandboxGateway implements PaymentGateway
         return hash_equals($this->reference($amountMinor, $currency, $idempotencyKey), $reference) || hash_equals($legacy, $reference);
     }
 
-    public function refund(string $reference, int $amountMinor, string $currency, string $paymentKey, string $refundKey): ?string
+    public function refund(string $reference, int $amountMinor, string $currency, string $paymentKey, string $refundKey, ?int $originalAmount = null): ?string
     {
-        if ($refundKey === '' || $amountMinor < 1 || ! $this->confirmed($reference, $amountMinor, $currency, $paymentKey)) {
+        $originalAmount ??= $amountMinor;
+        if ($refundKey === '' || $amountMinor < 1 || $amountMinor > $originalAmount || ! $this->confirmed($reference, $originalAmount, $currency, $paymentKey)) {
             return null;
         }
 
-        return 'SBXR-'.strtoupper(substr(hash('sha256', $reference.':'.$refundKey), 0, 32));
+        return 'SBXR-'.strtoupper(substr(hash('sha256', $reference.':'.$refundKey.($amountMinor === $originalAmount ? '' : ':'.$amountMinor)), 0, 32));
     }
 
     /** @return array{id: string, reference: string, type: 'payment.confirmed'|'payment.failed', amount_minor: int, currency: string}|null */

@@ -13,6 +13,7 @@ use App\Models\PaymentIntent;
 use App\Models\Refund;
 use App\Models\Ticket;
 use App\Models\TicketCategory;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\DB;
 
 final class RefundPayment
@@ -24,18 +25,38 @@ final class RefundPayment
         private AuditRecorder $audit,
     ) {}
 
-    public function request(int $userId, PaymentIntent $payment, ?int $expectedAmount): Refund
+    public function request(int $userId, PaymentIntent $payment, ?int $expectedAmount, ?string $requestKey = null): Refund
     {
-        return DB::transaction(function () use ($userId, $payment, $expectedAmount) {
+        return DB::transaction(function () use ($userId, $payment, $expectedAmount, $requestKey) {
             $payment = PaymentIntent::query()->whereKey($payment->id)->lockForUpdate()->firstOrFail();
             [$order, $contribution] = $this->linked($payment);
             abort_unless((int) ($order->user_id ?? $contribution?->user_id) === $userId, 403);
-            abort_unless($payment->amount_minor > 0 && ($expectedAmount === null || $expectedAmount === $payment->amount_minor), 422, 'Only the full amount of a paid order can be requested.');
             abort_if(in_array($payment->status, ['review_required', 'compensated'], true), 409, 'This payment must be handled by finance.');
-            $existing = Refund::query()->where('organization_id', $payment->organization_id)->where('payment_intent_id', $payment->id)->latest('id')->first();
-            if ($existing) {
-                return $existing;
+            $previous = $this->refunds($payment);
+            $latest = (clone $previous)->latest('id')->first();
+            if ($requestKey !== null) {
+                $repeat = (clone $previous)->where('request_key', $requestKey)->first();
+                if ($repeat) {
+                    abort_unless($expectedAmount === null || $repeat->amount_minor === $expectedAmount, 409, 'This refund request already used a different amount.');
+
+                    return $repeat;
+                }
             }
+            $completed = (int) (clone $previous)->where('status', 'completed')->sum('amount_minor');
+            $remaining = $payment->amount_minor - $completed;
+            $amount = $expectedAmount ?? $remaining;
+            $wholeOnly = $order !== null || DB::table('contribution_installment_attempts')->where('contribution_id', $contribution?->id)->exists();
+            if ($wholeOnly) {
+                abort_unless($expectedAmount === null || $expectedAmount === $payment->amount_minor, 422, 'Only the full amount can be requested for tickets or scheduled installments.');
+            }
+            abort_if($requestKey !== null && $latest?->status === 'requested', 409, 'A refund request is already being handled.');
+            if ($latest && ($latest->status === 'requested' || $remaining === 0 || ($requestKey === null && $wholeOnly))) {
+                abort_unless($expectedAmount === null || $latest->amount_minor === $expectedAmount, 409, 'A different refund amount is already being handled.');
+
+                return $latest;
+            }
+            abort_unless($amount > 0 && $amount <= $remaining, 422, 'The refund amount exceeds the refundable balance.');
+            abort_unless($requestKey !== null || ($amount === $payment->amount_minor && $completed === 0), 422, 'An idempotency key is required for a partial refund.');
             $this->checkPayment($payment);
             if ($order) {
                 abort_if(DB::table('ticket_transfers as x')->join('tickets as t', 't.id', '=', 'x.ticket_id')->where('t.order_id', $order->id)
@@ -44,8 +65,8 @@ final class RefundPayment
             }
             $refund = Refund::create([
                 'organization_id' => $payment->organization_id, 'payment_intent_id' => $payment->id,
-                'amount_minor' => $payment->amount_minor, 'currency' => $payment->currency,
-                'status' => 'requested', 'requested_by' => $userId,
+                'amount_minor' => $amount, 'currency' => $payment->currency,
+                'status' => 'requested', 'requested_by' => $userId, 'request_key' => $requestKey,
             ]);
             $this->audit->record('refund.requested', Refund::class, $refund->id, null, ['amount_minor' => $refund->amount_minor, 'currency' => $refund->currency], (int) $refund->organization_id);
 
@@ -126,11 +147,12 @@ final class RefundPayment
             }
             abort_unless($refund->status === 'requested', 409, 'This refund request has already been decided.');
             if ($approve) {
-                abort_unless($refund->amount_minor === $payment->amount_minor && $refund->currency === $payment->currency, 409, 'The refund no longer matches the payment.');
+                abort_unless($refund->currency === $payment->currency, 409, 'The refund no longer matches the payment.');
                 if ($payment->status === 'review_required') {
+                    abort_unless($refund->amount_minor === $payment->amount_minor, 409, 'Late payments must be fully compensated.');
                     $this->compensateLate($payment, (int) $refund->id);
                 } else {
-                    $this->apply($payment, (int) $refund->id);
+                    $this->apply($payment, $refund);
                 }
             }
             $refund->update(['status' => $next, 'approved_by' => $approve ? $approver : null, 'decided_at' => now()]);
@@ -156,12 +178,24 @@ final class RefundPayment
         return [$order, $contribution];
     }
 
-    private function apply(PaymentIntent $payment, int $refundId): void
+    /** @return Builder<Refund> */
+    private function refunds(PaymentIntent $payment): Builder
+    {
+        return Refund::query()->where('organization_id', $payment->organization_id)->where('payment_intent_id', $payment->id);
+    }
+
+    private function apply(PaymentIntent $payment, Refund $refund): void
     {
         $this->checkPayment($payment);
-        $providerRefund = $this->gateway->refund((string) $payment->provider_reference, $payment->amount_minor, $payment->currency, $payment->idempotency_key, 'refund:'.$refundId);
-        abort_unless($providerRefund !== null, 503, 'The sandbox refund could not be confirmed.');
+        $refundId = (int) $refund->id;
         [$order, $contribution] = $this->linked($payment);
+        $already = (int) $this->refunds($payment)->where('status', 'completed')->sum('amount_minor');
+        $after = $already + $refund->amount_minor;
+        abort_unless($payment->provider_cost_minor === 0 && $payment->net_minor + $payment->fee_minor === $payment->amount_minor
+            && $refund->amount_minor > 0 && $after <= $payment->amount_minor && (! $order || $already === 0 && $after === $payment->amount_minor),
+            409, 'The refund no longer matches the refundable balance.');
+        $providerRefund = $this->gateway->refund((string) $payment->provider_reference, $refund->amount_minor, $payment->currency, $payment->idempotency_key, 'refund:'.$refundId, $payment->amount_minor);
+        abort_unless($providerRefund !== null, 503, 'The sandbox refund could not be confirmed.');
         if ($order) {
             $tickets = Ticket::query()->where('organization_id', $payment->organization_id)->where('order_id', $order->id)->orderBy('id')->lockForUpdate()->get();
             abort_if($tickets->contains(fn ($ticket) => $ticket->status === 'used'), 409, 'A checked-in ticket cannot be refunded.');
@@ -174,15 +208,27 @@ final class RefundPayment
             Ticket::query()->where('organization_id', $payment->organization_id)->where('order_id', $order->id)->where('status', 'valid')->update(['status' => 'cancelled']);
             $order->update(['status' => 'refunded']);
         }
-        $contribution?->update(['status' => 'refunded']);
+        $fullyRefunded = $after === $payment->amount_minor;
+        if ($contribution) {
+            $contribution->update([
+                'status' => $fullyRefunded ? 'refunded' : 'confirmed',
+                'refunded_principal_minor' => RefundProration::portion($contribution->amount_minor, $payment->amount_minor, $after),
+            ]);
+        }
 
+        $fee = RefundProration::portion($payment->fee_minor, $payment->amount_minor, $after)
+            - RefundProration::portion($payment->fee_minor, $payment->amount_minor, $already);
+        $net = $refund->amount_minor - $fee;
         $accounts = app(PilotAccounts::class)->forOrganization($payment->organization_id, $payment->currency);
-        if ($payment->net_minor > 0) {
-            $this->ledger->execute($payment->organization_id, 'Refund '.$refundId, $accounts['ORGANIZER_FUNDS'], $accounts['CASH_CLEARING'], $payment->net_minor, $payment->currency);
+        if ($net > 0) {
+            $this->ledger->execute($payment->organization_id, 'Refund '.$refundId, $accounts['ORGANIZER_FUNDS'], $accounts['CASH_CLEARING'], $net, $payment->currency);
         }
-        if ($payment->fee_minor > 0) {
-            $this->ledger->execute($payment->organization_id, 'Refund fee '.$refundId, $accounts['PLATFORM_REVENUE'], $accounts['CASH_CLEARING'], $payment->fee_minor, $payment->currency);
+        if ($fee > 0) {
+            $this->ledger->execute($payment->organization_id, 'Refund fee '.$refundId, $accounts['PLATFORM_REVENUE'], $accounts['CASH_CLEARING'], $fee, $payment->currency);
         }
-        $payment->update(['status' => 'refunded', 'metadata' => [...($payment->metadata ?? []), 'refund_reference' => $providerRefund]]);
+        $refund->update(['provider_reference' => $providerRefund]);
+        if ($fullyRefunded) {
+            $payment->update(['status' => 'refunded', 'metadata' => [...($payment->metadata ?? []), 'refund_reference' => $providerRefund]]);
+        }
     }
 }

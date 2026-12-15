@@ -57,7 +57,7 @@ class ReportsController extends Controller
             $metrics = [
                 'Ticket payments' => (int) (clone $payments)->whereNotNull('order_id')->sum('amount_minor'),
                 'Contributions' => (int) (clone $payments)->whereNotNull('contribution_id')->sum('amount_minor'),
-                'Refunds' => (int) (clone $refunds)->where('p.status', 'refunded')->sum('r.amount_minor'),
+                'Refunds' => (int) (clone $refunds)->whereIn('p.status', ['confirmed', 'refunded'])->sum('r.amount_minor'),
                 'Late payment compensation (not booked proceeds)' => (int) $refunds->where('p.status', 'compensated')->sum('r.amount_minor'),
                 'Approved expenses (not disbursements)' => (int) $approved->sum('e.amount_minor'),
             ];

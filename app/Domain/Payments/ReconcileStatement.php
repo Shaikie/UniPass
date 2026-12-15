@@ -102,12 +102,12 @@ final class ReconcileStatement
             $add('charge', $p->provider_reference, (int) $p->id, (int) $p->amount_minor, $p->currency, (int) $p->provider_cost_minor);
         }
         $refunded = $base()->join('refunds as r', fn ($q) => $q->on('r.payment_intent_id', '=', 'p.id')->on('r.organization_id', '=', 'p.organization_id'))
-            ->whereIn('p.status', ['refunded', 'compensated'])->where('r.status', 'completed')->whereBetween('r.decided_at', $range)
-            ->select('p.id', 'p.metadata', 'r.amount_minor', 'r.currency')->cursor();
+            ->whereIn('p.status', ['confirmed', 'refunded', 'compensated'])->where('r.status', 'completed')->whereBetween('r.decided_at', $range)
+            ->select('p.id', 'p.metadata', 'r.amount_minor', 'r.currency', 'r.provider_reference')->cursor();
         foreach ($refunded as $r) {
             $data = json_decode($r->metadata ?? '{}', true);
             // Refund cost is currently zero in the normalized contract, until tracked separately per provider.
-            $add('refund', $data['refund_reference'] ?? null, (int) $r->id, (int) $r->amount_minor, $r->currency, 0);
+            $add('refund', $r->provider_reference ?? $data['refund_reference'] ?? null, (int) $r->id, (int) $r->amount_minor, $r->currency, 0);
         }
 
         foreach (DB::table('market_payments')->where('organization_id', $organization)->where('provider', $provider)
