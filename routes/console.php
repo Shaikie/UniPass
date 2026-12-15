@@ -11,9 +11,11 @@ use App\Domain\Payments\SandboxTicketEvents;
 use App\Domain\Payments\VerifyPaymentRecords;
 use App\Jobs\ExpireReservations;
 use App\Jobs\ExpireSeatHolds;
+use App\Jobs\RecordWorkerHeartbeat;
 use App\Models\Organization;
 use App\Models\User;
 use Illuminate\Support\Facades\Artisan;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Schedule;
@@ -236,3 +238,37 @@ Artisan::command('unipass:reconcile-statement {organization} {provider} {from} {
 
     return 0;
 })->purpose('Compare a normalized provider statement to one tenant without changing financial data');
+
+
+Artisan::command('unipass:runtime-heartbeat {--max-age=180}', function () {
+    if (! config('unipass.runtime_heartbeat') || config('queue.default') === 'sync' || config('cache.default') === 'array') {
+        $this->error('Runtime heartbeat requires an asynchronous queue and shared cache.');
+
+        return 2;
+    }
+    $maxAge = filter_var($this->option('max-age'), FILTER_VALIDATE_INT, ['options' => ['min_range' => 30, 'max_range' => 600]]);
+    if ($maxAge === false) {
+        $this->error('Maximum heartbeat age must be 30 to 600 seconds.');
+
+        return 2;
+    }
+    foreach (['scheduler', 'worker'] as $role) {
+        $lastSeen = Cache::get('unipass:health:'.$role);
+        $age = now()->getTimestamp() - (int) $lastSeen;
+        if (! is_numeric($lastSeen) || $age < 0 || $age > $maxAge) {
+            $this->error(ucfirst($role).' heartbeat stale or missing.');
+
+            return 1;
+        }
+    }
+    $this->info('Scheduler and queue worker heartbeats are fresh.');
+
+    return 0;
+})->purpose('Check whether the scheduler and worker have both run recently');
+
+if (config('unipass.runtime_heartbeat') && config('queue.default') !== 'sync' && config('cache.default') !== 'array') {
+    Schedule::call(static function (): void {
+        Cache::put('unipass:health:scheduler', now()->getTimestamp(), now()->addMinutes(10));
+        dispatch(new RecordWorkerHeartbeat);
+    })->name('unipass-runtime-heartbeat')->everyMinute()->withoutOverlapping()->onOneServer();
+}

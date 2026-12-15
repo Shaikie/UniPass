@@ -13,6 +13,10 @@ jobs:
           MYSQL_DATABASE: unipass
         ports: ['3306:3306']
         options: --health-cmd="mysqladmin ping" --health-interval=10s --health-timeout=5s --health-retries=10
+      redis:
+        image: redis:7-alpine
+        ports: ['6379:6379']
+        options: --health-cmd="redis-cli ping" --health-interval=5s --health-timeout=3s --health-retries=10
     env:
       APP_ENV: testing
       DB_CONNECTION: mysql
@@ -48,6 +52,20 @@ jobs:
       - run: SESSION_DRIVER=array vendor/bin/pest
       - run: php tests/Acceptance/checkout-load.php
       - run: php tests/Acceptance/async-ticket-concurrency.php
+      - name: Rehearse MySQL backup and restore with disposable data
+        env:
+          UNIPASS_DISPOSABLE_MYSQL_REHEARSAL: '1'
+        run: bash tests/Acceptance/mysql-backup-restore.sh "${{ job.services.mysql.id }}"
+      - name: Exercise scheduler and worker using Redis
+        env:
+          REDIS_HOST: 127.0.0.1
+          CACHE_STORE: redis
+          QUEUE_CONNECTION: redis
+          UNIPASS_RUNTIME_HEARTBEAT: 'true'
+        run: |
+          php artisan schedule:run
+          php artisan queue:work --stop-when-empty --tries=1 --timeout=15
+          php artisan unipass:runtime-heartbeat
       - run: vendor/bin/phpstan analyse app --no-progress --memory-limit=512M
       - run: vendor/bin/pint --test
       - run: npm ci
@@ -58,6 +76,7 @@ jobs:
           php artisan db:seed --force
           PHP_CLI_SERVER_WORKERS=4 php artisan serve --host=127.0.0.1 --port=8000 --no-reload > /tmp/unipass.log 2>&1 &
           curl --retry 5 --retry-connrefused --retry-delay 1 --fail http://127.0.0.1:8000/up
+          curl --fail http://127.0.0.1:8000/ready
           curl --fail http://127.0.0.1:8000/ >/tmp/unipass-home.html
           curl --fail http://127.0.0.1:8000/login >/tmp/unipass-login.html
           grep -q 'CoICT Innovation Week' /tmp/unipass-home.html
