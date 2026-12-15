@@ -4,7 +4,7 @@ import PortalLayout from '../components/PortalLayout';
 import { TaskForm, panel } from '../components/TaskForm';
 import { money, write } from '../http';
 
-type Installment = {id:number; sequence:number; amount_minor:number; currency:string; due_on:string; status:string; quote:{total_minor:number; fee_minor:number}};
+type Installment = {id:number; sequence:number; amount_minor:number; currency:string; due_on:string; status:string; refunded_principal_minor:number; quote:{total_minor:number; fee_minor:number}};
 type Plan = { id:number; title:string; kind:string; cancelled_at:string|null; installments:Installment[] };
 
 export default function ContributionSchedules({user, plans, today}:{user:{name:string}; today:string; plans:{data:Plan[]; prev_page_url:string|null; next_page_url:string|null}}) {
@@ -18,6 +18,7 @@ export default function ContributionSchedules({user, plans, today}:{user:{name:s
       <p className="my-2 text-sm">{plan.kind === 'monthly' ? t("Monthly schedule") : t("Weekly installments")} · {status(plan.cancelled_at ? 'cancelled' : plan.installments.every(i => i.status === 'confirmed') ? 'completed' : 'active')}</p>
       <ul className="divide-y">{plan.installments.map(item => <li className="py-2 text-sm" key={item.id}>
         <p>#{item.sequence} · {item.due_on} · {money(item.amount_minor, item.currency)} · {status(item.status)}</p>
+        {item.status === 'confirmed' && item.refunded_principal_minor > 0 && <p>{t("Partially refunded: {amount}. No new payment is due for this installment.", undefined, {amount:money(item.refunded_principal_minor,item.currency)})}</p>}
         {!plan.cancelled_at && item.due_on <= today && !['pending', 'confirmed', 'review_required'].includes(item.status) &&
           <TaskForm label={t("Pay {amount} in sandbox", undefined, {amount:money(item.quote.total_minor,item.currency)})} onSubmit={async () => {
             const result = await write<{status:string}>(`/contribution-schedules/${plan.id}/installments/${item.id}/pay`, {expected_total_minor:item.quote.total_minor});

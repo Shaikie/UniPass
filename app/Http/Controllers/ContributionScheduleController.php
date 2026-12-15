@@ -25,7 +25,9 @@ final class ContributionScheduleController extends Controller
             $plan->installments = DB::table('contribution_installments')->where([
                 'contribution_schedule_id' => $plan->id, 'organization_id' => $plan->organization_id,
             ])->orderBy('sequence')->get()->map(function ($item) use ($fees, $settings) {
-                $item->status = $this->latestAttempt($item)?->status ?? 'scheduled';
+                $attempt = $this->latestAttempt($item);
+                $item->status = $attempt?->status ?? 'scheduled';
+                $item->refunded_principal_minor = (int) ($attempt?->refunded_principal_minor ?? 0);
                 $item->quote = $fees->quote((int) $item->amount_minor, $settings);
 
                 return $item;
@@ -137,6 +139,6 @@ final class ContributionScheduleController extends Controller
         return DB::table('contribution_installment_attempts as a')
             ->join('contributions as c', fn ($join) => $join->on('c.id', '=', 'a.contribution_id')->on('c.organization_id', '=', 'a.organization_id'))
             ->where(['a.organization_id' => $item->organization_id, 'a.contribution_installment_id' => $item->id])
-            ->orderByDesc('a.id')->first(['a.id as attempt_id', 'c.status']);
+            ->orderByDesc('a.id')->first(['a.id as attempt_id', 'c.status', 'c.refunded_principal_minor']);
     }
 }

@@ -388,7 +388,7 @@ class PlatformController extends Controller
             ->selectSub(DB::table('refunds as r')->select('r.status')->whereColumn('r.payment_intent_id', 'p.id')
                 ->whereColumn('r.organization_id', 'p.organization_id')->latest('r.id')->limit(1), 'refund_status')
             ->selectRaw("p.amount_minor - COALESCE((SELECT SUM(r.amount_minor) FROM refunds r WHERE r.payment_intent_id = p.id AND r.organization_id = p.organization_id AND r.status = 'completed'), 0) AS refundable_minor")
-            ->selectRaw('CASE WHEN c.id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM contribution_installment_attempts a WHERE a.contribution_id = c.id) THEN 1 ELSE 0 END AS allows_partial')
+            ->selectRaw('CASE WHEN c.id IS NOT NULL THEN 1 ELSE 0 END AS allows_partial')
             ->selectRaw('COALESCE(e.title, campaign.title) as title')
             ->get();
 

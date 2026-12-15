@@ -1,4 +1,5 @@
 export const swahili: Readonly<Record<string, string>> = {
+  "Partially refunded: {amount}. No new payment is due for this installment.": "Sehemu imerejeshwa: {amount}. Hakuna malipo mapya yanayodaiwa kwa awamu hii.",
   "University onboarding": "Usajili wa chuo kikuu",
   "Request a university workspace": "Omba nafasi ya kazi ya chuo kikuu",
   "An operator confirms your authority with the institution before approving the request. This form does not grant access.": "Msimamizi atathibitisha na taasisi kuwa una mamlaka kabla ya kuidhinisha ombi. Fomu hii haikupi ufikiaji.",

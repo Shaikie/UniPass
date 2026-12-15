@@ -45,9 +45,9 @@ final class RefundPayment
             $completed = (int) (clone $previous)->where('status', 'completed')->sum('amount_minor');
             $remaining = $payment->amount_minor - $completed;
             $amount = $expectedAmount ?? $remaining;
-            $wholeOnly = $order !== null || DB::table('contribution_installment_attempts')->where('contribution_id', $contribution?->id)->exists();
+            $wholeOnly = $order !== null;
             if ($wholeOnly) {
-                abort_unless($expectedAmount === null || $expectedAmount === $payment->amount_minor, 422, 'Only the full amount can be requested for tickets or scheduled installments.');
+                abort_unless($expectedAmount === null || $expectedAmount === $payment->amount_minor, 422, 'Only the full amount can be requested for tickets.');
             }
             abort_if($requestKey !== null && $latest?->status === 'requested', 409, 'A refund request is already being handled.');
             if ($latest && ($latest->status === 'requested' || $remaining === 0 || ($requestKey === null && $wholeOnly))) {

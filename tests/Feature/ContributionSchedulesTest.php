@@ -1,5 +1,6 @@
 <?php
 
+use App\Domain\Organizations\PilotRoles;
 use App\Models\Campaign;
 use App\Models\Organization;
 use App\Models\User;
@@ -55,4 +56,44 @@ it('handles fixed monthly commitments and an async sandbox payment does not dupl
     $this->artisan('unipass:sandbox-expire-contributions')->assertSuccessful();
     $this->postJson($pay, ['expected_total_minor' => 2000])->assertCreated()->assertJsonPath('status', 'pending');
     $this->assertDatabaseCount('contributions', 2);
+});
+
+it('refunds part of one scheduled contribution without reopening it or affecting other installments', function () {
+    config(['unipass.payment_mode' => 'sandbox']);
+    $organization = Organization::create(['slug' => 'installment-refunds', 'name' => 'Refund college', 'type' => 'college']);
+    $campaign = Campaign::create(['organization_id' => $organization->id, 'title' => 'Installment refund fixture', 'status' => 'published', 'currency' => 'TZS']);
+    $owner = User::create(['name' => 'Donor', 'email' => 'donor@example.test', 'password' => 'fixture-password']);
+    $approver = User::create(['name' => 'Finance', 'email' => 'finance@example.test', 'password' => 'fixture-password']);
+    foreach ([$owner, $approver] as $user) {
+        DB::table('memberships')->insert(['organization_id' => $organization->id, 'user_id' => $user->id, 'status' => 'active']);
+        PilotRoles::grant((int) $organization->id, (int) $user->id, 'finance-approver');
+    }
+
+    $schedule = $this->actingAs($owner)->postJson("/api/campaigns/$campaign->id/schedules", [
+        'kind' => 'installments', 'count' => 2, 'amount_minor' => 2000, 'key' => 'schedule-refund',
+    ])->assertCreated()->json('id');
+    $item = DB::table('contribution_installments')->where('contribution_schedule_id', $schedule)->orderBy('sequence')->first();
+    $pay = "/contribution-schedules/$schedule/installments/$item->id/pay";
+    $this->postJson($pay, ['expected_total_minor' => 1000])->assertCreated();
+    $payment = DB::table('payment_intents')->first();
+    $request = "/api/payments/$payment->id/refund";
+    $key = ['Idempotency-Key' => 'refund-scheduled-1'];
+    $this->postJson($request, ['amount_minor' => 325])->assertUnprocessable();
+    $refund = $this->postJson($request, ['amount_minor' => 325], $key)->assertCreated()->json('id');
+    $this->postJson($request, ['amount_minor' => 325], $key)->assertCreated()->assertJsonPath('id', $refund);
+    $decision = "/api/refunds/$refund/decision";
+    $this->postJson($decision, ['decision' => 'approved'])->assertForbidden();
+    $this->actingAs($approver)->postJson($decision, ['decision' => 'approved'])->assertOk()->assertJsonPath('status', 'completed');
+    $this->postJson($decision, ['decision' => 'approved'])->assertOk();
+    $this->assertDatabaseHas('contributions', ['id' => $payment->contribution_id, 'refunded_principal_minor' => 325, 'status' => 'confirmed']);
+    $this->actingAs($owner)->withoutVite()->get('/contribution-schedules')->assertInertia(fn (AssertableInertia $p) => $p
+        ->where('plans.data.0.installments.0.status', 'confirmed')
+        ->where('plans.data.0.installments.0.refunded_principal_minor', 325)
+        ->where('plans.data.0.installments.1.status', 'scheduled')
+        ->where('plans.data.0.installments.1.refunded_principal_minor', 0));
+    $this->get('/wallet')->assertInertia(fn (AssertableInertia $p) => $p->where('payments.0.refundable_minor', fn ($amount) => (int) $amount === 675)->where('payments.0.allows_partial', fn ($allowed) => (int) $allowed === 1));
+    $this->postJson($request, ['amount_minor' => 676], ['Idempotency-Key' => 'too-much-installment'])->assertUnprocessable();
+    $this->postJson($pay, ['expected_total_minor' => 1000])->assertOk()->assertJsonPath('status', 'confirmed');
+    $this->assertDatabaseCount('contributions', 1);
+    $this->assertDatabaseCount('contribution_installment_attempts', 1);
 });
