@@ -1,7 +1,7 @@
 import { useRef, useState } from 'react';
 import { Head, Link, router } from '@inertiajs/react';
 import QRCode from 'qrcode';
-import { QuoteSummary } from '../components/Checkout';
+import { PromoForm, QuoteSummary, type PromoPreview } from '../components/Checkout';
 import type { CheckoutQuote } from '../fees';
 import PortalLayout from '../components/PortalLayout';
 import { Input, TaskForm, button, panel } from '../components/TaskForm';
@@ -50,10 +50,13 @@ function TicketCard({ ticket }: {ticket:Ticket}) {
 
 function HeldTicket({ hold }: {hold:Hold}) {
   const key = useRef<string | undefined>(undefined);
-  return <div className={panel}><h3 className="font-bold">{hold.title} · {hold.name}</h3><p className="my-2 text-sm">{hold.quantity} ticket(s). Expires {dateInDar(hold.expires_at)}.</p><QuoteSummary quote={hold.quote} currency={hold.currency}/>
+  const [promo, setPromo] = useState<PromoPreview>();
+  return <div className={panel}><h3 className="font-bold">{hold.title} · {hold.name}</h3><p className="my-2 text-sm">{hold.quantity} ticket(s). Expires {dateInDar(hold.expires_at)}.</p>{!promo && <QuoteSummary quote={hold.quote} currency={hold.currency}/>}
+    <PromoForm categoryId={hold.ticket_category_id} quantity={hold.quantity} onChange={value => {setPromo(value); key.current = undefined;}}/>
+    {promo && <p>Promo total: {money(promo.total_minor, promo.currency)}</p>}
     <TaskForm label="Complete sandbox checkout" onSubmit={async () => {
       key.current ??= newKey();
-      const order = await write<{status:string}>(`/api/ticket-categories/${hold.ticket_category_id}/purchase`, { quantity:hold.quantity, hold_key:hold.hold_key, expected_total_minor:hold.quote.total_minor }, 'POST', key.current);
+      const order = await write<{status:string}>(`/api/ticket-categories/${hold.ticket_category_id}/purchase`, { quantity:hold.quantity, hold_key:hold.hold_key, expected_total_minor:promo?.total_minor ?? hold.quote.total_minor, ...(promo ? {promo_code:promo.code} : {}) }, 'POST', key.current);
       router.reload();
       return order.status === 'pending' ? 'Payment pending. Refresh your wallet for updates.' : 'Ticket ready in your wallet.';
     }} />

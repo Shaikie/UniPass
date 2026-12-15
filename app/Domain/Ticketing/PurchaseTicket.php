@@ -2,7 +2,6 @@
 
 namespace App\Domain\Ticketing;
 
-use App\Domain\Fees\CheckoutFees;
 use App\Domain\Payments\PaymentGateway;
 use App\Models\Order;
 use App\Models\OrderItem;
@@ -13,15 +12,18 @@ use Illuminate\Support\Str;
 
 final class PurchaseTicket
 {
-    public function __construct(private CheckoutFees $fees, private PaymentGateway $gateway, private CompleteTicketPayment $complete) {}
+    public function __construct(private TicketPromotions $promotions, private PaymentGateway $gateway, private CompleteTicketPayment $complete) {}
 
-    public function execute(int $userId, TicketCategory $category, int $quantity, string $idempotencyKey, ?string $holdKey = null, ?string $seatKey = null, ?int $quotedTotal = null): Order
+    public function execute(int $userId, TicketCategory $category, int $quantity, string $idempotencyKey, ?string $holdKey = null, ?string $seatKey = null, ?int $quotedTotal = null, ?string $promoCode = null): Order
     {
         if ($quantity < 1 || $quantity > $category->per_order_limit) {
             throw new \InvalidArgumentException('Invalid quantity.');
         }
 
-        return DB::transaction(function () use ($userId, $category, $quantity, $idempotencyKey, $holdKey, $seatKey, $quotedTotal) {
+        $promoCode = $promoCode === null ? null : strtoupper($promoCode);
+        abort_if($promoCode !== null && $quotedTotal === null, 422, 'Preview the discounted total first.');
+
+        return DB::transaction(function () use ($userId, $category, $quantity, $idempotencyKey, $holdKey, $seatKey, $quotedTotal, $promoCode) {
             $category = TicketCategory::query()->whereKey($category->id)->lockForUpdate()->firstOrFail();
             $event = $category->event;
             $idempotencyKey = hash('sha256', 'ticket:'.($event?->organization_id ?? 0).":$userId:$idempotencyKey");
@@ -30,7 +32,7 @@ final class PurchaseTicket
                 $order = Order::query()->where('user_id', $userId)->with(['items', 'tickets'])->findOrFail($existing->order_id);
                 $item = $order->items->first();
                 abort_unless($item && (int) $item->ticket_category_id === (int) $category->id && (int) $item->quantity === $quantity && ($existing->metadata['seat_hold_key'] ?? null) === $seatKey
-                    && ($quotedTotal === null || $order->total_minor === $quotedTotal), 409, 'This checkout has already been used for a different order.');
+                    && ($existing->metadata['promo_code'] ?? null) === $promoCode && ($quotedTotal === null || $order->total_minor === $quotedTotal), 409, 'This checkout has already been used for a different order.');
 
                 return $order;
             }
@@ -59,13 +61,20 @@ final class PurchaseTicket
             if (! $category->active || ($category->sales_start && now()->isBefore($category->sales_start)) || ($category->sales_end && now()->isAfter($category->sales_end)) || $category->sold + $held + $quantity > $category->inventory) {
                 abort(409, 'Tickets are unavailable.');
             }
-            $subtotal = $category->price_minor * $quantity;
-            $quote = $this->fees->quote($subtotal, $this->fees->settings((int) $event->organization_id, 'ticket', $event->fee_type));
+            $quote = $this->promotions->quote($category, $quantity, $promoCode, true);
+            $subtotal = $quote['principal_minor'];
             abort_unless($quotedTotal === null || $quotedTotal === $quote['total_minor'], 409, 'The checkout total changed. Refresh and review the new total.');
             $fee = $quote['fee_minor'];
             $order = Order::create(['organization_id' => $event->organization_id, 'event_id' => $event->id, 'user_id' => $userId, 'public_id' => (string) Str::ulid(), 'status' => 'pending', 'subtotal_minor' => $subtotal, 'fee_minor' => $fee, 'total_minor' => $quote['total_minor'], 'currency' => $category->currency]);
             OrderItem::create(['order_id' => $order->id, 'ticket_category_id' => $category->id, 'quantity' => $quantity, 'unit_price_minor' => $category->price_minor, 'total_minor' => $subtotal]);
-            $payment = PaymentIntent::create(['organization_id' => $event->organization_id, 'order_id' => $order->id, 'idempotency_key' => $idempotencyKey, 'provider' => 'sandbox', 'status' => 'pending', 'amount_minor' => $order->total_minor, 'fee_minor' => $fee, 'net_minor' => $quote['net_minor'], 'currency' => $category->currency, 'metadata' => ['seat_hold_key' => $seatKey, 'checkout_quote' => $quote]]);
+            if ($quote['promo_id'] !== null) {
+                DB::table('ticket_promo_redemptions')->insert([
+                    'ticket_promotion_id' => $quote['promo_id'], 'order_id' => $order->id,
+                    'organization_id' => $order->organization_id, 'discount_minor' => $quote['discount_minor'],
+                    'created_at' => now(), 'updated_at' => now(),
+                ]);
+            }
+            $payment = PaymentIntent::create(['organization_id' => $event->organization_id, 'order_id' => $order->id, 'idempotency_key' => $idempotencyKey, 'provider' => 'sandbox', 'status' => 'pending', 'amount_minor' => $order->total_minor, 'fee_minor' => $fee, 'net_minor' => $quote['net_minor'], 'currency' => $category->currency, 'metadata' => ['seat_hold_key' => $seatKey, 'promo_code' => $promoCode, 'checkout_quote' => $quote]]);
             $result = $this->gateway->initiate($payment->amount_minor, $payment->currency, $idempotencyKey);
             if ($order->total_minor > 0 && config('unipass.sandbox_async_tickets') && app()->environment(['local', 'testing'])) {
                 $expiry = now()->addMinutes(10)->min($event->ends_at);

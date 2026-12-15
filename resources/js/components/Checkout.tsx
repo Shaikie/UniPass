@@ -31,10 +31,31 @@ function Waitlist({ category }: {category:Category}) {
     {claimed && <Link className="mt-2 inline-block text-teal-800 underline" href="/wallet">Open ticket wallet</Link>}
   </details>;
 }
+export type PromoPreview = { code:string; quantity:number; total_minor:number; discount_minor:number; fee_minor:number; currency:string };
+export function PromoForm({categoryId, quantity, onChange}: {categoryId:number; quantity:number; onChange:(value:PromoPreview|undefined)=>void}) {
+  const [code, setCode] = useState('');
+  return <details className="my-2"><summary className="cursor-pointer text-sm">Have a promo code?</summary>
+    <TaskForm label="Preview promo total" reset={false} onSubmit={async () => {
+      onChange(undefined);
+      const normalized = code.trim().toUpperCase();
+      const value = await write<Omit<PromoPreview, 'code'|'quantity'>>(`/api/ticket-categories/${categoryId}/promo-quote`, {code:normalized,quantity});
+      onChange({...value, code:normalized, quantity});
+      return `Discount ${money(value.discount_minor, value.currency)}. Fee ${money(value.fee_minor, value.currency)}. Total ${money(value.total_minor, value.currency)}.`;
+    }}>
+      <label className="block text-sm">Promo code<input value={code} onChange={e => {setCode(e.target.value); onChange(undefined);}} required maxLength={32} className={field}/></label>
+    </TaskForm>
+  </details>;
+}
+
 export function Buy({ category, signedIn, seatedEvent, rule }: {category:Category; signedIn:boolean; seatedEvent?:number;rule?:FeeRule}) {
   const key = useRef<{value:string; body:string} | undefined>(undefined);
   const [result, setResult] = useState('');
   const [visibleQty, setVisibleQty] = useState(1);
+  const [promo, setPromo] = useState<PromoPreview>();
+  const activePromo = promo?.quantity === (seatedEvent ? 1 : visibleQty) ? promo : undefined;
+  const pricing = (quantity:number) => activePromo?.quantity === quantity
+    ? {promo_code:activePromo.code, expected_total_minor:activePromo.total_minor}
+    : {expected_total_minor:quote(quantity).total_minor};
   const quote = (qty:number) => quoteCheckout(Number(category.price_minor) * qty, rule);
   const [seats, setSeats] = useState<{id:number;label:string}[]>();
   const [loading, setLoading] = useState(false);
@@ -52,7 +73,9 @@ export function Buy({ category, signedIn, seatedEvent, rule }: {category:Categor
   const remaining = Math.max(0, Number(category.inventory) - Number(category.sold));
   return <div className="rounded-xl border border-slate-300 bg-white p-3 text-slate-900">
     <p className="mb-2 flex justify-between gap-3 text-sm font-semibold"><span>{category.name}</span><span>{money(category.price_minor,category.currency)}</span></p>
-    {remaining > 0 && <QuoteSummary quote={quote(seatedEvent ? 1 : visibleQty)} currency={category.currency}/>}
+    {signedIn && remaining > 0 && <PromoForm key={visibleQty} categoryId={category.id} quantity={seatedEvent ? 1 : visibleQty} onChange={setPromo}/>}
+    {remaining > 0 && activePromo && <p className="my-2 text-sm font-semibold">Total with {activePromo.code}: {money(activePromo.total_minor, activePromo.currency)}</p>}
+    {remaining > 0 && !activePromo && <QuoteSummary quote={quote(seatedEvent ? 1 : visibleQty)} currency={category.currency}/>}
     {remaining < 1 ? <p className="text-sm">Sold out</p> : !signedIn ? <Link href="/login" className="text-sm font-semibold text-teal-800 underline">Sign in for tickets</Link> :
       seatedEvent ? <>
         <p className="text-sm">One seat per checkout.</p>
@@ -65,8 +88,9 @@ export function Buy({ category, signedIn, seatedEvent, rule }: {category:Categor
             seatHold.current = {id,key:held.hold_key};
             key.current = undefined;
           }
-          key.current ??= {value:newKey(),body:`${id}`};
-          const order = await write<{status:string}>(`/api/ticket-categories/${category.id}/purchase`,{quantity:1,seat_hold_key:seatHold.current.key,expected_total_minor:quote(1).total_minor},'POST',key.current.value);
+          const body = `${id}:${JSON.stringify(pricing(1))}`;
+          if (key.current?.body !== body) key.current = {value:newKey(),body};
+          const order = await write<{status:string}>(`/api/ticket-categories/${category.id}/purchase`,{quantity:1,seat_hold_key:seatHold.current.key,...pricing(1)},'POST',key.current.value);
           setSeats(seats.filter(seat => seat.id !== id));
           seatHold.current = undefined; key.current = undefined; setResult('purchase');
           return order.status === 'pending' ? 'Seat held while sandbox payment is pending. No money was charged.' : 'Seat booked. No money was charged.';
@@ -74,14 +98,14 @@ export function Buy({ category, signedIn, seatedEvent, rule }: {category:Categor
       </> : <TaskForm label="Get sandbox ticket" onSubmit={async data => {
         const quantity = Number(data.get('quantity'));
         const action = data.has('hold') ? 'reserve' : 'purchase';
-        const body = `${quantity}:${action}`;
+        const body = `${quantity}:${action}:${JSON.stringify(pricing(quantity))}`;
         if (key.current?.body !== body) key.current = {value:newKey(), body};
-        const result = await write<{status:string}>(`/api/ticket-categories/${category.id}/${action}`,action === 'purchase' ? {quantity,expected_total_minor:quote(quantity).total_minor} : {quantity},'POST',key.current.value);
+        const result = await write<{status:string}>(`/api/ticket-categories/${category.id}/${action}`,action === 'purchase' ? {quantity,...pricing(quantity)} : {quantity},'POST',key.current.value);
         key.current = undefined;
         setResult(action);
         return action === 'reserve' ? 'Held for 10 minutes.' : result.status === 'pending' ? 'Payment pending. Check your ticket wallet for updates.' : 'Checkout complete. No money was charged.';
       }}>
-        <label className="block text-sm">Quantity<input type="number" min="1" max={Math.min(remaining, category.per_order_limit)} name="quantity" value={visibleQty || ''} onChange={event => setVisibleQty(Number(event.currentTarget.value))} className={field} required /></label>
+        <label className="block text-sm">Quantity<input type="number" min="1" max={Math.min(remaining, category.per_order_limit)} name="quantity" value={visibleQty || ''} onChange={event => {setVisibleQty(Number(event.currentTarget.value)); setPromo(undefined);}} className={field} required /></label>
         <label className="flex items-center gap-2 text-sm"><input type="checkbox" name="hold"/> Hold for 10 minutes instead</label>
       </TaskForm>}
     {signedIn && !seatedEvent && <Waitlist category={category} />}

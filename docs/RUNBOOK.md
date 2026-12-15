@@ -123,3 +123,16 @@ streams instead of buffering the report (PDF limit: 1,000 rows; XLSX: 5,000
 rows, including headers). Late sandbox compensation is shown separately
 from refunds of booked proceeds. The buyer's wallet offers PDF sandbox
 receipts for confirmed or refunded payments; these never represent real money.
+
+
+### Ticket promotions
+
+Organizers can create and disable an event-specific promotion under Event
+Management. Use basis points (2,500 means 25%), a start and expiration time
+in EAT, and an order quota. Members preview the discount and final sandbox
+total before paying. Fees apply to the discounted subtotal. The server
+rechecks eligibility, quota and the expected amount inside checkout. Pending
+checkouts reserve quota only until their deadline; confirmed and subsequently
+refunded orders count toward the quota. Existing started checkouts retain their
+verified price when the promotion is disabled. Promotions are sandbox ticket
+discounts only and do not affect campaign contributions.

@@ -16,6 +16,7 @@ use App\Http\Controllers\SandboxWebhookController;
 use App\Http\Controllers\StaffController;
 use App\Http\Controllers\TicketTransferController;
 use App\Http\Controllers\TicketWaitlistController;
+use App\Http\Controllers\TicketPromotionController;
 use App\Http\Controllers\WorkspaceController;
 use Illuminate\Support\Facades\Route;
 
@@ -138,3 +139,5 @@ Route::get('/wallet/transfers', [TicketTransferController::class, 'index'])->mid
 Route::post('/api/tickets/{ticket}/transfers', [TicketTransferController::class, 'store'])->middleware(['auth', 'throttle:checkout']);
 Route::post('/api/ticket-transfers/{transfer}/decision', [TicketTransferController::class, 'update'])->middleware(['auth', 'throttle:checkout']);
 Route::post('/api/ticket-categories/{category}/waitlist', TicketWaitlistController::class)->middleware(['auth', 'throttle:checkout']);
+Route::post('/api/ticket-categories/{category}/promo-quote', [TicketPromotionController::class, 'quote'])->middleware(['auth', 'throttle:checkout']);
+Route::post('/api/events/{event}/promotions', [TicketPromotionController::class, 'manage'])->middleware(['auth', 'throttle:checkout']);

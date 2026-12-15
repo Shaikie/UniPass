@@ -159,11 +159,11 @@ class PlatformController extends Controller
         abort_unless(Auth::check(), 401);
         $category->loadMissing('event');
         abort_unless($category->event && DB::table('memberships')->where('organization_id', $category->event->organization_id)->where('user_id', Auth::id())->where('status', 'active')->exists(), 403);
-        $data = $request->validate(['quantity' => 'required|integer|min:1|max:50', 'hold_key' => 'nullable|string|max:40', 'seat_hold_key' => 'nullable|string|max:40', 'expected_total_minor' => 'sometimes|integer|min:0|max:10000000000']);
+        $data = $request->validate(['quantity' => 'required|integer|min:1|max:50', 'hold_key' => 'nullable|string|max:40', 'seat_hold_key' => 'nullable|string|max:40', 'promo_code' => 'nullable|string|regex:/^[a-zA-Z0-9_-]{3,32}$/D', 'expected_total_minor' => 'sometimes|integer|min:0|max:10000000000']);
         $key = $request->header('Idempotency-Key') ?: $request->input('idempotency_key');
         abort_if(! is_string($key) || $key === '' || strlen($key) > 120, 422, 'Idempotency-Key is required.');
 
-        $order = $purchase->execute((int) Auth::id(), $category, (int) $data['quantity'], $key, $data['hold_key'] ?? null, $data['seat_hold_key'] ?? null, $data['expected_total_minor'] ?? null);
+        $order = $purchase->execute((int) Auth::id(), $category, (int) $data['quantity'], $key, $data['hold_key'] ?? null, $data['seat_hold_key'] ?? null, $data['expected_total_minor'] ?? null, $data['promo_code'] ?? null);
 
         return response()->json($order, $order->status === 'pending' ? 202 : 201);
     }

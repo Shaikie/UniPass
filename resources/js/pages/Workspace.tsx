@@ -46,6 +46,19 @@ function EventEditor({event, moderation}: {event:Event; moderation:boolean}) {
         <TaskForm label="Add ticket category" onSubmit={data => save(`/api/events/${event.id}/ticket-categories`, {name:value(data,'name'), price_minor:number(data,'price_minor'), inventory:number(data,'inventory'), per_order_limit:number(data,'per_order_limit')}, 'Category added.')}>
           <Input name="name" label="Category name" /><Input name="price_minor" label="Price (TZS)" type="number" min={0}/><Input name="inventory" label="Inventory" type="number" min={1}/><Input name="per_order_limit" label="Limit per order" type="number" min={1} value={4}/>
         </TaskForm>
+        <details><summary className="cursor-pointer text-sm font-semibold">Manage ticket promo codes</summary>
+          <TaskForm label="Create promo code" onSubmit={data => save(`/api/events/${event.id}/promotions`, {
+            operation:'create',code:value(data,'code'),basis_points:number(data,'basis_points'),max_orders:number(data,'max_orders'),
+            starts_at:cutoff(data,'starts_at'),expires_at:cutoff(data,'expires_at'),
+          }, 'Promo code created.')}>
+            <Input name="code" label="Promo code"/><Input name="basis_points" label="Discount (100 basis points = 1%)" type="number" min={1}/>
+            <Input name="max_orders" label="Maximum orders" type="number" min={1}/>
+            <Input name="starts_at" label="Starts (EAT)" type="datetime-local"/><Input name="expires_at" label="Expires (EAT)" type="datetime-local"/>
+          </TaskForm>
+          <TaskForm label="Disable promo code" onSubmit={data => save(`/api/events/${event.id}/promotions`, {operation:'disable',code:value(data,'code')}, 'Promo code disabled.')}>
+            <Input name="code" label="Code to disable"/>
+          </TaskForm>
+        </details>
         {Number(event.event_seats_count ?? 0) > 0 && <p className="text-sm">{event.event_seats_count} assigned seats</p>}
         {event.status === 'draft' && !event.event_seats_count && <details><summary className="cursor-pointer text-sm font-semibold">Add optional assigned seating</summary><TaskForm label="Create numbered seats" onSubmit={data => save(`/api/events/${event.id}/seating`, {count:number(data,'count')}, 'Seating layout created.')}><Input name="count" label="Number of seats (up to 200)" type="number" min={1}/></TaskForm></details>}
         {event.status === 'draft' && <TaskForm label={moderation ? "Submit for review" : "Publish event"} onSubmit={() => save(`/api/events/${event.id}/publish`, {}, moderation ? "Sent for independent review." : "Event published.")} />}
