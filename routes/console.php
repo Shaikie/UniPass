@@ -5,6 +5,7 @@ use App\Domain\Ledger\VerifyLedger;
 use App\Domain\Organizations\ManageInstitutions;
 use App\Domain\Organizations\PilotRoles;
 use App\Domain\Partners\PartnerKeys;
+use App\Domain\Payments\ReconcileStatement;
 use App\Domain\Payments\SandboxContributionEvents;
 use App\Domain\Payments\SandboxTicketEvents;
 use App\Domain\Payments\VerifyPaymentRecords;
@@ -199,3 +200,38 @@ Artisan::command('unipass:sandbox-expire-tickets', function () {
 })->purpose('Release allocations for unconfirmed sandbox ticket payments');
 
 Schedule::command('unipass:sandbox-expire-tickets')->everyMinute()->withoutOverlapping();
+
+Artisan::command('unipass:reconcile-statement {organization} {provider} {from} {to} {statement}', function () {
+    $org = Organization::query()->where('slug', $this->argument('organization'))->value('id');
+    $file = $this->argument('statement');
+    if (! $org || ! is_file($file) || ! is_readable($file) || filesize($file) > 3_000_000) {
+        $this->error('Use a known organization and a readable local CSV file of at most 3 MB.');
+
+        return 2;
+    }
+    $stream = fopen($file, 'rb');
+    if (! $stream) {
+        $this->error('Could not open the statement.');
+
+        return 2;
+    }
+    try {
+        $report = app(ReconcileStatement::class)->compare((int) $org, $this->argument('provider'), $this->argument('from'), $this->argument('to'), $stream);
+    } catch (ValidationException $e) {
+        $this->error($e->getMessage());
+
+        return 2;
+    } finally {
+        fclose($stream);
+    }
+    $this->info(sprintf('%d matched / %d local entries / %d statement rows.', $report['matched'], $report['expected'], $report['rows']));
+    if ($report['issues'] !== []) {
+        $this->error(count($report['issues']).' discrepancies (up to 100 shown). No records changed.');
+        $this->table(['CSV row', 'Local payment ID', 'Issue'], array_slice($report['issues'], 0, 100));
+
+        return 1;
+    }
+    $this->line('The supplied statement agrees with recorded payments. No transfer or ledger entry was made.');
+
+    return 0;
+})->purpose('Compare a normalized provider statement to one tenant without changing financial data');

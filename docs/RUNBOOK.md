@@ -67,3 +67,23 @@ successful callback qualifies. Approval uses the sandbox gateway and never
 restores expired inventory, fulfills the old order, or posts an organizer
 ledger reversal (no original proceeds were posted). The decision and its
 reason are kept in the audit trail. This procedure cannot refund real funds.
+
+### Compare a provider statement without live keys
+
+Normalize a provider-owned settlement extract to the CSV header
+`kind,reference,amount_minor,currency,provider_fee_minor`. Use positive charge
+or refund amounts in whole minor units, with a charge or refund reference from
+the provider and zero refund fee until separate refund costs are supported.
+Include entries from the named provider for a single tenant and inclusive EAT
+date range. Run:
+
+```sh
+php artisan unipass:reconcile-statement coict sandbox 2026-12-15 2026-12-15 /restricted/statement.csv
+```
+
+Use a protected local file rather than attaching real records to an issue.
+Exit 0 means the supplied records match, 1 means differences need review, and 2
+means the input is invalid or late payment review is still open. No transfer,
+provider API call, settlement mark, or ledger posting occurs. Run the separate
+ledger integrity check, review exceptions, and verify bank settlement with the
+approved provider before marking anything paid out.

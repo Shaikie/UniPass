@@ -1,0 +1,134 @@
+<?php
+
+namespace App\Domain\Payments;
+
+use Carbon\CarbonImmutable;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
+
+final class ReconcileStatement
+{
+    public const HEADER = ['kind', 'reference', 'amount_minor', 'currency', 'provider_fee_minor'];
+
+    /** @param resource $stream A normalized statement already obtained by the operator. */
+    public function compare(int $organization, string $provider, string $from, string $to, $stream): array
+    {
+        $start = $this->date($from);
+        $end = $this->date($to);
+        if ($end->lessThan($start) || $start->diffInDays($end) > 30 || ! preg_match('/^[a-z][a-z0-9_-]{1,29}$/D', $provider)) {
+            $this->invalid('Use a valid provider code and a date range of at most 31 days.');
+        }
+        $range = [$start->utc()->toDateTimeString(), $end->addDay()->utc()->subSecond()->toDateTimeString()];
+        $expected = DB::transaction(fn () => $this->expected($organization, $provider, $range));
+        if (fgetcsv($stream, 2048, ',', '"', '') !== self::HEADER) {
+            $this->invalid('Invalid statement header. Use the documented normalized CSV format.');
+        }
+        $rows = 0;
+        $matched = 0;
+        $issues = [];
+        $seen = [];
+        while (($row = fgetcsv($stream, 2048, ',', '"', '')) !== false) {
+            $rows++;
+            if ($rows > 10000) {
+                $this->invalid('Use no more than 10,000 statement rows per report.');
+            }
+            if (count($row) !== 5 || ! in_array($row[0], ['charge', 'refund'], true)
+                || ! preg_match('/^[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,119}$/D', (string) $row[1])
+                || ! preg_match('/^[A-Z]{3}$/D', (string) $row[3])) {
+                $this->invalid('Invalid data at CSV row '.($rows + 1).'.');
+            }
+            [$kind, $ref, $amount, $currency, $cost] = $row;
+            $amount = $this->minor($amount, $rows + 1);
+            $cost = $this->minor($cost, $rows + 1);
+            if ($amount < 1 || $cost > $amount) {
+                $this->invalid('Invalid amount or fee at CSV row '.($rows + 1).'.');
+            }
+            $key = $kind.':'.$ref;
+            if (isset($seen[$key])) {
+                $issues[] = ['row' => $rows + 1, 'payment' => null, 'issue' => 'duplicate_statement_entry'];
+
+                continue;
+            }
+            $seen[$key] = true;
+            $local = $expected[$key] ?? null;
+            if (! $local) {
+                $issues[] = ['row' => $rows + 1, 'payment' => null, 'issue' => 'missing_local_entry'];
+            } elseif ($local['amount'] !== $amount || $local['currency'] !== $currency || $local['cost'] !== $cost) {
+                $issues[] = ['row' => $rows + 1, 'payment' => $local['payment'], 'issue' => 'amount_currency_or_fee_mismatch'];
+            } else {
+                $matched++;
+            }
+        }
+        foreach ($expected as $key => $entry) {
+            if (! isset($seen[$key])) {
+                $issues[] = ['row' => null, 'payment' => $entry['payment'], 'issue' => 'missing_statement_entry'];
+            }
+        }
+
+        return ['rows' => $rows, 'expected' => count($expected), 'matched' => $matched, 'issues' => $issues];
+    }
+
+    private function expected(int $organization, string $provider, array $range): array
+    {
+        $entries = [];
+        $add = function (string $kind, ?string $reference, int $payment, int $amount, string $currency, int $cost) use (&$entries) {
+            $key = $kind.':'.$reference;
+            if (! $reference || isset($entries[$key]) || count($entries) >= 10000) {
+                $this->invalid('A local reference is missing or duplicated, or the local window exceeds 10,000 entries.');
+            }
+            $entries[$key] = compact('payment', 'amount', 'currency', 'cost');
+        };
+        $base = fn () => DB::table('payment_intents as p')->where('p.organization_id', $organization)->where('p.provider', $provider);
+        $confirmed = $base()->whereIn('p.status', ['confirmed', 'refunded'])->where('p.amount_minor', '>', 0)
+            ->whereRaw('COALESCE(p.confirmed_at, p.created_at) BETWEEN ? AND ?', $range)
+            ->get(['p.id', 'p.provider_reference', 'p.amount_minor', 'p.currency', 'p.provider_cost_minor']);
+        foreach ($confirmed as $p) {
+            $add('charge', $p->provider_reference, (int) $p->id, (int) $p->amount_minor, $p->currency, (int) $p->provider_cost_minor);
+        }
+        $late = $base()->whereIn('p.status', ['review_required', 'compensated'])->where('p.amount_minor', '>', 0)
+            ->whereRaw("(SELECT MIN(e.received_at) FROM payment_events e WHERE e.payment_intent_id = p.id AND e.event_type = 'payment.confirmed') BETWEEN ? AND ?", $range)
+            ->get(['p.id', 'p.provider_reference', 'p.amount_minor', 'p.currency', 'p.provider_cost_minor', 'p.status']);
+        foreach ($late as $p) {
+            if ($p->status === 'review_required') {
+                $this->invalid('Resolve late payment #'.$p->id.' in the finance workspace before reconciling this window.');
+            }
+            $add('charge', $p->provider_reference, (int) $p->id, (int) $p->amount_minor, $p->currency, (int) $p->provider_cost_minor);
+        }
+        $refunded = $base()->join('refunds as r', fn ($q) => $q->on('r.payment_intent_id', '=', 'p.id')->on('r.organization_id', '=', 'p.organization_id'))
+            ->whereIn('p.status', ['refunded', 'compensated'])->where('r.status', 'completed')->whereBetween('r.decided_at', $range)
+            ->get(['p.id', 'p.metadata', 'r.amount_minor', 'r.currency']);
+        foreach ($refunded as $r) {
+            $data = json_decode($r->metadata ?? '{}', true);
+            // Refund cost is currently zero in the normalized contract, until tracked separately per provider.
+            $add('refund', $data['refund_reference'] ?? null, (int) $r->id, (int) $r->amount_minor, $r->currency, 0);
+        }
+
+        return $entries;
+    }
+
+    private function date(string $value): CarbonImmutable
+    {
+        try {
+            $date = CarbonImmutable::createFromFormat('!Y-m-d', $value, 'Africa/Dar_es_Salaam');
+            if ($date && $date->toDateString() === $value) {
+                return $date;
+            }
+        } catch (\InvalidArgumentException) {
+        }
+        $this->invalid('Dates must be valid YYYY-MM-DD values in East Africa Time.');
+    }
+
+    private function minor(?string $value, int $row): int
+    {
+        if ($value === null || ! preg_match('/^(0|[1-9][0-9]{0,14})$/D', $value)) {
+            $this->invalid("Use non-negative whole minor units at CSV row $row.");
+        }
+
+        return (int) $value;
+    }
+
+    private function invalid(string $message): never
+    {
+        throw ValidationException::withMessages(['statement' => $message]);
+    }
+}
