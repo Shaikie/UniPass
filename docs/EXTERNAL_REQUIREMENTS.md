@@ -13,8 +13,26 @@ Do not put keys, passwords, real student details or payment data in commits or i
 
 No external service is required to run the sandbox. Use institutional authorization and test data for validation.
 
-The `PaymentGateway` contract separates provider initiation, confirmation, refund and signature verification. Only the sandbox adapter is bound today. The optional `UNIPASS_SANDBOX_WEBHOOK_SECRET` configures signed contribution events in the local/test simulator; it is not a live provider key. Live provider settlement and webhook contracts are not wired.
+The `PaymentGateway` contract separates provider initiation, confirmation, refund and signature verification. Only the sandbox adapter is bound today. The optional `UNIPASS_SANDBOX_WEBHOOK_SECRET` configures signed contribution and ticket events in the local/test simulator; it is not a live provider key. Live provider settlement and webhook contracts are not wired.
 
 ### Optional Google sign-in
 
 Configure **GOOGLE_OAUTH_CLIENT_ID**, **GOOGLE_OAUTH_CLIENT_SECRET**, and **GOOGLE_OAUTH_REDIRECT_URI** only if the institution approves Google sign-in. Register the exact HTTPS callback ending in **/oauth/google/callback** in the Google project. Leave all three empty to disable the sign-in option. Existing users must explicitly link the Google identity matching their verified UniPass email using their current UniPass password. The app never auto-links by email and still requires a second factor for users who enrolled it. Sandbox tests mock Google; credentials and a live provider test are required before declaring this integration verified.
+
+### Delayed sandbox ticket payments
+
+Set `UNIPASS_SANDBOX_ASYNC_TICKETS=true` and provide a local-only
+`UNIPASS_SANDBOX_WEBHOOK_SECRET` in a development or test environment using
+`UNIPASS_PAYMENT_MODE=sandbox`. Paid ticket orders start pending. They hold
+inventory, and any selected seat, for up to ten minutes. Free orders still
+complete immediately. The simulator accepts signed `payment.confirmed` and
+`payment.failed` events at `POST /api/sandbox/webhooks/tickets`. As with the
+contribution simulator, sign the timestamp, a dot, and the exact request body;
+send the hex HMAC-SHA256 in `X-UniPass-Signature` and the Unix seconds in
+`X-UniPass-Timestamp`. The signed event contains `id`, `type`, `reference`,
+`currency` and integer `amount_minor`. Use a unique event ID per event and the
+persisted sandbox reference from the test database. A delayed success after
+expiry or failure goes to review and never issues tickets or posts funds.
+The expiry command is scheduled each minute and can be run manually with
+`php artisan unipass:sandbox-expire-tickets`. The wallet displays pending and
+unresolved orders. This simulator does not connect to a live provider.

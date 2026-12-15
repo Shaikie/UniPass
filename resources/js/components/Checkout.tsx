@@ -47,20 +47,20 @@ export function Buy({ category, signedIn, seatedEvent, rule }: {category:Categor
             key.current = undefined;
           }
           key.current ??= {value:newKey(),body:`${id}`};
-          await write(`/api/ticket-categories/${category.id}/purchase`,{quantity:1,seat_hold_key:seatHold.current.key,expected_total_minor:quote(1).total_minor},'POST',key.current.value);
+          const order = await write<{status:string}>(`/api/ticket-categories/${category.id}/purchase`,{quantity:1,seat_hold_key:seatHold.current.key,expected_total_minor:quote(1).total_minor},'POST',key.current.value);
           setSeats(seats.filter(seat => seat.id !== id));
           seatHold.current = undefined; key.current = undefined; setResult('purchase');
-          return 'Seat booked. No money was charged.';
+          return order.status === 'pending' ? 'Seat held while sandbox payment is pending. No money was charged.' : 'Seat booked. No money was charged.';
         }}><label className="block text-sm">Seat<select name="seat_id" required className={field}>{seats.map(seat => <option key={seat.id} value={seat.id}>{seat.label}</option>)}</select></label></TaskForm> : <p>No seats available.</p>)}
       </> : <TaskForm label="Get sandbox ticket" onSubmit={async data => {
         const quantity = Number(data.get('quantity'));
         const action = data.has('hold') ? 'reserve' : 'purchase';
         const body = `${quantity}:${action}`;
         if (key.current?.body !== body) key.current = {value:newKey(), body};
-        await write(`/api/ticket-categories/${category.id}/${action}`,action === 'purchase' ? {quantity,expected_total_minor:quote(quantity).total_minor} : {quantity},'POST',key.current.value);
+        const result = await write<{status:string}>(`/api/ticket-categories/${category.id}/${action}`,action === 'purchase' ? {quantity,expected_total_minor:quote(quantity).total_minor} : {quantity},'POST',key.current.value);
         key.current = undefined;
         setResult(action);
-        return action === 'reserve' ? 'Held for 10 minutes.' : 'Checkout complete. No money was charged.';
+        return action === 'reserve' ? 'Held for 10 minutes.' : result.status === 'pending' ? 'Payment pending. Check your ticket wallet for updates.' : 'Checkout complete. No money was charged.';
       }}>
         <label className="block text-sm">Quantity<input type="number" min="1" max={Math.min(remaining, category.per_order_limit)} name="quantity" value={visibleQty || ''} onChange={event => setVisibleQty(Number(event.currentTarget.value))} className={field} required /></label>
         <label className="flex items-center gap-2 text-sm"><input type="checkbox" name="hold"/> Hold for 10 minutes instead</label>

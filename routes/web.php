@@ -111,3 +111,5 @@ Route::controller(GoogleAccessController::class)->group(function () {
     Route::post('/settings/security/link-google', 'startLink')->middleware(['auth', 'throttle:mfa']);
     Route::get('/oauth/google/callback', 'callback')->middleware('throttle:20,1');
 });
+
+Route::post('/api/sandbox/webhooks/tickets', [SandboxWebhookController::class, 'tickets'])->middleware('throttle:120,1');

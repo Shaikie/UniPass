@@ -6,6 +6,7 @@ use App\Domain\Organizations\ManageInstitutions;
 use App\Domain\Organizations\PilotRoles;
 use App\Domain\Partners\PartnerKeys;
 use App\Domain\Payments\SandboxContributionEvents;
+use App\Domain\Payments\SandboxTicketEvents;
 use App\Domain\Payments\VerifyPaymentRecords;
 use App\Jobs\ExpireReservations;
 use App\Jobs\ExpireSeatHolds;
@@ -190,3 +191,11 @@ Artisan::command('unipass:payments-verify {organization}', function () {
 
     return 0;
 })->purpose('Check settlement-related payment records for one tenant without changing data');
+
+Artisan::command('unipass:sandbox-expire-tickets', function () {
+    if (app()->environment(['local', 'testing']) && config('unipass.payment_mode') === 'sandbox' && config('unipass.sandbox_async_tickets')) {
+        $this->info('Expired '.app(SandboxTicketEvents::class)->expire().' sandbox ticket requests.');
+    }
+})->purpose('Release allocations for unconfirmed sandbox ticket payments');
+
+Schedule::command('unipass:sandbox-expire-tickets')->everyMinute()->withoutOverlapping();

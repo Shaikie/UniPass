@@ -10,6 +10,7 @@ import { dateInDar, money, newKey, write } from '../http';
 type Ticket = { public_id:string; event_id:number; event_status:string; attendance_certificates:boolean|number; title:string; status:string; seat_label?:string; venue:string; starts_at:string };
 type Hold = { hold_key:string; title:string; name:string; quantity:number; expires_at:string; ticket_category_id:number; currency:string; quote:CheckoutQuote };
 type Payment = { id: number; title?: string; amount_minor: number; currency: string; refund_status?: string };
+type CheckoutStatus = { public_id:string; title:string; status:string; expires_at:string };
 type Page = { data:Ticket[]; prev_page_url:string|null; next_page_url:string|null };
 
 function TicketCard({ ticket }: {ticket:Ticket}) {
@@ -47,17 +48,23 @@ function HeldTicket({ hold }: {hold:Hold}) {
   return <div className={panel}><h3 className="font-bold">{hold.title} · {hold.name}</h3><p className="my-2 text-sm">{hold.quantity} ticket(s). Expires {dateInDar(hold.expires_at)}.</p><QuoteSummary quote={hold.quote} currency={hold.currency}/>
     <TaskForm label="Complete sandbox checkout" onSubmit={async () => {
       key.current ??= newKey();
-      await write(`/api/ticket-categories/${hold.ticket_category_id}/purchase`, { quantity:hold.quantity, hold_key:hold.hold_key, expected_total_minor:hold.quote.total_minor }, 'POST', key.current);
+      const order = await write<{status:string}>(`/api/ticket-categories/${hold.ticket_category_id}/purchase`, { quantity:hold.quantity, hold_key:hold.hold_key, expected_total_minor:hold.quote.total_minor }, 'POST', key.current);
       router.reload();
-      return 'Ticket ready in your wallet.';
+      return order.status === 'pending' ? 'Payment pending. Refresh your wallet for updates.' : 'Ticket ready in your wallet.';
     }} />
   </div>;
 }
 
-export default function Wallet({user, tickets, holds, payments}: {user:{name:string}; tickets:Page; holds:Hold[]; payments:Payment[]}) {
+export default function Wallet({user, tickets, holds, payments, checkoutStatuses = []}: {user:{name:string}; tickets:Page; holds:Hold[]; payments:Payment[]; checkoutStatuses?:CheckoutStatus[]}) {
   return <PortalLayout name={user.name}><Head title="Ticket wallet" />
     <h1 className="text-3xl font-bold">Ticket wallet</h1>
     <p className="mb-6 mt-2 text-slate-600">Find your current tickets and unfinished reservations here.</p>
+    {checkoutStatuses.length > 0 && <section className={`mb-8 ${panel}`}><h2 className="mb-3 text-xl font-bold">Pending and unresolved checkouts</h2>
+      <ul className="divide-y divide-slate-200">{checkoutStatuses.map(order => <li className="py-2 text-sm" key={order.public_id}>
+        <strong>{order.title}</strong> · {order.status === 'review_required' ? 'Needs payment review' : order.status === 'pending' ? `Awaiting confirmation until ${dateInDar(order.expires_at)}` : order.status}
+      </li>)}</ul>
+      <button className={`mt-3 ${button}`} type="button" onClick={() => router.reload()}>Refresh wallet</button>
+    </section>}
     {holds.length > 0 && <section className="mb-8 space-y-3"><h2 className="text-xl font-bold">Reserved tickets</h2>{holds.map(hold => <HeldTicket key={hold.hold_key} hold={hold} />)}</section>}
     {!tickets.data.length && <div className={panel}>No tickets on this page. <Link href="/#events" className="font-semibold text-teal-800 underline">Explore events</Link>.</div>}
     <div className="grid gap-4 md:grid-cols-2">{tickets.data.map(ticket => <TicketCard key={ticket.public_id} ticket={ticket} />)}</div>

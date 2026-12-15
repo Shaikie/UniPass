@@ -163,7 +163,9 @@ class PlatformController extends Controller
         $key = $request->header('Idempotency-Key') ?: $request->input('idempotency_key');
         abort_if(! is_string($key) || $key === '' || strlen($key) > 120, 422, 'Idempotency-Key is required.');
 
-        return response()->json($purchase->execute((int) Auth::id(), $category, (int) $data['quantity'], $key, $data['hold_key'] ?? null, $data['seat_hold_key'] ?? null, $data['expected_total_minor'] ?? null), 201);
+        $order = $purchase->execute((int) Auth::id(), $category, (int) $data['quantity'], $key, $data['hold_key'] ?? null, $data['seat_hold_key'] ?? null, $data['expected_total_minor'] ?? null);
+
+        return response()->json($order, $order->status === 'pending' ? 202 : 201);
     }
 
     public function reserve(Request $request, TicketCategory $category, HoldTickets $hold)
@@ -368,7 +370,12 @@ class PlatformController extends Controller
             ->selectRaw('COALESCE(e.title, campaign.title) as title')
             ->get();
 
-        return Inertia::render('Wallet', ['user' => $user->only('name'), 'tickets' => $tickets, 'holds' => $holds, 'payments' => $payables]);
+        $checkoutStatuses = DB::table('orders as o')->join('events as e', 'e.id', '=', 'o.event_id')
+            ->where('o.user_id', $user->id)->whereNotNull('o.expires_at')
+            ->whereIn('o.status', ['pending', 'expired', 'failed', 'review_required'])
+            ->orderByDesc('o.id')->limit(20)->get(['o.public_id', 'o.status', 'o.expires_at', 'e.title']);
+
+        return Inertia::render('Wallet', ['user' => $user->only('name'), 'tickets' => $tickets, 'holds' => $holds, 'payments' => $payables, 'checkoutStatuses' => $checkoutStatuses]);
     }
 
     public function ticketCode(string $publicId, TicketToken $tokens)
