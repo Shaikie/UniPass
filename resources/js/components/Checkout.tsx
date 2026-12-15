@@ -116,6 +116,8 @@ export function Buy({ category, signedIn, seatedEvent, rule }: {category:Categor
 export function Contribute({ campaign, signedIn }: {campaign:Campaign; signedIn:boolean}) {
   const key = useRef<{value:string; body:string} | undefined>(undefined);
   const [receipt, setReceipt] = useState('');
+  const scheduleKey = useRef<{value:string; body:string} | undefined>(undefined);
+  const [scheduled, setScheduled] = useState(false);
   const [displayAmount, setDisplayAmount] = useState(Number(campaign.fixed_amount_minor ?? 0));
   if (!signedIn) return <Link href="/login" className="text-sm font-semibold text-teal-800 underline">Sign in to contribute</Link>;
   return <><TaskForm label="Make sandbox contribution" reset={false} onSubmit={async data => {
@@ -131,5 +133,29 @@ export function Contribute({ campaign, signedIn }: {campaign:Campaign; signedIn:
     {campaign.fixed_amount_minor ? <p className="text-sm">Fixed contribution: {money(campaign.fixed_amount_minor,campaign.currency)}</p> : <label className="block text-sm">Amount (TZS)<input type="number" name="amount" min="1" max="100000000" value={displayAmount || ''} onChange={event => setDisplayAmount(Number(event.currentTarget.value))} className={field} required/></label>}
     {displayAmount > 0 && <QuoteSummary quote={quoteCheckout(displayAmount,campaign.checkout_fee)} currency={campaign.currency}/>}
     {campaign.allow_anonymous && <label className="flex items-center gap-2 text-sm"><input name="anonymous" type="checkbox"/> Contribute anonymously</label>}
-  </TaskForm>{receipt && <p className="mt-2 break-all text-xs">Reference: {receipt}</p>}</>;
+  </TaskForm>{receipt && <p className="mt-2 break-all text-xs">Reference: {receipt}</p>}
+  <details className="mt-3">
+    <summary className="cursor-pointer text-sm font-semibold">Plan multiple contributions</summary>
+    <p className="my-2 text-sm">Installments split a total weekly. A monthly schedule repeats the entered amount. No payment is taken until you start it.</p>
+    <TaskForm label="Create contribution schedule" onSubmit={async form => {
+      const kind = String(form.get('kind'));
+      const amount_minor = Number(campaign.fixed_amount_minor ?? form.get('amount'));
+      const count = Number(form.get('count'));
+      const input = {kind, amount_minor, count};
+      const body = JSON.stringify(input);
+      if (scheduleKey.current?.body !== body) scheduleKey.current = {value:newKey(), body};
+      await write(`/api/campaigns/${campaign.id}/schedules`, {...input, key:scheduleKey.current.value});
+      scheduleKey.current = undefined;
+      setScheduled(true);
+      return 'Schedule created. No payment has been collected.';
+    }}>
+      <label className="block text-sm">Schedule<select className={field} name="kind">
+        {!campaign.fixed_amount_minor && <option value="installments">Weekly installments</option>}
+        <option value="monthly">Monthly contributions</option>
+      </select></label>
+      {!campaign.fixed_amount_minor && <label className="block text-sm">Total for installments, or amount per month<input className={field} type="number" name="amount" min="1" max="100000000" required/></label>}
+      <label className="block text-sm">Number of payments<input className={field} type="number" name="count" min="2" max="24" required/></label>
+    </TaskForm>
+    {scheduled && <Link className="text-sm font-semibold text-teal-800 underline" href="/contribution-schedules">Open my contribution schedules</Link>}
+  </details></>;
 }

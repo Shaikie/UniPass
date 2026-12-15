@@ -1,0 +1,142 @@
+<?php
+
+namespace App\Http\Controllers;
+
+use App\Domain\Audit\AuditRecorder;
+use App\Domain\Contributions\MakeContribution;
+use App\Domain\Fees\CheckoutFees;
+use App\Models\Campaign;
+use Carbon\CarbonImmutable;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
+use Inertia\Inertia;
+
+final class ContributionScheduleController extends Controller
+{
+    public function __construct(private AuditRecorder $audit) {}
+
+    public function index(Request $request, CheckoutFees $fees)
+    {
+        $plans = DB::table('contribution_schedules as s')->join('campaigns as c', fn ($join) => $join->on('c.id', '=', 's.campaign_id')->on('c.organization_id', '=', 's.organization_id'))
+            ->where('s.user_id', $request->user()->id)->orderByDesc('s.id')
+            ->paginate(15, ['s.id', 's.kind', 's.organization_id', 's.cancelled_at', 'c.title']);
+        $plans->through(function ($plan) use ($fees) {
+            $settings = $fees->settings((int) $plan->organization_id, 'contribution');
+            $plan->installments = DB::table('contribution_installments')->where([
+                'contribution_schedule_id' => $plan->id, 'organization_id' => $plan->organization_id,
+            ])->orderBy('sequence')->get()->map(function ($item) use ($fees, $settings) {
+                $item->status = $this->latestAttempt($item)?->status ?? 'scheduled';
+                $item->quote = $fees->quote((int) $item->amount_minor, $settings);
+
+                return $item;
+            });
+
+            return $plan;
+        });
+
+        return Inertia::render('ContributionSchedules', ['user' => $request->user()->only('name'), 'plans' => $plans,
+            'today' => CarbonImmutable::today('Africa/Dar_es_Salaam')->toDateString()]);
+    }
+
+    public function create(Request $request, Campaign $campaign)
+    {
+        $data = $request->validate([
+            'kind' => 'required|in:installments,monthly', 'amount_minor' => 'required|integer|min:1|max:100000000',
+            'count' => 'required|integer|min:2|max:24', 'key' => 'required|string|max:120',
+        ]);
+        $owner = (int) $request->user()->id;
+        $key = hash('sha256', $data['key']);
+        $fingerprint = hash('sha256', json_encode([(int) $campaign->id, $data['kind'], (int) $data['amount_minor'], (int) $data['count']], JSON_THROW_ON_ERROR));
+
+        return DB::transaction(function () use ($campaign, $data, $owner, $key, $fingerprint) {
+            $campaign = Campaign::query()->lockForUpdate()->findOrFail($campaign->id);
+            $base = ['organization_id' => $campaign->organization_id, 'user_id' => $owner, 'request_hash' => $key];
+            $prior = DB::table('contribution_schedules')->where($base)->first();
+            if ($prior) {
+                abort_unless($prior->request_fingerprint === $fingerprint, 409, 'This request key is already in use.');
+
+                return response()->json(['id' => $prior->id]);
+            }
+            abort_unless($campaign->status === 'published' && (! $campaign->deadline || ! now()->isAfter($campaign->deadline)), 409, 'The campaign is closed.');
+            $count = (int) $data['count'];
+            $amount = (int) $data['amount_minor'];
+            $monthly = $data['kind'] === 'monthly';
+            abort_if(! $monthly && $campaign->fixed_amount_minor !== null, 422, 'Fixed amount campaigns cannot be split into installments.');
+            abort_if($monthly && $campaign->fixed_amount_minor !== null && $campaign->fixed_amount_minor !== $amount, 422, 'Enter the fixed contribution amount per month.');
+            abort_if(! $monthly && $amount < $count, 422, 'Each installment must be at least one shilling.');
+            $first = CarbonImmutable::today('Africa/Dar_es_Salaam');
+            $due = fn (int $i) => $monthly ? $first->addMonthsNoOverflow($i) : $first->addWeeks($i);
+            abort_if($campaign->deadline && $due($count - 1)->gt($campaign->deadline), 422, 'The final due date must be before the campaign closes.');
+            $id = DB::table('contribution_schedules')->insertGetId([...$base,
+                'campaign_id' => $campaign->id, 'kind' => $data['kind'], 'currency' => $campaign->currency,
+                'request_fingerprint' => $fingerprint, 'created_at' => now(), 'updated_at' => now(),
+            ]);
+            $rows = [];
+            for ($i = 0; $i < $count; $i++) {
+                $rows[] = ['organization_id' => $campaign->organization_id, 'contribution_schedule_id' => $id,
+                    'sequence' => $i + 1, 'currency' => $campaign->currency, 'due_on' => $due($i)->toDateString(),
+                    'amount_minor' => $monthly ? $amount : intdiv($amount, $count) + (int) ($i < $amount % $count),
+                ];
+            }
+            DB::table('contribution_installments')->insert($rows);
+            $this->audit->record('contribution.schedule.created', 'contribution_schedule', $id, null,
+                ['kind' => $data['kind'], 'count' => $count], (int) $campaign->organization_id);
+
+            return response()->json(['id' => $id], 201);
+        }, 3);
+    }
+
+    public function pay(Request $request, int $schedule, int $installment, MakeContribution $contribute)
+    {
+        $data = $request->validate(['expected_total_minor' => 'required|integer|min:1|max:200000000']);
+
+        return DB::transaction(function () use ($request, $schedule, $installment, $contribute, $data) {
+            $plan = $this->ownedPlan($request, $schedule);
+            $item = DB::table('contribution_installments')->where(['id' => $installment, 'contribution_schedule_id' => $plan->id, 'organization_id' => $plan->organization_id])->first();
+            abort_unless($item, 404);
+            $latest = $this->latestAttempt($item);
+            if ($latest && in_array($latest->status, ['confirmed', 'pending', 'review_required'], true)) {
+                return response()->json(['status' => $latest->status]);
+            }
+            abort_if($plan->cancelled_at !== null, 409, 'This schedule is cancelled.');
+            abort_if($item->due_on > CarbonImmutable::today('Africa/Dar_es_Salaam')->toDateString(), 409, 'This installment is not due yet.');
+            $campaign = Campaign::query()->where('organization_id', $plan->organization_id)->findOrFail($plan->campaign_id);
+            $record = $contribute->execute($campaign, (int) $plan->user_id, (int) $item->amount_minor, false,
+                hash_hmac('sha256', 'schedule:'.$plan->id.':'.$item->id.':'.($latest?->attempt_id ?? 'first'), (string) config('app.key')), (int) $data['expected_total_minor']);
+            DB::table('contribution_installment_attempts')->insert(['organization_id' => $plan->organization_id,
+                'contribution_installment_id' => $item->id, 'contribution_id' => $record->id]);
+
+            return response()->json(['status' => $record->status], 201);
+        }, 3);
+    }
+
+    public function cancel(Request $request, int $schedule)
+    {
+        return DB::transaction(function () use ($request, $schedule) {
+            $plan = $this->ownedPlan($request, $schedule);
+            if (! $plan->cancelled_at) {
+                DB::table('contribution_schedules')->where(['id' => $plan->id, 'organization_id' => $plan->organization_id, 'user_id' => $plan->user_id])
+                    ->update(['cancelled_at' => now(), 'updated_at' => now()]);
+                $this->audit->record('contribution.schedule.cancelled', 'contribution_schedule', $plan->id, null, null, (int) $plan->organization_id);
+            }
+
+            return response()->noContent();
+        }, 3);
+    }
+
+    private function ownedPlan(Request $request, int $id): object
+    {
+        $plan = DB::table('contribution_schedules')->where(['id' => $id, 'user_id' => $request->user()->id])->lockForUpdate()->first();
+        abort_unless($plan, 404);
+
+        return $plan;
+    }
+
+    private function latestAttempt(object $item): ?object
+    {
+        return DB::table('contribution_installment_attempts as a')
+            ->join('contributions as c', fn ($join) => $join->on('c.id', '=', 'a.contribution_id')->on('c.organization_id', '=', 'a.organization_id'))
+            ->where(['a.organization_id' => $item->organization_id, 'a.contribution_installment_id' => $item->id])
+            ->orderByDesc('a.id')->first(['a.id as attempt_id', 'c.status']);
+    }
+}

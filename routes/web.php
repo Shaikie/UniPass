@@ -3,6 +3,7 @@
 use App\Http\Controllers\AccountAccessController;
 use App\Http\Controllers\CertificatesController;
 use App\Http\Controllers\EventOperationsController;
+use App\Http\Controllers\ContributionScheduleController;
 use App\Http\Controllers\GoogleAccessController;
 use App\Http\Controllers\MarketplaceController;
 use App\Http\Controllers\MembershipInvitationController;
@@ -53,6 +54,12 @@ Route::post('/api/ticket-categories/{category}/reserve', [PlatformController::cl
 Route::get('/api/events/{event}/offline-checkin', [OfflineCheckinController::class, 'manifest'])->middleware(['auth', 'throttle:scan']);
 Route::post('/api/events/{event}/offline-checkin', [OfflineCheckinController::class, 'synchronize'])->middleware(['auth', 'throttle:scan']);
 Route::post('/api/events/{event}/scan', [PlatformController::class, 'scan'])->middleware(['auth', 'throttle:scan']);
+Route::middleware(['auth', 'throttle:checkout'])->controller(ContributionScheduleController::class)->group(function () {
+    Route::get('/contribution-schedules', 'index');
+    Route::post('/api/campaigns/{campaign}/schedules', 'create');
+    Route::post('/contribution-schedules/{schedule}/installments/{installment}/pay', 'pay')->whereNumber(['schedule', 'installment']);
+    Route::delete('/contribution-schedules/{schedule}', 'cancel')->whereNumber('schedule');
+});
 Route::post('/api/campaigns/{campaign}/contribute', [PlatformController::class, 'contribute'])->middleware(['auth', 'throttle:checkout']);
 Route::post('/api/payments/{payment}/refund', [PlatformController::class, 'refund'])->middleware(['auth', 'throttle:checkout']);
 Route::post('/api/payments/{payment}/late-refund', [PlatformController::class, 'refundLate'])->middleware(['auth', 'throttle:checkout']);
