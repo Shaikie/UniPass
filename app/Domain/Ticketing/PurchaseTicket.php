@@ -60,7 +60,7 @@ final class PurchaseTicket
                 abort(409, 'Tickets are unavailable.');
             }
             $subtotal = $category->price_minor * $quantity;
-            $quote = $this->fees->quote($subtotal, $this->fees->settings((int) $event->organization_id, 'ticket'));
+            $quote = $this->fees->quote($subtotal, $this->fees->settings((int) $event->organization_id, 'ticket', $event->fee_type));
             abort_unless($quotedTotal === null || $quotedTotal === $quote['total_minor'], 409, 'The checkout total changed. Refresh and review the new total.');
             $fee = $quote['fee_minor'];
             $order = Order::create(['organization_id' => $event->organization_id, 'event_id' => $event->id, 'user_id' => $userId, 'public_id' => (string) Str::ulid(), 'status' => 'pending', 'subtotal_minor' => $subtotal, 'fee_minor' => $fee, 'total_minor' => $quote['total_minor'], 'currency' => $category->currency]);

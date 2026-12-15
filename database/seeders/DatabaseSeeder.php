@@ -60,7 +60,7 @@ class DatabaseSeeder extends Seeder
             ]);
         }
         if (! DB::table('campaigns')->where(['organization_id' => $coictId, 'title' => 'Student Welfare Fund'])->exists()) {
-            DB::table('campaigns')->insert(['organization_id' => $coictId, 'title' => 'Student Welfare Fund', 'description' => 'Support emergency welfare assistance for students.', 'target_minor' => 5000000, 'currency' => 'TZS', 'status' => 'published', 'allow_anonymous' => true, 'created_at' => $now, 'updated_at' => $now]);
+            DB::table('campaigns')->insert(['organization_id' => $coictId, 'title' => 'Student Welfare Fund', 'fee_type' => 'welfare', 'description' => 'Support emergency welfare assistance for students.', 'target_minor' => 5000000, 'currency' => 'TZS', 'status' => 'published', 'allow_anonymous' => true, 'created_at' => $now, 'updated_at' => $now]);
         }
     }
 }

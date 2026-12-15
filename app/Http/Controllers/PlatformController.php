@@ -304,7 +304,7 @@ class PlatformController extends Controller
     public function createEvent(Request $request, ManageEvents $events)
     {
         abort_unless(Auth::check(), 401);
-        $data = $request->validate(['organization_id' => 'required|integer|min:1', 'title' => 'required|string|max:180', 'slug' => 'required|alpha_dash:ascii|max:180', 'description' => 'nullable|string', 'venue' => 'nullable|string|max:180', 'starts_at' => 'required|date', 'ends_at' => 'required|date|after:starts_at', 'visibility' => 'sometimes|in:public,private,restricted', 'capacity' => 'nullable|integer|min:1', 'currency' => 'sometimes|in:TZS']);
+        $data = $request->validate(['fee_type' => 'sometimes|in:general,academic,social,sport,fundraising', 'organization_id' => 'required|integer|min:1', 'title' => 'required|string|max:180', 'slug' => 'required|alpha_dash:ascii|max:180', 'description' => 'nullable|string', 'venue' => 'nullable|string|max:180', 'starts_at' => 'required|date', 'ends_at' => 'required|date|after:starts_at', 'visibility' => 'sometimes|in:public,private,restricted', 'capacity' => 'nullable|integer|min:1', 'currency' => 'sometimes|in:TZS']);
 
         return response()->json($events->create((int) $data['organization_id'], (int) Auth::id(), $data), 201);
     }
@@ -312,7 +312,7 @@ class PlatformController extends Controller
     public function updateEvent(Request $request, Event $event, ManageEvents $events)
     {
         abort_unless(Auth::check(), 401);
-        $data = $request->validate(['title' => 'sometimes|string|max:180', 'description' => 'nullable|string', 'venue' => 'nullable|string|max:180', 'starts_at' => 'sometimes|date', 'ends_at' => 'sometimes|date', 'visibility' => 'sometimes|in:public,private,restricted', 'capacity' => 'nullable|integer|min:1']);
+        $data = $request->validate(['fee_type' => 'sometimes|in:general,academic,social,sport,fundraising', 'title' => 'sometimes|string|max:180', 'description' => 'nullable|string', 'venue' => 'nullable|string|max:180', 'starts_at' => 'sometimes|date', 'ends_at' => 'sometimes|date', 'visibility' => 'sometimes|in:public,private,restricted', 'capacity' => 'nullable|integer|min:1']);
 
         return response()->json($events->update($event, (int) Auth::id(), $data));
     }
@@ -327,7 +327,7 @@ class PlatformController extends Controller
     public function createCampaign(Request $request, ManageCampaigns $campaigns)
     {
         abort_unless(Auth::check(), 401);
-        $data = $request->validate(['organization_id' => 'required|integer|min:1', 'title' => 'required|string|max:180', 'description' => 'nullable|string', 'target_minor' => 'nullable|integer|min:1', 'fixed_amount_minor' => 'nullable|integer|min:1', 'deadline' => 'nullable|date', 'allow_anonymous' => 'sometimes|boolean', 'currency' => 'sometimes|in:TZS']);
+        $data = $request->validate(['fee_type' => 'sometimes|in:general,welfare,medical,funeral', 'organization_id' => 'required|integer|min:1', 'title' => 'required|string|max:180', 'description' => 'nullable|string', 'target_minor' => 'nullable|integer|min:1', 'fixed_amount_minor' => 'nullable|integer|min:1', 'deadline' => 'nullable|date', 'allow_anonymous' => 'sometimes|boolean', 'currency' => 'sometimes|in:TZS']);
 
         return response()->json($campaigns->create((int) $data['organization_id'], (int) Auth::id(), $data), 201);
     }
@@ -358,7 +358,7 @@ class PlatformController extends Controller
             ->where('reservations.expires_at', '>', now())
             ->join('events', 'events.id', '=', 'reservations.event_id')
             ->join('ticket_categories', 'ticket_categories.id', '=', 'reservations.ticket_category_id')
-            ->select('reservations.hold_key', 'reservations.quantity', 'reservations.expires_at', 'reservations.ticket_category_id', 'reservations.organization_id', 'events.title', 'ticket_categories.name', 'ticket_categories.price_minor', 'ticket_categories.currency')
+            ->select('reservations.hold_key', 'reservations.quantity', 'reservations.expires_at', 'reservations.ticket_category_id', 'reservations.organization_id', 'events.title', 'events.fee_type', 'ticket_categories.name', 'ticket_categories.price_minor', 'ticket_categories.currency')
             ->limit(30)->get();
         $fees->decorate($holds, 'ticket');
         foreach ($holds as $hold) {

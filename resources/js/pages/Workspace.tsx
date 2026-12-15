@@ -5,7 +5,7 @@ import { Input, TaskForm, field, panel } from '../components/TaskForm';
 import { dateInDar, money, write } from '../http';
 
 type Tenant = { id:number; name:string };
-type Event = { id:number; title:string; description?:string; venue?:string; status:string; starts_at?:string; ends_at?:string; visibility?:string; capacity?:number; event_seats_count?:number; attendance_certificates?:boolean; ticket_categories?:{id:number; name:string; sold:number; inventory:number; price_minor:number; currency:string}[] };
+type Event = { id:number; title:string; fee_type?:string; description?:string; venue?:string; status:string; starts_at?:string; ends_at?:string; visibility?:string; capacity?:number; event_seats_count?:number; attendance_certificates?:boolean; ticket_categories?:{id:number; name:string; sold:number; inventory:number; price_minor:number; currency:string}[] };
 type Campaign = { id:number; title:string; status:string };
 type Expense = { id:number; description:string; status:string; created_by:number; amount_minor:number; currency:string };
 type Refund = { id: number; amount_minor: number; currency: string; payment_status?:string };
@@ -26,6 +26,7 @@ async function save(url:string, data:Record<string,unknown>, result:string, meth
 function EventFields({event}: {event?:Event}) {
   return <>
     <Input name="title" label="Event title" value={event?.title} />
+    <label className="block text-sm font-medium">Event type<select className={field} name="fee_type" defaultValue={event?.fee_type ?? 'general'}><option value="general">General</option><option value="academic">Academic</option><option value="social">Social</option><option value="sport">Sport</option><option value="fundraising">Fundraising</option></select></label>
     <Input name="venue" label="Venue" required={false} value={event?.venue} />
     <label className="block text-sm font-medium">Description<textarea className={field} name="description" maxLength={2000} defaultValue={event?.description} /></label>
     <div className="grid gap-3 sm:grid-cols-2"><Input name="starts_at" label="Start (Dar es Salaam time)" type="datetime-local" value={toLocal(event?.starts_at)} /><Input name="ends_at" label="End (Dar es Salaam time)" type="datetime-local" value={toLocal(event?.ends_at)} /></div>
@@ -34,7 +35,7 @@ function EventFields({event}: {event?:Event}) {
   </>;
 }
 function eventValues(data:FormData) {
-  return {title:value(data,'title'), venue:optional(data,'venue'), description:optional(data,'description'), capacity:optional(data,'capacity'), starts_at:cutoff(data,'starts_at'), ends_at:cutoff(data,'ends_at'), visibility:value(data,'visibility')};
+  return {title:value(data,'title'), fee_type:value(data,'fee_type'), venue:optional(data,'venue'), description:optional(data,'description'), capacity:optional(data,'capacity'), starts_at:cutoff(data,'starts_at'), ends_at:cutoff(data,'ends_at'), visibility:value(data,'visibility')};
 }
 function EventEditor({event, moderation}: {event:Event; moderation:boolean}) {
   return <details className="rounded-xl border border-slate-200 p-4"><summary className="cursor-pointer font-semibold">{event.title} · {event.status}</summary>
@@ -182,8 +183,8 @@ export default function Workspace({user, organization, marketplace, eventModerat
       </section>}
       {abilities.scan && <Scanner events={events.filter(event => ['published','registration_open','ongoing'].includes(event.status))}/>}
       {abilities.campaigns && <section className={panel}><h2 className="mb-4 text-xl font-bold">Contribution campaigns</h2>
-        <TaskForm label="Create campaign draft" onSubmit={data => save('/api/campaigns', { organization_id:id,title:value(data,'title'),description:optional(data,'description'),target_minor:optional(data,'target'),fixed_amount_minor:optional(data,'fixed'),allow_anonymous:data.has('anonymous') }, 'Campaign drafted.')}>
-          <Input label="Campaign title" name="title"/><Input label="Description" name="description" required={false}/><div className="grid gap-3 sm:grid-cols-2"><Input label="Target (TZS)" name="target" type="number" min={1} required={false}/><Input label="Fixed donation (optional)" name="fixed" type="number" min={1} required={false}/></div>
+        <TaskForm label="Create campaign draft" onSubmit={data => save('/api/campaigns', { organization_id:id,title:value(data,'title'),fee_type:value(data,'fee_type'),description:optional(data,'description'),target_minor:optional(data,'target'),fixed_amount_minor:optional(data,'fixed'),allow_anonymous:data.has('anonymous') }, 'Campaign drafted.')}>
+          <Input label="Campaign title" name="title"/><label className="block text-sm font-medium">Campaign type<select className={field} name="fee_type"><option value="general">General</option><option value="welfare">Welfare (no platform fee)</option><option value="medical">Medical (no platform fee)</option><option value="funeral">Funeral (no platform fee)</option></select></label><Input label="Description" name="description" required={false}/><div className="grid gap-3 sm:grid-cols-2"><Input label="Target (TZS)" name="target" type="number" min={1} required={false}/><Input label="Fixed donation (optional)" name="fixed" type="number" min={1} required={false}/></div>
           <label className="flex items-center gap-2 text-sm"><input name="anonymous" type="checkbox"/> Allow anonymous contributions</label>
         </TaskForm>
         <div className="mt-4 space-y-3">{campaigns.map(campaign => <div key={campaign.id} className="rounded-lg border border-slate-200 p-3"><p className="mb-2 font-medium">{campaign.title} · {campaign.status}</p>

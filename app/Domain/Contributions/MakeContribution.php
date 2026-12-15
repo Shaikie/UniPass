@@ -37,7 +37,7 @@ final class MakeContribution
             if ($campaign->fixed_amount_minor !== null && $campaign->fixed_amount_minor !== $amountMinor) {
                 abort(422, 'This campaign requires a fixed contribution amount.');
             }
-            $quote = $this->fees->quote($amountMinor, $this->fees->settings((int) $campaign->organization_id, 'contribution'));
+            $quote = $this->fees->quote($amountMinor, $this->fees->settings((int) $campaign->organization_id, 'contribution', $campaign->fee_type));
             abort_unless($quotedTotal === null || $quotedTotal === $quote['total_minor'], 409, 'The contribution total changed. Refresh and review the new total.');
             $contribution = Contribution::create(['organization_id' => $campaign->organization_id, 'campaign_id' => $campaign->id, 'user_id' => $userId, 'amount_minor' => $amountMinor, 'currency' => $campaign->currency, 'status' => 'pending', 'anonymous' => $anonymous, 'public_id' => (string) Str::ulid()]);
             $async = (bool) config('unipass.sandbox_async_contributions');

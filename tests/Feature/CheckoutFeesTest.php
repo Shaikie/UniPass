@@ -60,3 +60,39 @@ it('distinguishes the donation amount from buyer fees and balances the contribut
     expect((int) DB::table('ledger_entries')->where('direction', 'credit')->sum('amount_minor'))->toBe(2040)
         ->and((int) DB::table('ledger_entries')->where('direction', 'debit')->sum('amount_minor'))->toBe(2040);
 });
+
+it('applies event then active plan then tenant fees and always waives protected campaigns', function () {
+    config(['unipass.payment_mode' => 'sandbox']);
+    $org = Organization::create(['name' => 'Override college', 'slug' => 'override-college', 'type' => 'college']);
+    $other = Organization::create(['name' => 'Other college', 'slug' => 'other-override', 'type' => 'college']);
+    $plan = DB::table('plans')->insertGetId(['code' => 'campus', 'name' => 'Campus', 'features' => '{}']);
+    DB::table('subscriptions')->insert(['organization_id' => $org->id, 'plan_id' => $plan, 'status' => 'active', 'starts_at' => now()->subDay(), 'ends_at' => now()->addDay()]);
+    $setup = fn (string $operation, int $basis, array $scope = []) => $this->artisan('unipass:fee-set', $scope + [
+        'organization' => $org->slug, 'operation' => $operation, 'basis_points' => $basis,
+    ]);
+    $setup('ticket', 100)->assertSuccessful();
+    $setup('ticket', 300, ['--plan' => 'campus'])->assertSuccessful();
+    $setup('ticket', 700, ['--event-type' => 'sport'])->assertSuccessful();
+    $setup('contribution', 1000, ['--plan' => 'campus', '--minimum' => 50])->assertSuccessful();
+    $setup('ticket', 300, ['--plan' => 'missing'])->assertExitCode(1);
+    $setup('contribution', 300, ['--event-type' => 'sport'])->assertExitCode(1);
+    $fees = app(CheckoutFees::class);
+    expect($fees->settings($org->id, 'ticket', 'sport')['basis_points'])->toBe(700)
+        ->and($fees->settings($org->id, 'ticket', 'academic')['basis_points'])->toBe(300)
+        ->and($fees->settings($other->id, 'ticket', 'sport')['basis_points'])->toBe(500)
+        ->and($fees->quote(0, $fees->settings($org->id, 'ticket', 'sport'))['fee_minor'])->toBe(0);
+    $buyer = User::create(['name' => 'Override buyer', 'email' => 'override-buyer@example.test', 'password' => 'synthetic-only-password']);
+    DB::table('memberships')->insert(['organization_id' => $org->id, 'user_id' => $buyer->id, 'status' => 'active']);
+    $event = Event::create(['organization_id' => $org->id, 'title' => 'Sports day', 'slug' => 'sports-day', 'fee_type' => 'sport',
+        'starts_at' => now()->addHours(2), 'ends_at' => now()->addHours(3), 'status' => 'published']);
+    $ticket = TicketCategory::create(['event_id' => $event->id, 'name' => 'Regular', 'price_minor' => 1000, 'inventory' => 2, 'per_order_limit' => 1]);
+    $this->withoutVite()->get('/')->assertInertia(fn (AssertableInertia $page) => $page->where('events.0.checkout_fee.basis_points', 700));
+    $this->actingAs($buyer)->postJson("/api/ticket-categories/$ticket->id/purchase", ['quantity' => 1, 'expected_total_minor' => 1070], ['Idempotency-Key' => 'event-override'])->assertCreated()->assertJsonPath('fee_minor', 70);
+    foreach (['welfare', 'medical', 'funeral'] as $type) {
+        $campaign = Campaign::create(['organization_id' => $org->id, 'title' => 'Protected drive', 'status' => 'published', 'fee_type' => $type, 'currency' => 'TZS']);
+        $contribution = $this->postJson("/api/campaigns/$campaign->id/contribute", ['amount_minor' => 1000, 'expected_total_minor' => 1000], ['Idempotency-Key' => "protected-$type"])->assertCreated()->json('id');
+        $this->assertDatabaseHas('payment_intents', ['contribution_id' => $contribution, 'fee_minor' => 0]);
+    }
+    $this->travel(2)->days();
+    expect($fees->settings($org->id, 'ticket', 'academic')['basis_points'])->toBe(100);
+});

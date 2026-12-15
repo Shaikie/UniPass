@@ -152,7 +152,7 @@ Artisan::command('unipass:sandbox-expire-contributions', function () {
 
 Schedule::command('unipass:sandbox-expire-contributions')->everyMinute()->withoutOverlapping();
 
-Artisan::command('unipass:fee-set {organization} {operation} {basis_points} {--minimum=0} {--payer=buyer}', function () {
+Artisan::command('unipass:fee-set {organization} {operation} {basis_points} {--minimum=0} {--payer=buyer} {--event-type=} {--plan=}', function () {
     $organization = Organization::where('slug', $this->argument('organization'))->where('status', 'active')->first();
     if (! $organization) {
         $this->error('Use an active organization slug.');
@@ -163,6 +163,7 @@ Artisan::command('unipass:fee-set {organization} {operation} {basis_points} {--m
         app(CheckoutFees::class)->set($organization, [
             'operation' => $this->argument('operation'), 'basis_points' => $this->argument('basis_points'),
             'minimum_minor' => $this->option('minimum'), 'payer' => $this->option('payer'),
+            'event_type' => $this->option('event-type'), 'plan' => $this->option('plan'),
         ]);
         $this->info('Fee settings saved. Changes apply to new sandbox checkouts only.');
 
