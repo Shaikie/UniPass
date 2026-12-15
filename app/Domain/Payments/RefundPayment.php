@@ -25,19 +25,24 @@ final class RefundPayment
         private AuditRecorder $audit,
     ) {}
 
-    public function request(int $userId, PaymentIntent $payment, ?int $expectedAmount, ?string $requestKey = null): Refund
+    /** @param list<string> $ticketCodes */
+    public function request(int $userId, PaymentIntent $payment, ?int $expectedAmount, ?string $requestKey = null, array $ticketCodes = []): Refund
     {
-        return DB::transaction(function () use ($userId, $payment, $expectedAmount, $requestKey) {
+        sort($ticketCodes, SORT_STRING);
+
+        return DB::transaction(function () use ($userId, $payment, $expectedAmount, $requestKey, $ticketCodes) {
             $payment = PaymentIntent::query()->whereKey($payment->id)->lockForUpdate()->firstOrFail();
             [$order, $contribution] = $this->linked($payment);
             abort_unless((int) ($order->user_id ?? $contribution?->user_id) === $userId, 403);
             abort_if(in_array($payment->status, ['review_required', 'compensated'], true), 409, 'This payment must be handled by finance.');
+            abort_unless($ticketCodes === [] || ($order !== null && $requestKey !== null), 422, 'Selected tickets require an order and an idempotency key.');
             $previous = $this->refunds($payment);
             $latest = (clone $previous)->latest('id')->first();
             if ($requestKey !== null) {
                 $repeat = (clone $previous)->where('request_key', $requestKey)->first();
                 if ($repeat) {
-                    abort_unless($expectedAmount === null || $repeat->amount_minor === $expectedAmount, 409, 'This refund request already used a different amount.');
+                    abort_unless(($repeat->ticket_codes ?? []) === $ticketCodes && ($expectedAmount === null || $repeat->amount_minor === $expectedAmount),
+                        409, 'This refund request already used a different amount or selection.');
 
                     return $repeat;
                 }
@@ -45,15 +50,21 @@ final class RefundPayment
             $completed = (int) (clone $previous)->where('status', 'completed')->sum('amount_minor');
             $remaining = $payment->amount_minor - $completed;
             $amount = $expectedAmount ?? $remaining;
-            $wholeOnly = $order !== null;
+            $wholeOnly = $order !== null && $ticketCodes === [];
             if ($wholeOnly) {
+                abort_if($completed > 0 && $remaining > 0, 422, 'Select the remaining tickets to request another refund.');
                 abort_unless($expectedAmount === null || $expectedAmount === $payment->amount_minor, 422, 'Only the full amount can be requested for tickets.');
             }
             abort_if($requestKey !== null && $latest?->status === 'requested', 409, 'A refund request is already being handled.');
-            if ($latest && ($latest->status === 'requested' || $remaining === 0 || ($requestKey === null && $wholeOnly))) {
-                abort_unless($expectedAmount === null || $latest->amount_minor === $expectedAmount, 409, 'A different refund amount is already being handled.');
+            if ($latest && $ticketCodes === [] && ($latest->status === 'requested' || $remaining === 0 || ($requestKey === null && $wholeOnly))) {
+                abort_unless(empty($latest->ticket_codes) && ($expectedAmount === null || $latest->amount_minor === $expectedAmount),
+                    409, 'A different refund amount or selection is already being handled.');
 
                 return $latest;
+            }
+            if ($order && $ticketCodes !== []) {
+                $amount = $this->selection($payment, $order, $ticketCodes, $completed)[2];
+                abort_unless($expectedAmount === null || $amount === $expectedAmount, 409, 'The refund no longer matches the selected tickets.');
             }
             abort_unless($amount > 0 && $amount <= $remaining, 422, 'The refund amount exceeds the refundable balance.');
             abort_unless($requestKey !== null || ($amount === $payment->amount_minor && $completed === 0), 422, 'An idempotency key is required for a partial refund.');
@@ -61,12 +72,12 @@ final class RefundPayment
             if ($order) {
                 abort_if(DB::table('ticket_transfers as x')->join('tickets as t', 't.id', '=', 'x.ticket_id')->where('t.order_id', $order->id)
                     ->where('x.organization_id', $order->organization_id)->where('x.status', 'accepted')->exists(), 409, 'An order with transferred tickets cannot use self-service refunds.');
-                abort_if(Ticket::query()->where('organization_id', $payment->organization_id)->where('order_id', $order->id)->where('status', 'used')->exists(), 409, 'A checked-in ticket cannot be refunded.');
+                abort_if($ticketCodes === [] && Ticket::query()->where('organization_id', $payment->organization_id)->where('order_id', $order->id)->where('status', 'used')->exists(), 409, 'A checked-in ticket cannot be refunded.');
             }
             $refund = Refund::create([
                 'organization_id' => $payment->organization_id, 'payment_intent_id' => $payment->id,
                 'amount_minor' => $amount, 'currency' => $payment->currency,
-                'status' => 'requested', 'requested_by' => $userId, 'request_key' => $requestKey,
+                'status' => 'requested', 'requested_by' => $userId, 'request_key' => $requestKey, 'ticket_codes' => $ticketCodes ?: null,
             ]);
             $this->audit->record('refund.requested', Refund::class, $refund->id, null, ['amount_minor' => $refund->amount_minor, 'currency' => $refund->currency], (int) $refund->organization_id);
 
@@ -184,6 +195,34 @@ final class RefundPayment
         return Refund::query()->where('organization_id', $payment->organization_id)->where('payment_intent_id', $payment->id);
     }
 
+    /**
+     * Eligible orders have one ticket category and a complete issuance record.
+     * Divide the original checkout total cumulatively, including any applied discount.
+     *
+     * @param  list<string>  $codes
+     * @return array{OrderItem, list<int>, int}
+     */
+    private function selection(PaymentIntent $payment, Order $order, array $codes, int $already): array
+    {
+        $items = OrderItem::query()->where('order_id', $order->id)->limit(2)->get();
+        $item = $items->first();
+        $tickets = Ticket::query()->where(['organization_id' => $order->organization_id, 'order_id' => $order->id])
+            ->orderBy('id')->lockForUpdate()->get();
+        abort_unless($items->count() === 1 && $item && $item->quantity > 1 && $item->quantity <= 50 && $tickets->count() === $item->quantity
+            && $tickets->every(fn (Ticket $ticket) => $ticket->user_id === $order->user_id && $ticket->event_id === $order->event_id),
+            422, 'This order is not eligible for selected-ticket refunds.');
+        $cancelled = $tickets->where('status', 'cancelled')->count();
+        $share = fn (int $count): int => intdiv($payment->amount_minor, $item->quantity) * $count
+            + intdiv(($payment->amount_minor % $item->quantity) * $count, $item->quantity);
+        abort_unless($already === $share($cancelled),
+            409, 'The ticket cancellations must be reconciled before refund.');
+        $selected = $tickets->whereInStrict('public_id', $codes)->where('status', 'valid');
+        abort_unless($selected->count() === count($codes), 409, 'Select unused tickets from this order.');
+        $amount = $share($cancelled + count($codes)) - $already;
+
+        return [$item, array_values($selected->map(fn (Ticket $ticket): int => $ticket->id)->all()), $amount];
+    }
+
     private function apply(PaymentIntent $payment, Refund $refund): void
     {
         $this->checkPayment($payment);
@@ -191,12 +230,26 @@ final class RefundPayment
         [$order, $contribution] = $this->linked($payment);
         $already = (int) $this->refunds($payment)->where('status', 'completed')->sum('amount_minor');
         $after = $already + $refund->amount_minor;
+        $codes = $refund->ticket_codes ?? [];
+        $selection = $order && $codes !== [] ? $this->selection($payment, $order, array_values($codes), $already) : null;
+        abort_unless($codes === [] || ($selection !== null && $selection[2] === $refund->amount_minor), 409, 'The selected tickets no longer match this refund.');
         abort_unless($payment->provider_cost_minor === 0 && $payment->net_minor + $payment->fee_minor === $payment->amount_minor
-            && $refund->amount_minor > 0 && $after <= $payment->amount_minor && (! $order || $already === 0 && $after === $payment->amount_minor),
+            && $refund->amount_minor > 0 && $after <= $payment->amount_minor && (! $order || $selection !== null || $already === 0 && $after === $payment->amount_minor),
             409, 'The refund no longer matches the refundable balance.');
         $providerRefund = $this->gateway->refund((string) $payment->provider_reference, $refund->amount_minor, $payment->currency, $payment->idempotency_key, 'refund:'.$refundId, $payment->amount_minor);
         abort_unless($providerRefund !== null, 503, 'The sandbox refund could not be confirmed.');
-        if ($order) {
+        if ($order && $selection !== null) {
+            [$item, $ticketIds] = $selection;
+            $count = count($ticketIds);
+            $changed = TicketCategory::query()->whereKey($item->ticket_category_id)->where('event_id', $order->event_id)
+                ->where('sold', '>=', $count)->decrement('sold', $count);
+            abort_unless($changed === 1, 409, 'Ticket inventory must be reconciled before refund.');
+            DB::table('event_seats')->where('event_id', $order->event_id)->whereIn('ticket_id', $ticketIds)->update(['ticket_id' => null, 'status' => 'available', 'updated_at' => now()]);
+            Ticket::query()->where('organization_id', $order->organization_id)->where('order_id', $order->id)->whereKey($ticketIds)->update(['status' => 'cancelled']);
+            if ($after === $payment->amount_minor) {
+                $order->update(['status' => 'refunded']);
+            }
+        } elseif ($order) {
             $tickets = Ticket::query()->where('organization_id', $payment->organization_id)->where('order_id', $order->id)->orderBy('id')->lockForUpdate()->get();
             abort_if($tickets->contains(fn ($ticket) => $ticket->status === 'used'), 409, 'A checked-in ticket cannot be refunded.');
             foreach (OrderItem::query()->where('order_id', $order->id)->orderBy('ticket_category_id')->get() as $item) {

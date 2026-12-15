@@ -10,28 +10,37 @@ import { dateInDar, money, newKey, write } from '../http';
 
 type Ticket = { public_id:string; event_id:number; event_status:string; attendance_certificates:boolean|number; title:string; status:string; seat_label?:string; venue:string; starts_at:string };
 type Hold = { hold_key:string; title:string; name:string; quantity:number; expires_at:string; ticket_category_id:number; currency:string; quote:CheckoutQuote };
-type Payment = { id: number; title?: string; amount_minor: number; currency: string; refundable_minor: number; allows_partial: boolean|number; refund_status?: string };
+type Payment = { id: number; title?: string; amount_minor: number; currency: string; refundable_minor: number; allows_partial: boolean|number; refund_status?: string; ticket_options: {public_id:string;seat_label?:string}[] };
 type CheckoutStatus = { public_id:string; title:string; status:string; expires_at:string };
 type Page = { data:Ticket[]; prev_page_url:string|null; next_page_url:string|null };
 
 function RefundAction({payment}: {payment:Payment}) {
   const {t,status} = useText();
-  const current = useRef<{amount:number; key:string} | undefined>(undefined);
+  const current = useRef<{signature:string; key:string} | undefined>(undefined);
   const remaining = Number(payment.refundable_minor);
   const partial = Boolean(Number(payment.allows_partial));
+  const selectTickets = payment.ticket_options.length > 0;
   return <>
     {payment.refund_status && <p className="text-sm">{t('Refund status:')} {status(payment.refund_status)}</p>}
-    {remaining > 0 && payment.refund_status !== 'requested' && (partial || !payment.refund_status) &&
+    {remaining > 0 && payment.refund_status !== 'requested' && (partial || selectTickets || !payment.refund_status) &&
       <details className="text-sm"><summary className="cursor-pointer font-medium text-teal-800">{t('Request a refund')}</summary>
         <p className="my-2">{t('A separate finance approver must review this. This only affects the sandbox.')}</p>
         <TaskForm label={t('Submit refund request')} onSubmit={async data => {
           const amount = partial ? Number(data.get('amount')) : remaining;
-          if (current.current?.amount !== amount) current.current = {amount, key:newKey()};
-          await write(`/api/payments/${payment.id}/refund`, {amount_minor:amount}, 'POST', current.current.key);
+          const codes = data.getAll('ticket').map(String).sort();
+          if (selectTickets && codes.length === 0) throw new Error(t('Choose at least one unused ticket.'));
+          const signature = selectTickets ? codes.join(',') : String(amount);
+          if (current.current?.signature !== signature) current.current = {signature, key:newKey()};
+          await write(`/api/payments/${payment.id}/refund`, selectTickets ? {ticket_codes:codes} : {amount_minor:amount}, 'POST', current.current.key);
           current.current = undefined;
           router.reload();
           return t('Refund requested.');
         }}>
+          {selectTickets && <fieldset className="space-y-2"><legend>{t('Choose the tickets to cancel and refund')}</legend>
+            {payment.ticket_options.map(ticket => <label className="block" key={ticket.public_id}>
+              <input name="ticket" type="checkbox" value={ticket.public_id}/> {ticket.seat_label ?? t('Ticket ending {code}', undefined, {code:ticket.public_id.slice(-8)})}
+            </label>)}
+          </fieldset>}
           {partial && <label className="block">{t('Refund amount (TZS)')}
             <input className={field} type="number" name="amount" required min={1} max={remaining} step={1} defaultValue={remaining}/>
           </label>}

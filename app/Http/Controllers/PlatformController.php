@@ -199,12 +199,12 @@ class PlatformController extends Controller
     public function refund(Request $request, PaymentIntent $payment, RefundPayment $refund)
     {
         abort_unless(Auth::check(), 401);
-        $data = $request->validate(['amount_minor' => 'sometimes|integer|min:1']);
+        $data = $request->validate(['amount_minor' => 'sometimes|integer|min:1', 'ticket_codes' => 'sometimes|array|list|min:1|max:50', 'ticket_codes.*' => 'required|ulid|distinct']);
 
         $key = $request->header('Idempotency-Key');
         abort_if($key !== null && ! preg_match('/^[a-zA-Z0-9_-]{1,80}$/D', $key), 422, 'Invalid refund idempotency key.');
 
-        return response()->json($refund->request((int) Auth::id(), $payment, $data['amount_minor'] ?? null, $key), 201);
+        return response()->json($refund->request((int) Auth::id(), $payment, $data['amount_minor'] ?? null, $key, $data['ticket_codes'] ?? []), 201);
     }
 
     public function refundLate(Request $request, PaymentIntent $payment, RefundPayment $refund)
@@ -384,13 +384,30 @@ class PlatformController extends Controller
             ->leftJoin('campaigns as campaign', fn ($join) => $join->on('campaign.id', '=', 'c.campaign_id')->on('campaign.organization_id', '=', 'c.organization_id'))
             ->where(fn ($q) => $q->where('o.user_id', $user->id)->orWhere('c.user_id', $user->id))
             ->where('p.provider', 'sandbox')->whereIn('p.status', ['confirmed', 'refunded'])->where('p.amount_minor', '>', 0)
-            ->orderByDesc('p.id')->limit(20)->select('p.id', 'p.amount_minor', 'p.currency')
+            ->orderByDesc('p.id')->limit(20)->select('p.id', 'p.amount_minor', 'p.currency', 'p.order_id')
             ->selectSub(DB::table('refunds as r')->select('r.status')->whereColumn('r.payment_intent_id', 'p.id')
                 ->whereColumn('r.organization_id', 'p.organization_id')->latest('r.id')->limit(1), 'refund_status')
             ->selectRaw("p.amount_minor - COALESCE((SELECT SUM(r.amount_minor) FROM refunds r WHERE r.payment_intent_id = p.id AND r.organization_id = p.organization_id AND r.status = 'completed'), 0) AS refundable_minor")
             ->selectRaw('CASE WHEN c.id IS NOT NULL THEN 1 ELSE 0 END AS allows_partial')
             ->selectRaw('COALESCE(e.title, campaign.title) as title')
             ->get();
+
+        $orders = $payables->pluck('order_id')->filter();
+        $eligible = DB::table('order_items')->whereIn('order_id', $orders)
+            ->groupBy('order_id')->havingRaw('COUNT(*) = 1 AND MAX(quantity) BETWEEN 2 AND 50')->pluck('order_id');
+        $options = DB::table('tickets as t')->leftJoin('event_seats as es', function ($join) {
+            $join->on('es.ticket_id', '=', 't.id')->on('es.event_id', '=', 't.event_id');
+        })->leftJoin('seats as s', 's.id', '=', 'es.seat_id')->whereIn('t.order_id', $eligible)
+            ->where('t.user_id', $user->id)->where('t.status', 'valid')
+            ->whereNotExists(fn ($query) => $query->selectRaw('1')->from('ticket_transfers as x')->join('tickets as moved', 'moved.id', '=', 'x.ticket_id')
+                ->where('x.status', 'accepted')->whereColumn('moved.order_id', 't.order_id')->whereColumn('x.organization_id', 't.organization_id'))
+            ->orderBy('t.id')->get(['t.order_id', 't.public_id', 's.label as seat_label'])->groupBy('order_id');
+        foreach ($payables as $payable) {
+            $payable->ticket_options = ($options->get($payable->order_id) ?? collect())->map(fn ($ticket) => [
+                'public_id' => $ticket->public_id, 'seat_label' => $ticket->seat_label,
+            ])->all();
+            unset($payable->order_id);
+        }
 
         $checkoutStatuses = DB::table('orders as o')->join('events as e', 'e.id', '=', 'o.event_id')
             ->where('o.user_id', $user->id)->whereNotNull('o.expires_at')

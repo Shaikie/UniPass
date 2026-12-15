@@ -278,3 +278,34 @@ test('student requests part of a sandbox contribution and a separate approver co
     await Promise.all([student.close(),approver.close()]);
   }
 });
+
+test('the wallet requests a refund for one selected ticket and leaves the other valid', async ({page,browser}) => {
+  await signIn(page,'demo');
+  const listing = await page.request.get('/api/events');
+  expect(listing.ok()).toBeTruthy();
+  const {data} = await listing.json();
+  const event = data.find((item:{slug:string}) => item.slug === 'coict-innovation-week');
+  const category = event.ticket_categories.find((item:{name:string}) => item.name === 'Regular');
+  const order = await postJson(page, '/api/ticket-categories/' + category.id + '/purchase', {quantity:2}, 'selected-refund-browser-' + Date.now());
+  expect(order.status).toBe(201);
+  await page.goto('/wallet');
+  const code = order.data.tickets[0].public_id;
+  const choice = page.getByRole('checkbox',{name:'Ticket ending ' + code.slice(-8)});
+  const options = page.locator('details').filter({has:page.locator('input[name=ticket][value="' + code + '"]')});
+  await options.getByText('Request a refund',{exact:true}).click();
+  await choice.check();
+  const saved = page.waitForResponse(response => /\/api\/payments\/\d+\/refund$/.test(response.url()) && response.request().method() === 'POST');
+  await options.getByRole('button',{name:'Submit refund request'}).click();
+  const response = await saved;
+  expect(response.status()).toBe(201);
+  const refund = await response.json();
+  const approver = await browser.newPage({baseURL});
+  try {
+    await signIn(approver,'approver');
+    expect((await postJson(approver, '/api/refunds/' + refund.id + '/decision', {decision:'approved'})).status).toBe(200);
+  } finally { await approver.close(); }
+  const rejected = await page.request.get('/wallet/' + code + '/code');
+  expect(rejected.status()).toBe(409);
+  const valid = await page.request.get('/wallet/' + order.data.tickets[1].public_id + '/code');
+  expect(valid.status()).toBe(200);
+});

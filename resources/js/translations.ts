@@ -1,4 +1,7 @@
 export const swahili: Readonly<Record<string, string>> = {
+  "Choose at least one unused ticket.": "Chagua angalau tiketi moja ambayo haijatumika.",
+  "Choose the tickets to cancel and refund": "Chagua tiketi za kufuta na kurejeshewa malipo",
+  "Ticket ending {code}": "Tiketi inayoishia na {code}",
   "Partially refunded: {amount}. No new payment is due for this installment.": "Sehemu imerejeshwa: {amount}. Hakuna malipo mapya yanayodaiwa kwa awamu hii.",
   "University onboarding": "Usajili wa chuo kikuu",
   "Request a university workspace": "Omba nafasi ya kazi ya chuo kikuu",

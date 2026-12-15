@@ -259,3 +259,35 @@ it('refunds one-time contributions in independently approved portions with exact
         ->and((int) (clone $reversals)->where('a.code', 'PLATFORM_REVENUE')->sum('e.amount_minor'))->toBe((int) $payment->fee_minor)
         ->and(app(VerifyPaymentRecords::class)->issues($org))->toBe([]);
 });
+
+it('refunds selected tickets without cancelling the rest and accounts for the entire payment', function () {
+    [$student, , , $org, $event] = pilotSetup();
+    $approver = User::where('email', 'approver@unipass.test')->firstOrFail();
+    $category = $event->ticketCategories()->firstOrFail();
+    $order = $this->actingAs($student)->postJson("/api/ticket-categories/$category->id/purchase", ['quantity' => 3], ['Idempotency-Key' => 'selected-order-1'])->assertCreated()->json();
+    $payment = DB::table('payment_intents')->where('order_id', $order['id'])->first();
+    $tickets = Ticket::query()->where('order_id', $order['id'])->orderBy('id')->get()->all();
+    $url = "/api/payments/$payment->id/refund";
+    $this->postJson($url, ['amount_minor' => 1], ['Idempotency-Key' => 'arbitrary-amount'])->assertUnprocessable();
+    $first = ['ticket_codes' => [$tickets[0]->public_id]];
+    $firstKey = ['Idempotency-Key' => 'selected-refund-01'];
+    $this->postJson($url, $first)->assertUnprocessable();
+    $requested = $this->postJson($url, $first, $firstKey)->assertCreated()->json();
+    $this->postJson($url, $first, $firstKey)->assertCreated()->assertJsonPath('id', $requested['id']);
+    $this->postJson($url, ['ticket_codes' => [$tickets[1]->public_id]], $firstKey)->assertConflict();
+    $this->actingAs($approver)->postJson("/api/refunds/{$requested['id']}/decision", ['decision' => 'approved'])->assertOk();
+    expect($tickets[0]->fresh()->status)->toBe('cancelled')
+        ->and($tickets[1]->fresh()->status)->toBe('valid')
+        ->and($category->fresh()->sold)->toBe(2);
+    $this->assertDatabaseHas('payment_intents', ['id' => $payment->id, 'status' => 'confirmed']);
+    $this->assertDatabaseHas('orders', ['id' => $order['id'], 'status' => 'paid']);
+    expect(app(VerifyPaymentRecords::class)->issues($org))->toBe([]);
+    $this->actingAs($student)->withoutVite()->get('/wallet')->assertInertia(fn (AssertableInertia $p) => $p->has('payments.0.ticket_options', 2));
+    $this->postJson($url, $first, ['Idempotency-Key' => 'selected-repeat-cancelled'])->assertConflict();
+    $last = $this->postJson($url, ['ticket_codes' => [$tickets[2]->public_id, $tickets[1]->public_id]], ['Idempotency-Key' => 'selected-refund-02'])->assertCreated()->json();
+    expect($requested['amount_minor'] + $last['amount_minor'])->toBe((int) $payment->amount_minor);
+    $this->actingAs($approver)->postJson("/api/refunds/{$last['id']}/decision", ['decision' => 'approved'])->assertOk();
+    $this->assertDatabaseHas('payment_intents', ['id' => $payment->id, 'status' => 'refunded']);
+    $this->assertDatabaseHas('orders', ['id' => $order['id'], 'status' => 'refunded']);
+    expect($category->fresh()->sold)->toBe(0)->and(app(VerifyPaymentRecords::class)->issues($org))->toBe([]);
+});
