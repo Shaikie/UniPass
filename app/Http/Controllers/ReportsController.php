@@ -92,7 +92,7 @@ class ReportsController extends Controller
             'events' => $events->paginate(30)->withQueryString(),
             'metrics' => $metrics,
             'sandboxSettlements' => $finance && SandboxCheckoutSettlement::enabled() ? DB::table('sandbox_checkout_settlements')
-                ->where('organization_id', $org)->latest('id')->limit(30)->get(['id', 'reference', 'amount_minor', 'status', 'requested_by', 'from_date', 'to_date']) : null,
+                ->where('organization_id', $org)->latest('id')->limit(30)->get(['id', 'reference', 'amount_minor', 'status', 'requested_by', 'from_date', 'to_date', 'scope']) : null,
             'canDecideSettlement' => $finance && $can('refunds.decide'),
             'actorId' => $actor->id,
         ])->toResponse($request);

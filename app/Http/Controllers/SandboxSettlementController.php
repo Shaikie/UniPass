@@ -16,10 +16,11 @@ final class SandboxSettlementController extends Controller
             'from' => 'required|date_format:Y-m-d',
             'to' => 'required|date_format:Y-m-d',
             'statement' => 'required|string|max:1000000',
+            'scope' => 'sometimes|required|in:checkout,marketplace',
         ]);
 
         return response()->json($action->propose($organization->id, $this->authenticatedUser($request)->id,
-            $data['reference'], $data['from'], $data['to'], $data['statement']), 201);
+            $data['reference'], $data['from'], $data['to'], $data['statement'], $data['scope'] ?? 'checkout'), 201);
     }
 
     public function decide(Request $request, Organization $organization, int $batch, SandboxCheckoutSettlement $action): JsonResponse

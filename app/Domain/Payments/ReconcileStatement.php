@@ -14,10 +14,11 @@ final class ReconcileStatement
      * @param  resource  $stream  A normalized statement already obtained by the operator.
      * @return array{rows: int, expected: int, matched: int, issues: list<array{row: int|null, payment: int|null, issue: string}>, net_minor?: int, snapshot?: string}
      */
-    public function compare(int $organization, string $provider, string $from, string $to, $stream, bool $checkoutOnly = false): array
+    public function compare(int $organization, string $provider, string $from, string $to, $stream, ?string $scope = null): array
     {
         $range = $this->range($provider, $from, $to);
-        $expected = DB::transaction(fn () => $this->expected($organization, $provider, $range, $checkoutOnly));
+        $this->validateScope($provider, $scope);
+        $expected = DB::transaction(fn () => $this->expected($organization, $provider, $range, $scope));
         if (fgetcsv($stream, 2048, ',', '"', '') !== self::HEADER) {
             $this->invalid('Invalid statement header. Use the documented normalized CSV format.');
         }
@@ -64,14 +65,14 @@ final class ReconcileStatement
         }
 
         return ['rows' => $rows, 'expected' => count($expected), 'matched' => $matched, 'issues' => $issues,
-            ...($checkoutOnly ? $this->snapshot($expected) : [])];
+            ...($scope !== null ? $this->snapshot($expected) : [])];
     }
 
     /**
      * @param  array{string, string}  $range
      * @return array<string, array{payment: int, amount: int, currency: string, cost: int}>
      */
-    private function expected(int $organization, string $provider, array $range, bool $checkoutOnly = false): array
+    private function expected(int $organization, string $provider, array $range, ?string $scope = null): array
     {
         $entries = [];
         $add = function (string $kind, ?string $reference, int $payment, int $amount, string $currency, int $cost) use (&$entries) {
@@ -81,48 +82,56 @@ final class ReconcileStatement
             }
             $entries[$key] = compact('payment', 'amount', 'currency', 'cost');
         };
-        $base = fn () => DB::table('payment_intents as p')->where('p.organization_id', $organization)->where('p.provider', $provider);
-        $confirmed = $base()->whereIn('p.status', ['confirmed', 'refunded'])->where('p.amount_minor', '>', 0)
-            ->whereRaw('COALESCE(p.confirmed_at, p.created_at) BETWEEN ? AND ?', $range)
-            ->cursor();
-        foreach ($confirmed as $p) {
-            $add('charge', $p->provider_reference, (int) $p->id, (int) $p->amount_minor, $p->currency, (int) $p->provider_cost_minor);
-        }
-        if (! $checkoutOnly) {
-            $late = $base()->whereIn('p.status', ['review_required', 'compensated'])->where('p.amount_minor', '>', 0)
-                ->whereRaw("(SELECT MIN(e.received_at) FROM payment_events e WHERE e.payment_intent_id = p.id AND e.event_type = 'payment.confirmed') BETWEEN ? AND ?", $range)
+        if ($scope !== 'marketplace') {
+            $base = fn () => DB::table('payment_intents as p')->where('p.organization_id', $organization)->where('p.provider', $provider);
+            $confirmed = $base()->whereIn('p.status', ['confirmed', 'refunded'])->where('p.amount_minor', '>', 0)
+                ->whereRaw('COALESCE(p.confirmed_at, p.created_at) BETWEEN ? AND ?', $range)
                 ->cursor();
-            foreach ($late as $p) {
-                if ($p->status === 'review_required') {
-                    $this->invalid('Resolve late payment #'.$p->id.' in the finance workspace before reconciling this window.');
-                }
+            foreach ($confirmed as $p) {
                 $add('charge', $p->provider_reference, (int) $p->id, (int) $p->amount_minor, $p->currency, (int) $p->provider_cost_minor);
             }
+            if ($scope === null) {
+                $late = $base()->whereIn('p.status', ['review_required', 'compensated'])->where('p.amount_minor', '>', 0)
+                    ->whereRaw("(SELECT MIN(e.received_at) FROM payment_events e WHERE e.payment_intent_id = p.id AND e.event_type = 'payment.confirmed') BETWEEN ? AND ?", $range)
+                    ->cursor();
+                foreach ($late as $p) {
+                    if ($p->status === 'review_required') {
+                        $this->invalid('Resolve late payment #'.$p->id.' in the finance workspace before reconciling this window.');
+                    }
+                    $add('charge', $p->provider_reference, (int) $p->id, (int) $p->amount_minor, $p->currency, (int) $p->provider_cost_minor);
+                }
+            }
+            $refunded = $base()->join('refunds as r', fn ($q) => $q->on('r.payment_intent_id', '=', 'p.id')->on('r.organization_id', '=', 'p.organization_id'))
+                ->whereIn('p.status', $scope === null ? ['confirmed', 'refunded', 'compensated'] : ['confirmed', 'refunded'])->where('r.status', 'completed')->whereBetween('r.decided_at', $range)
+                ->select('p.id', 'p.metadata', 'r.amount_minor', 'r.currency', 'r.provider_reference')->cursor();
+            foreach ($refunded as $r) {
+                $data = json_decode($r->metadata ?? '{}', true);
+                // Refund cost is currently zero in the normalized contract, until tracked separately per provider.
+                $add('refund', $r->provider_reference ?? $data['refund_reference'] ?? null, (int) $r->id, (int) $r->amount_minor, $r->currency, 0);
+            }
         }
-        $refunded = $base()->join('refunds as r', fn ($q) => $q->on('r.payment_intent_id', '=', 'p.id')->on('r.organization_id', '=', 'p.organization_id'))
-            ->whereIn('p.status', $checkoutOnly ? ['confirmed', 'refunded'] : ['confirmed', 'refunded', 'compensated'])->where('r.status', 'completed')->whereBetween('r.decided_at', $range)
-            ->select('p.id', 'p.metadata', 'r.amount_minor', 'r.currency', 'r.provider_reference')->cursor();
-        foreach ($refunded as $r) {
-            $data = json_decode($r->metadata ?? '{}', true);
-            // Refund cost is currently zero in the normalized contract, until tracked separately per provider.
-            $add('refund', $r->provider_reference ?? $data['refund_reference'] ?? null, (int) $r->id, (int) $r->amount_minor, $r->currency, 0);
-        }
-
-        if ($checkoutOnly) {
+        if ($scope === 'checkout') {
             return $entries;
         }
+
         foreach (DB::table('market_payments')->where('organization_id', $organization)->where('provider', $provider)
             ->whereBetween('created_at', $range)->cursor() as $market) {
+            if ($scope === 'marketplace') {
+                $this->marketClearing($organization, (int) $market->ledger_transaction_id, (int) $market->amount_minor, $market->currency, 'debit');
+            }
             $add('charge', $market->provider_reference, (int) $market->id, (int) $market->amount_minor, $market->currency, 0);
         }
         foreach (DB::table('market_refunds as r')->join('market_payments as p', fn ($q) => $q->on('p.id', '=', 'r.payment_id')
             ->on('p.organization_id', '=', 'r.organization_id'))->where('r.organization_id', $organization)
             ->where('p.provider', $provider)->where('r.status', 'completed')->whereBetween('r.updated_at', $range)
-            ->select('p.id', 'p.amount_minor', 'p.currency', 'r.provider_reference')->cursor() as $market) {
+            ->select('p.id', 'p.amount_minor', 'p.currency', 'r.provider_reference', 'r.ledger_transaction_id')->cursor() as $market) {
+            if ($scope === 'marketplace') {
+                $this->marketClearing($organization, (int) $market->ledger_transaction_id, (int) $market->amount_minor, $market->currency, 'credit');
+            }
             $add('refund', $market->provider_reference, (int) $market->id, (int) $market->amount_minor, $market->currency, 0);
         }
-        if ($provider === 'sandbox') {
-            foreach (DB::table('institution_plan_invoices')->where('organization_id', $organization)->where('status', 'settled')
+        if ($scope === null && $provider === 'sandbox') {
+            foreach (DB::table('institution_plan_invoices')->where('organization_id', $organization)->where('status', 'sandbox_settled')
                 ->where('amount_minor', '>', 0)->whereBetween('settled_at', $range)->cursor() as $invoice) {
                 $add('charge', $invoice->sandbox_reference, (int) $invoice->id, (int) $invoice->amount_minor, $invoice->currency, 0);
             }
@@ -131,10 +140,31 @@ final class ReconcileStatement
         return $entries;
     }
 
-    /** @return array{net_minor: int, snapshot: string} */
-    public function checkoutSnapshot(int $organization, string $from, string $to): array
+    private function marketClearing(int $organization, int $transaction, int $amount, string $currency, string $direction): void
     {
-        return $this->snapshot($this->expected($organization, 'sandbox', $this->range('sandbox', $from, $to), true));
+        $matches = DB::table('ledger_entries as e')->join('ledger_accounts as a', 'a.id', '=', 'e.ledger_account_id')
+            ->join('ledger_transactions as t', 't.id', '=', 'e.ledger_transaction_id')
+            ->where(['t.id' => $transaction, 't.organization_id' => $organization, 'a.organization_id' => $organization,
+                'a.code' => 'CASH_CLEARING', 'a.currency' => $currency, 'e.currency' => $currency,
+                'e.direction' => $direction, 'e.amount_minor' => $amount])->count();
+        if ($matches !== 1) {
+            $this->invalid('A marketplace charge or refund does not match the clearing ledger.');
+        }
+    }
+
+    private function validateScope(string $provider, ?string $scope): void
+    {
+        if ($scope !== null && ($provider !== 'sandbox' || ! in_array($scope, ['checkout', 'marketplace'], true))) {
+            $this->invalid('Choose an eligible sandbox settlement scope.');
+        }
+    }
+
+    /** @return array{net_minor: int, snapshot: string} */
+    public function settlementSnapshot(int $organization, string $from, string $to, string $scope): array
+    {
+        $this->validateScope('sandbox', $scope);
+
+        return $this->snapshot($this->expected($organization, 'sandbox', $this->range('sandbox', $from, $to), $scope));
     }
 
     /** @param array<string, array{payment: int, amount: int, currency: string, cost: int}> $expected
@@ -146,7 +176,7 @@ final class ReconcileStatement
         $net = 0;
         foreach ($expected as $key => $entry) {
             if ($entry['currency'] !== 'TZS' || $entry['cost'] !== 0 || $entry['amount'] < 1 || $entry['amount'] > 10000000000000) {
-                $this->invalid('Sandbox checkout settlement requires bounded TZS entries without provider fees.');
+                $this->invalid('Sandbox settlement requires bounded TZS entries without provider fees.');
             }
             $net += str_starts_with($key, 'charge:') ? $entry['amount'] : -$entry['amount'];
         }

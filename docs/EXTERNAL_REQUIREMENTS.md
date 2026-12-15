@@ -37,15 +37,16 @@ The expiry command is scheduled each minute and can be run manually with
 `php artisan unipass:sandbox-expire-tickets`. The wallet displays pending and
 unresolved orders. This simulator does not connect to a live provider.
 
-### Sandbox checkout settlement rehearsal
+### Sandbox settlement rehearsal
 
 On the organization reports page in local/testing sandbox mode, finance can
 submit a CSV of a closed East Africa Time period (up to 31 days) using
-`kind,reference,amount_minor,currency,provider_fee_minor`. Use only paid
-ticket and contribution checkout charges and their completed refunds;
-exclude marketplace, institutional invoices, and late payments that never
-posted proceeds. Use TZS and zero provider fee for this rehearsal. Include
-every eligible row for the window. Overlapping active windows are rejected.
+`kind,reference,amount_minor,currency,provider_fee_minor`. Choose either ticket and contribution checkout or marketplace. Include only
+confirmed charges and completed refunds from the selected scope. Exclude
+institutional invoices and late payments that never posted proceeds. Use TZS and zero provider fee for this rehearsal. Include
+every eligible row for the window. Overlapping active windows in the same scope are rejected. Marketplace
+entries must match their exact clearing ledger postings. The vendor payable
+is unchanged; this does not pay vendors.
 
 A separate finance approver can reject it or post the verified positive
 net. On posting, the application rechecks the snapshot and clearing

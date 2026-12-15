@@ -181,4 +181,27 @@ it('reverses only uncollected paid reservations once and only by independent ten
     $this->actingAs($approver)->postJson("$base/refunds/$rejectedId/decision", ['decision' => 'rejected'])->assertOk()->assertJsonPath('status', 'rejected');
     $this->actingAs($vendor)->patchJson("$base/reservations/$unused", ['action' => 'fulfill'])->assertNoContent();
     $this->assertDatabaseCount('ledger_entries', 8);
+
+    $day = now('Africa/Dar_es_Salaam')->toDateString();
+    $statement = "kind,reference,amount_minor,currency,provider_fee_minor\n";
+    foreach (DB::table('market_payments')->where('organization_id', $org->id)->get() as $payment) {
+        $statement .= "charge,$payment->provider_reference,800,TZS,0\n";
+    }
+    $reference = DB::table('market_refunds')->where('id', $refundId)->value('provider_reference');
+    $statement .= "refund,$reference,800,TZS,0\n";
+    $base = "/workspaces/$org->id/sandbox-settlements";
+    $draft = ['reference' => 'market-closed-1', 'scope' => 'marketplace', 'from' => $day, 'to' => $day, 'statement' => $statement];
+    $this->travel(1)->day();
+    $this->actingAs($buyer)->postJson($base, [...$draft, 'scope' => 'checkout'])->assertUnprocessable();
+    $batch = $this->postJson($base, $draft)->assertCreated()->assertJsonPath('scope', 'marketplace')
+        ->assertJsonPath('amount_minor', 1600)->json('id');
+    $this->postJson($base, [...$draft, 'reference' => 'same-market-window'])->assertConflict();
+    $this->postJson("$base/$batch/decision", ['decision' => 'approve'])->assertForbidden();
+    $ledger = $this->actingAs($approver)->postJson("$base/$batch/decision", ['decision' => 'approve'])->assertOk()
+        ->assertJsonPath('status', 'posted')->json('ledger_transaction_id');
+    $this->postJson("$base/$batch/decision", ['decision' => 'approve'])->assertOk()->assertJsonPath('ledger_transaction_id', $ledger);
+    $this->assertDatabaseHas('ledger_entries', ['ledger_transaction_id' => $ledger, 'amount_minor' => 1600, 'direction' => 'debit']);
+    $this->assertDatabaseHas('ledger_entries', ['ledger_transaction_id' => $ledger, 'amount_minor' => 1600, 'direction' => 'credit']);
+    $this->assertDatabaseCount('ledger_entries', 10);
+    $this->travelBack();
 });

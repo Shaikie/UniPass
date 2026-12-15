@@ -55,7 +55,7 @@ it('includes only settled sandbox institution invoices in the correct tenant', f
     $tenant = Organization::create(['name' => 'Billing tenant', 'slug' => 'billing-tenant', 'type' => 'university']);
     $other = Organization::create(['name' => 'Other billing tenant', 'slug' => 'other-billing-tenant', 'type' => 'university']);
     $operator = User::create(['name' => 'Fixture clerk', 'email' => 'fixture-clerk@example.test', 'password' => 'synthetic-password']);
-    foreach ([[$tenant->id, 'settled', 'invoice-settled'], [$tenant->id, 'pending', null], [$other->id, 'settled', 'another-tenant-invoice']] as [$org, $status, $reference]) {
+    foreach ([[$tenant->id, 'sandbox_settled', 'invoice-settled'], [$tenant->id, 'pending', null], [$other->id, 'sandbox_settled', 'another-tenant-invoice']] as [$org, $status, $reference]) {
         DB::table('institution_plan_invoices')->insert([
             'organization_id' => $org, 'plan_code' => 'fixture', 'requested_by' => $operator->id, 'status' => $status,
             'amount_minor' => 1800, 'currency' => 'TZS', 'sandbox_reference' => $reference,

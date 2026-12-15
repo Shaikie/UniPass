@@ -25,10 +25,11 @@ final class SandboxCheckoutSettlement
         return app()->environment(['local', 'testing']) && config('unipass.payment_mode') === 'sandbox';
     }
 
-    public function propose(int $organization, int $actor, string $reference, string $from, string $to, string $csv): stdClass
+    public function propose(int $organization, int $actor, string $reference, string $from, string $to, string $csv, string $scope = 'checkout'): stdClass
     {
         abort_unless(self::enabled(), 404);
         abort_unless($this->access->forOrganization($organization, $actor, 'finance.view'), 403);
+        abort_unless(in_array($scope, ['checkout', 'marketplace'], true), 422, 'Choose an eligible settlement scope.');
         abort_if($to >= now('Africa/Dar_es_Salaam')->toDateString(), 422, 'Use a closed settlement period.');
         $file = fopen('php://temp', 'w+');
         if ($file === false) {
@@ -38,7 +39,7 @@ final class SandboxCheckoutSettlement
             if (fwrite($file, $csv) !== strlen($csv) || ! rewind($file)) {
                 throw new \RuntimeException('Could not read reconciliation data.');
             }
-            $report = $this->statement->compare($organization, 'sandbox', $from, $to, $file, true);
+            $report = $this->statement->compare($organization, 'sandbox', $from, $to, $file, $scope);
         } finally {
             fclose($file);
         }
@@ -46,25 +47,25 @@ final class SandboxCheckoutSettlement
             throw ValidationException::withMessages(['statement' => 'The statement must fully match eligible checkout entries and have a positive net amount.']);
         }
 
-        return DB::transaction(function () use ($organization, $actor, $reference, $from, $to, $report) {
+        return DB::transaction(function () use ($organization, $actor, $reference, $from, $to, $report, $scope) {
             $this->lock($organization, $actor, 'finance.view');
-            $current = $this->statement->checkoutSnapshot($organization, $from, $to);
+            $current = $this->statement->settlementSnapshot($organization, $from, $to, $scope);
             abort_unless($current['snapshot'] === $report['snapshot'], 409, 'The statement changed; reconcile again.');
             $existing = $this->query($organization)->where('reference', $reference)->first();
             if ($existing !== null) {
                 abort_unless($existing->snapshot === $current['snapshot'] && $existing->from_date === $from && $existing->to_date === $to
-                    && (int) $existing->requested_by === $actor, 409, 'This settlement reference is already in use.');
+                    && $existing->scope === $scope && (int) $existing->requested_by === $actor, 409, 'This settlement reference is already in use.');
 
                 return $existing;
             }
-            abort_if($this->query($organization)->whereIn('status', ['requested', 'posted'])
+            abort_if($this->query($organization)->where('scope', $scope)->whereIn('status', ['requested', 'posted'])
                 ->where('from_date', '<=', $to)->where('to_date', '>=', $from)->exists(), 409, 'An active settlement already covers these dates.');
             $id = $this->query($organization)->insertGetId([
-                'organization_id' => $organization, 'reference' => $reference, 'from_date' => $from, 'to_date' => $to,
+                'organization_id' => $organization, 'scope' => $scope, 'reference' => $reference, 'from_date' => $from, 'to_date' => $to,
                 'snapshot' => $current['snapshot'], 'amount_minor' => $current['net_minor'], 'requested_by' => $actor,
                 'created_at' => now(), 'updated_at' => now(),
             ]);
-            $this->audit->record('sandbox_settlement.requested', 'sandbox_checkout_settlement', $id, null, ['amount_minor' => $current['net_minor']], $organization);
+            $this->audit->record('sandbox_settlement.requested', 'sandbox_checkout_settlement', $id, null, ['amount_minor' => $current['net_minor'], 'scope' => $scope], $organization);
 
             return $this->query($organization)->where('id', $id)->firstOrFail();
         }, 3);
@@ -86,7 +87,7 @@ final class SandboxCheckoutSettlement
             abort_unless($batch->status === 'requested', 409, 'This settlement has already been decided.');
             $transaction = null;
             if ($approve) {
-                $snapshot = $this->statement->checkoutSnapshot($organization, $batch->from_date, $batch->to_date);
+                $snapshot = $this->statement->settlementSnapshot($organization, $batch->from_date, $batch->to_date, $batch->scope);
                 abort_unless(hash_equals($batch->snapshot, $snapshot['snapshot']) && (int) $batch->amount_minor === $snapshot['net_minor'],
                     409, 'The statement changed; reject this batch and reconcile again.');
                 $clearing = app(PilotAccounts::class)->forOrganization($organization, 'TZS')['CASH_CLEARING'];
@@ -101,7 +102,7 @@ final class SandboxCheckoutSettlement
                 $settled = (int) DB::table('ledger_accounts')->where([
                     'organization_id' => $organization, 'code' => 'SANDBOX_SETTLED_CASH', 'currency' => 'TZS',
                 ])->value('id');
-                $transaction = $this->ledger->execute($organization, 'Sandbox checkout settlement '.$id, $settled, $clearing, (int) $batch->amount_minor);
+                $transaction = $this->ledger->execute($organization, 'Sandbox '.$batch->scope.' settlement '.$id, $settled, $clearing, (int) $batch->amount_minor);
             }
             $this->query($organization)->where('id', $id)->update([
                 'status' => $status, 'decided_at' => now(), 'decided_by' => $actor, 'ledger_transaction_id' => $transaction, 'updated_at' => now(),
