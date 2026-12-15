@@ -22,7 +22,7 @@ test('Kiswahili applies on public and portal routes and survives a reload',async
   await expect(page.locator('html')).toHaveAttribute('lang','en');
 });
 
-test('Kiswahili carries into staff access and reporting without changing form values', async ({browser}) => {
+test('Kiswahili carries into staff access, reports, analytics and sandbox billing', async ({browser}) => {
   const baseURL = process.env.UNIPASS_E2E_URL ?? 'http://127.0.0.1:8000';
   for (const role of ['administrator','finance']) {
     const context = await browser.newContext({baseURL});
@@ -45,6 +45,17 @@ test('Kiswahili carries into staff access and reporting without changing form va
         await expect(page.getByRole('status')).toContainText('Muhula umeanzishwa.');
         await expect(page.getByRole('combobox',{name:'Jukumu',exact:true}).locator('option[value="organizer"]')).toHaveText('Mwandaaji');
         await expect(page.getByRole('button',{name:'Tengeneza mwaliko'})).toBeVisible();
+        await page.goto('/dashboard');
+        await page.getByRole('link',{name:'CoICT',exact:true}).click();
+        await page.getByRole('link',{name:'Ankara za mpango wa taasisi'}).click();
+        await expect(page.getByRole('heading',{name:'Ankara za mpango wa taasisi'})).toBeVisible();
+        const plan = page.getByRole('combobox',{name:'Mpango',exact:true});
+        await plan.selectOption('campus');
+        await page.getByRole('button',{name:'Andaa ankara ya majaribio'}).click();
+        await expect(page.getByText(/campus.*Inasubiri/)).toBeVisible();
+        await plan.selectOption('institution');
+        await page.getByRole('button',{name:'Andaa ankara ya majaribio'}).click();
+        await expect(page.getByRole('alert')).toHaveText('Ankara ya mpango mwingine tayari inasubiri ukaguzi wa msimamizi.');
       } else {
         await page.getByRole('link',{name:'Angalia na pakua ripoti'}).click();
         await expect(page.getByRole('heading',{name:'Ripoti za jumuiya'})).toBeVisible();
@@ -55,6 +66,12 @@ test('Kiswahili carries into staff access and reporting without changing form va
         expect(exportResponse.status()).toBe(200);
         expect(await exportResponse.text()).toContain('Malipo ya tiketi');
         await expect(page.getByLabel('Kuanzia',{exact:true})).toHaveAttribute('type','date');
+        await page.goto('/dashboard');
+        await page.getByRole('link',{name:'CoICT',exact:true}).click();
+        await page.getByRole('link',{name:'Takwimu za matukio'}).click();
+        await expect(page.getByRole('heading',{name:'Takwimu za matukio ya CoICT'})).toBeVisible();
+        await expect(page.getByText('Usajili umefunguliwa',{exact:true}).first()).toBeVisible();
+        await expect(page.getByText(/Tiketi [0-9]+ zimetolewa/).first()).toBeVisible();
       }
       await page.reload();
       await expect(page.locator('html')).toHaveAttribute('lang','sw');

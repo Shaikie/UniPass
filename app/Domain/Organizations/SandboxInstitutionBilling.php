@@ -23,16 +23,16 @@ final class SandboxInstitutionBilling
 
     public function stage(Organization $organization, User $user, string $plan): int
     {
-        abort_unless($this->enabled(), 503, 'Live billing is not configured.');
+        abort_unless($this->enabled(), 503, __('billing.disabled'));
         $this->authorize($organization, $user);
-        abort_unless(isset(self::SAMPLE_PRICES[$plan]), 422, 'Select a valid sample plan.');
+        abort_unless(isset(self::SAMPLE_PRICES[$plan]), 422, __('billing.invalid_plan'));
 
         return DB::transaction(function () use ($organization, $user, $plan) {
             $organization = Organization::query()->whereKey($organization->id)->lockForUpdate()->firstOrFail();
             $this->authorize($organization, $user);
             $existing = DB::table('institution_plan_invoices')->where(['organization_id' => $organization->id, 'status' => 'pending'])->first();
             if ($existing) {
-                abort_unless($existing->plan_code === $plan, 409, 'Another plan invoice is already awaiting operator review.');
+                abort_unless($existing->plan_code === $plan, 409, __('billing.pending_conflict'));
 
                 return (int) $existing->id;
             }
