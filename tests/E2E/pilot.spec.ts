@@ -120,3 +120,44 @@ test('MySQL prevents overselling the last ticket and double admission under conc
     await Promise.all([buyer.close(), other.close()]);
   }
 });
+
+test('authorized gate synchronizes a real ticket from the encrypted offline scanner', async ({ page, browser }) => {
+  await signIn(page, 'demo');
+  await page.getByRole('link', {name:'Explore campus'}).click();
+  const event = page.getByRole('article').filter({hasText:'CoICT Innovation Week'});
+  await event.getByRole('button', {name:'Get sandbox ticket'}).first().click();
+  await event.getByRole('link', {name:'Open ticket wallet'}).click();
+  const ticket = page.getByRole('article').filter({hasText:'CoICT Innovation Week'}).first();
+  await ticket.getByRole('button', {name:'Show ticket code'}).click();
+  const code = await ticket.locator('code').innerText();
+
+  const gateContext = await browser.newContext({baseURL});
+  try {
+    const gate = await gateContext.newPage();
+    await signIn(gate, 'scanner');
+    await gate.getByRole('link', {name:'CoICT', exact:true}).click();
+    await gate.getByRole('link', {name:'Open installable offline scanner'}).click();
+    await expect(gate.getByText('Offline app ready.')).toBeVisible();
+    await expect.poll(() => gate.evaluate(() => Boolean(navigator.serviceWorker.controller))).toBe(true);
+    const secret = 'fixture gate scanner passphrase';
+    await gate.getByLabel('Offline passphrase').fill(secret);
+    await gate.getByRole('button', {name:'Prepare online'}).click();
+    await expect(gate.getByText(/Event [0-9]+ · 0 queued/)).toBeVisible();
+    await gateContext.setOffline(true);
+    await gate.getByLabel('Ticket code').fill(code);
+    await gate.getByRole('button', {name:'Check offline'}).click();
+    await expect(gate.getByText(/Event [0-9]+ · 1 queued/)).toBeVisible();
+    await gate.reload();
+    await gate.getByLabel('Offline passphrase').fill(secret);
+    await gate.getByRole('button', {name:'Restore saved queue'}).click();
+    await expect(gate.getByText(/Event [0-9]+ · 1 queued/)).toBeVisible();
+    await gateContext.setOffline(false);
+    await gate.getByRole('button', {name:'Sync queued scans'}).click();
+    await expect(gate.getByText('Server accepted 1 of 1.')).toBeVisible();
+
+    await page.reload();
+    await expect(page.getByRole('article').filter({hasText:'CoICT Innovation Week'}).first().getByText('Used', {exact:true})).toBeVisible();
+  } finally {
+    await gateContext.close();
+  }
+});
