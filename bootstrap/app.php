@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Controllers\RuntimeReadinessController;
+use App\Http\Middleware\BrowserSecurityHeaders;
 use App\Http\Middleware\HandleInertiaRequests;
 use App\Http\Middleware\RequireMfaSession;
 use Illuminate\Foundation\Application;
@@ -13,6 +14,7 @@ return Application::configure(basePath: dirname(__DIR__))
         then: fn () => Route::get('/ready', RuntimeReadinessController::class),
     )
     ->withMiddleware(function (Middleware $middleware): void {
+        $middleware->append(BrowserSecurityHeaders::class);
         $middleware->validateCsrfTokens(except: ['api/sandbox/webhooks/contributions', 'api/sandbox/webhooks/tickets']);
         $middleware->web(append: [RequireMfaSession::class, HandleInertiaRequests::class]);
     })

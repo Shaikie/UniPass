@@ -1,6 +1,9 @@
 <?php
 
 return [
+    'security_headers' => [
+        'enforce_csp' => env('UNIPASS_ENFORCE_CSP', env('APP_ENV') === 'production'),
+    ],
     'runtime_heartbeat' => env('UNIPASS_RUNTIME_HEARTBEAT', false),
     'payment_mode' => env('UNIPASS_PAYMENT_MODE', 'disabled'),
     'sandbox_async_tickets' => env('UNIPASS_SANDBOX_ASYNC_TICKETS', false),
