@@ -3,8 +3,10 @@
 namespace App\Providers;
 
 use App\Domain\Organizations\TenantContext;
+use App\Domain\Partners\PartnerWebhooks;
 use App\Domain\Payments\PaymentGateway;
 use App\Domain\Payments\SandboxGateway;
+use App\Models\Event;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\RateLimiter;
@@ -23,6 +25,11 @@ class AppServiceProvider extends ServiceProvider
 
     public function boot(): void
     {
+        Event::updated(function (Event $event): void {
+            if ($event->wasChanged('status') && in_array($event->status, ['published', 'registration_open'], true)) {
+                app(PartnerWebhooks::class)->queue($event);
+            }
+        });
         RateLimiter::for('mfa', function (Request $request) {
             $id = $request->user()?->id ?? $request->session()->get('mfa_login.id');
 

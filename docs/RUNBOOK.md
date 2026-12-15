@@ -150,3 +150,28 @@ only through the authorized image endpoint. Provision a persistent shared
 private disk for horizontally scaled workers. Do not place the cover directory
 in the public web root; use only approved display images without sensitive
 embedded metadata.
+### Outbound partner event webhooks (off by default)
+
+Operations maintains `UNIPASS_PARTNER_WEBHOOK_DESTINATIONS` as a JSON object
+of approved aliases. Each value contains the exact organization slug
+(`organization`), an approved public HTTPS URL (`url`), and a random
+32-byte-or-longer signing secret (`secret`). Keep this JSON in deployment
+secrets, never in Git or workstation shell history. Tenants cannot submit URLs.
+Platform operators opt in an approved alias per tenant with
+`php artisan unipass:partner-webhook <organization> <alias> enable`.
+Use `disable` to cancel queued deliveries. A network request already in flight
+cannot be recalled. Global delivery requires the explicit
+`UNIPASS_PARTNER_WEBHOOKS_ENABLED=true` flag and an available PHP cURL handler;
+use production egress restrictions in addition to the pinned, globally routable
+IPv4 check. No query strings, redirects, user credentials in URLs or proxies
+are supported. IPv6-only destinations are not supported.
+
+The outbox records one `event.published` message per subscription/event and
+sends only public event catalogue fields; current visibility and tenant state
+are checked before sending. Receivers verify
+`X-UniPass-Signature` as the lowercase hex HMAC-SHA256 of
+`X-UniPass-Timestamp + "." + exact request body`, enforce replay tolerance,
+and deduplicate on the stable `X-UniPass-Event-Id`. A 2xx status acknowledges
+delivery. Due work is retried up to five times with backoff; terminal status and
+the last HTTP status are stored without response bodies or secrets. With
+delivery disabled, outbox entries may queue but no traffic is sent.

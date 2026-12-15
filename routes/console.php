@@ -9,6 +9,7 @@ use App\Domain\Organizations\PilotRoles;
 use App\Domain\Organizations\SandboxInstitutionBilling;
 use App\Domain\Partners\PartnerKeys;
 use App\Domain\Payments\ReconcileStatement;
+use App\Domain\Partners\PartnerWebhooks;
 use App\Domain\Payments\SandboxContributionEvents;
 use App\Domain\Payments\SandboxTicketEvents;
 use App\Domain\Payments\VerifyPaymentRecords;
@@ -348,3 +349,23 @@ Artisan::command('unipass:institution-invoice-decide {organization} {invoice} {d
         return 1;
     }
 })->purpose('Settle or void a sample institution invoice; never charges real money');
+Artisan::command('unipass:partner-webhook {organization} {destination} {operation}', function () {
+    $organization = Organization::query()->where('slug', $this->argument('organization'))->where('status', 'active')->first();
+    $operation = $this->argument('operation');
+    if (! $organization || ! in_array($operation, ['enable', 'disable'], true)) {
+        $this->error('Use an active organization slug and enable or disable.');
+
+        return 2;
+    }
+    app(PartnerWebhooks::class)->change($organization, $this->argument('destination'), $operation === 'enable');
+    $this->info('Subscription updated. Global delivery configuration is unchanged.');
+
+    return 0;
+})->purpose('Manage a tenant subscription using a deployer-approved destination alias');
+
+Artisan::command('unipass:partner-webhooks-send', function () {
+    $count = app(PartnerWebhooks::class)->deliverDue();
+    $this->info("Processed $count queued partner deliveries.");
+})->purpose('Process due public event deliveries when explicitly enabled');
+
+Schedule::command('unipass:partner-webhooks-send')->everyMinute()->withoutOverlapping();
