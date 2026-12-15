@@ -4,6 +4,7 @@ use App\Domain\Audit\AuditRecorder;
 use App\Domain\Fees\CheckoutFees;
 use App\Domain\Ledger\VerifyLedger;
 use App\Domain\Organizations\InstitutionOnboarding;
+use App\Domain\Notifications\SandboxNoticeMailer;
 use App\Domain\Organizations\ManageInstitutions;
 use App\Domain\Organizations\PilotRoles;
 use App\Domain\Organizations\SandboxInstitutionBilling;
@@ -382,3 +383,8 @@ Artisan::command('unipass:privacy-review {request_id} {decision}', function () {
 
     return 0;
 })->purpose('Record a reversible account-erasure review without deleting records');
+Artisan::command('unipass:notices-drain', function () {
+    $this->info(app(SandboxNoticeMailer::class)->drain().' sandbox notice emails logged.');
+})->purpose('Process queued email notices using the local-only log transport');
+
+Schedule::command('unipass:notices-drain')->everyMinute()->withoutOverlapping();

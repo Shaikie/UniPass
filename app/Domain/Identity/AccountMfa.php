@@ -3,8 +3,10 @@
 namespace App\Domain\Identity;
 
 use App\Domain\Audit\AuditRecorder;
+use App\Domain\Notifications\EssentialNotices;
 use App\Models\User;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 use PragmaRX\Google2FA\Google2FA;
 
@@ -39,6 +41,8 @@ final class AccountMfa
                 'mfa_last_step' => $step,
                 'mfa_enabled_at' => now(),
             ])->save();
+            app(EssentialNotices::class)->security($id, 'mfa-enabled:'.(string) Str::uuid(), 'Two-step verification enabled',
+                'Two-step verification was enabled. If you did not make this change, contact university support.');
             $this->audit->record('account.mfa.enabled', User::class, $id);
 
             return $recovery;

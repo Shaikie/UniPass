@@ -5,6 +5,7 @@ namespace App\Domain\Ticketing;
 use App\Domain\Checkin\TicketToken;
 use App\Domain\Ledger\PilotAccounts;
 use App\Domain\Ledger\PostLedgerTransaction;
+use App\Domain\Notifications\EssentialNotices;
 use App\Models\Order;
 use App\Models\PaymentIntent;
 use App\Models\Ticket;
@@ -40,6 +41,11 @@ final class CompleteTicketPayment
                 DB::table('event_seats')->where('id', $seat->id)->update(['ticket_id' => $ticket->id, 'status' => 'booked', 'updated_at' => now()]);
                 DB::table('seat_holds')->where('id', $seatHold->id)->update(['status' => 'consumed', 'updated_at' => now()]);
             }
+        }
+
+        if ($payment->amount_minor > 0) {
+            app(EssentialNotices::class)->receipt($order->user_id, (int) $order->organization_id, 'ticket payment',
+                $order->public_id, $payment->amount_minor, $payment->currency);
         }
 
         return $order->fresh(['items', 'tickets']);

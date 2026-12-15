@@ -2,6 +2,7 @@
 
 namespace App\Providers;
 
+use App\Domain\Notifications\DisabledNoticeChannel;
 use App\Domain\Organizations\TenantContext;
 use App\Domain\Partners\PartnerWebhooks;
 use App\Domain\Payments\PaymentGateway;
@@ -21,6 +22,8 @@ class AppServiceProvider extends ServiceProvider
         Fortify::ignoreRoutes();
         $this->app->scoped(TenantContext::class);
         $this->app->bind(PaymentGateway::class, SandboxGateway::class);
+        $this->app->bind('unipass.notice.sms', DisabledNoticeChannel::class);
+        $this->app->bind('unipass.notice.push', DisabledNoticeChannel::class);
     }
 
     public function boot(): void

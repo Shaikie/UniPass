@@ -10,7 +10,8 @@ final class NotifyUser
     public function send(int $userId, string $type, string $title, string $body, ?int $organizationId = null, array $data = []): UserNotification
     {
         $mandatory = in_array($type, ['security', 'financial'], true);
-        $enabled = $mandatory || DB::table('notification_preferences')->where('user_id', $userId)->where('channel', 'in_app')->value('enabled') !== false;
+        $setting = DB::table('notification_preferences')->where('user_id', $userId)->where('channel', 'in_app')->value('enabled');
+        $enabled = $mandatory || $setting === null || (bool) $setting;
         if (! $enabled) {
             throw new \RuntimeException('In-app notifications are disabled for this user.');
         }

@@ -5,6 +5,7 @@ namespace App\Domain\Contributions;
 use App\Domain\Audit\AuditRecorder;
 use App\Domain\Ledger\PilotAccounts;
 use App\Domain\Ledger\PostLedgerTransaction;
+use App\Domain\Notifications\EssentialNotices;
 use App\Models\Contribution;
 use App\Models\PaymentIntent;
 
@@ -33,6 +34,8 @@ final class ConfirmContribution
         }
         $payment->update(['status' => 'confirmed', 'confirmed_at' => now()]);
         $contribution->update(['status' => 'confirmed']);
+        app(EssentialNotices::class)->receipt($contribution->user_id, (int) $contribution->organization_id, 'contribution',
+            $contribution->public_id, $payment->amount_minor, $payment->currency);
         $this->audit->record('contribution.confirmed', Contribution::class, $contribution->id, ['status' => 'pending'], ['status' => 'confirmed'], (int) $payment->organization_id);
     }
 }

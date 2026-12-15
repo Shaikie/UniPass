@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Domain\Notifications\EssentialNotices;
 use App\Models\User;
 use Illuminate\Auth\Events\PasswordReset;
 use Illuminate\Foundation\Auth\EmailVerificationRequest;
@@ -35,10 +36,14 @@ class AccountAccessController extends Controller
     {
         $data = $request->validate(['email' => 'required|email', 'token' => 'required|string', 'password' => 'required|string|min:12|max:72|confirmed']);
         $status = Password::reset($data, function (User $user, string $password) {
-            $user->forceFill(['password' => $password, 'remember_token' => Str::random(60)])->save();
-            if (config('session.driver') === 'database') {
-                DB::table(config('session.table', 'sessions'))->where('user_id', $user->id)->delete();
-            }
+            DB::transaction(function () use ($user, $password) {
+                $user->forceFill(['password' => $password, 'remember_token' => Str::random(60)])->save();
+                if (config('session.driver') === 'database') {
+                    DB::table(config('session.table', 'sessions'))->where('user_id', $user->id)->delete();
+                }
+                app(EssentialNotices::class)->security((int) $user->id, 'password-reset:'.hash('sha256', (string) $user->remember_token),
+                    'Password changed', 'Your UniPass password was reset. If you did not request this, contact university support.');
+            }, 3);
             event(new PasswordReset($user));
         });
 

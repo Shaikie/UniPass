@@ -264,6 +264,15 @@ class PlatformController extends Controller
         return response()->noContent();
     }
 
+    public function notificationSettings(Request $request)
+    {
+        return Inertia::render('NoticePreferences', [
+            'user' => $request->user()->only('name'),
+            'preferences' => DB::table('notification_preferences')->where('user_id', $request->user()->id)
+                ->pluck('enabled', 'channel')->map(fn ($value) => (bool) $value),
+        ]);
+    }
+
     public function notificationPreference(Request $request, NotifyUser $notify)
     {
         abort_unless(Auth::check(), 401);
