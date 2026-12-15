@@ -1,5 +1,7 @@
 # UniPass implementation status
 
+> This is the original pilot inventory. For the current combined release and its remaining gates, use [ACCEPTANCE.md](ACCEPTANCE.md).
+
 The development branch combines the student portal, event visibility and scanner authorization work. It delivers a sandbox workflow, not a live launch.
 
 | Area | Pilot scope | Launch or roadmap gap |
