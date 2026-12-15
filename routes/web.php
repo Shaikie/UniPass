@@ -51,6 +51,7 @@ Route::get('/wallet/payments/{payment}/receipt', PaymentReceiptController::class
 Route::get('/wallet/{publicId}/code', [PlatformController::class, 'ticketCode'])->middleware(['auth', 'throttle:checkout']);
 Route::get('/workspaces/{organization}', [WorkspaceController::class, 'show'])->middleware('auth');
 Route::post('/api/events/{event}/ticket-categories', [WorkspaceController::class, 'category'])->middleware(['auth', 'throttle:checkout']);
+Route::patch('/api/events/{event}/ticket-categories/{category}/sales-window', [WorkspaceController::class, 'categorySalesWindow'])->middleware(['auth', 'throttle:checkout']);
 Route::get('/api/student-verifications', [PlatformController::class, 'studentVerificationStatus'])->middleware('auth');
 Route::post('/api/student-verifications', [PlatformController::class, 'submitStudentVerification'])->middleware(['auth', 'throttle:checkout']);
 Route::post('/api/student-verifications/{verification}/review', [PlatformController::class, 'reviewStudentVerification'])->middleware(['auth', 'throttle:checkout']);

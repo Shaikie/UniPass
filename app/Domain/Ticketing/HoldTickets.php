@@ -27,7 +27,7 @@ final class HoldTickets
                 abort_if($event->eventSeats()->exists(), 422, 'Choose an assigned seat instead.');
                 DB::table('reservations')->where('ticket_category_id', $category->id)->whereIn('status', ['held', 'payment_held'])->where('expires_at', '<=', now())->update(['status' => 'expired', 'updated_at' => now()]);
                 $held = (int) DB::table('reservations')->where('ticket_category_id', $category->id)->whereIn('status', ['held', 'payment_held'])->where('expires_at', '>', now())->sum('quantity');
-                abort_if(! $category->active || ($category->sales_start && now()->isBefore($category->sales_start)) || ($category->sales_end && now()->isAfter($category->sales_end)) || $category->sold + $held + $quantity > $category->inventory, 409, 'Tickets are unavailable.');
+                abort_if(! $category->active || ($category->sales_start && now()->isBefore($category->sales_start)) || ($category->sales_end && ! now()->isBefore($category->sales_end)) || $category->sold + $held + $quantity > $category->inventory, 409, 'Tickets are unavailable.');
 
                 return Reservation::create(['organization_id' => $event->organization_id, 'event_id' => $event->id, 'ticket_category_id' => $category->id, 'user_id' => $userId, 'status' => 'held', 'quantity' => $quantity, 'hold_key' => (string) Str::ulid(), 'expires_at' => now()->addMinutes(10)]);
             });

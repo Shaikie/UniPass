@@ -162,3 +162,37 @@ it('issues one verifiable certificate per attendee only after authorized complet
     $this->getJson("/verify/certificate/$certificate")->assertNotFound();
     $this->assertDatabaseCount('attendance_certificates', 1);
 });
+
+it('sets a draft category sales window in EAT and enforces its exact cutoff', function () {
+    [$student, $organizer, , $org] = pilotSetup();
+    $this->travelTo(now()->addMinute()->startOfMinute());
+    try {
+        $now = now();
+        $start = $now->copy()->addHour();
+        $end = $start->copy()->addHour();
+        $event = $this->actingAs($organizer)->postJson('/api/events', [
+            'organization_id' => $org, 'title' => 'Timed category', 'slug' => 'timed-category',
+            'starts_at' => $now->copy()->addDay(), 'ends_at' => $now->copy()->addDays(2),
+        ])->assertCreated()->json('id');
+        $category = $this->postJson("/api/events/$event/ticket-categories", [
+            'name' => 'Early admission', 'price_minor' => 1000, 'inventory' => 10, 'per_order_limit' => 1,
+        ])->assertCreated()->json('id');
+        $window = "/api/events/$event/ticket-categories/$category/sales-window";
+        $valid = ['sales_start' => $start->copy()->setTimezone('Africa/Dar_es_Salaam')->toIso8601String(),
+            'sales_end' => $end->copy()->setTimezone('Africa/Dar_es_Salaam')->toIso8601String()];
+        $this->patchJson($window, [...$valid, 'sales_end' => $valid['sales_start']])->assertUnprocessable();
+        $this->actingAs($student)->patchJson($window, $valid)->assertForbidden();
+        $this->actingAs($organizer)->patchJson($window, $valid)->assertOk();
+        $this->assertDatabaseHas('ticket_categories', ['id' => $category, 'sales_start' => $start->toDateTimeString(), 'sales_end' => $end->toDateTimeString()]);
+        $this->postJson("/api/events/$event/publish")->assertOk();
+        $this->patchJson($window, [])->assertConflict();
+        $this->actingAs($student)->postJson("/api/ticket-categories/$category/reserve", ['quantity' => 1])->assertConflict();
+        $this->travelTo($start);
+        $this->postJson("/api/ticket-categories/$category/reserve", ['quantity' => 1])->assertCreated();
+        $this->travelTo($end);
+        $this->postJson("/api/ticket-categories/$category/reserve", ['quantity' => 1])->assertConflict();
+        $this->postJson("/api/ticket-categories/$category/purchase", ['quantity' => 1], ['Idempotency-Key' => 'timed-close-001'])->assertConflict();
+    } finally {
+        $this->travelBack();
+    }
+});

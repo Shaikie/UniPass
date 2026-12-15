@@ -14,7 +14,9 @@ use App\Models\Organization;
 use App\Models\StudentVerification;
 use App\Models\TicketCategory;
 use Illuminate\Http\Request;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 
 class WorkspaceController extends Controller
@@ -120,14 +122,47 @@ class WorkspaceController extends Controller
             'inventory' => 'required|integer|min:1|max:100000', 'per_order_limit' => 'required|integer|min:1|max:50|lte:inventory',
         ]);
 
-        return DB::transaction(function () use ($event, $data, $audit) {
+        return DB::transaction(function () use ($request, $event, $data, $audit) {
             $event = Event::query()->lockForUpdate()->findOrFail($event->id);
             abort_if(in_array($event->status, ['pending_approval', 'completed', 'cancelled'], true), 409, 'This event is under review or closed.');
             abort_if($event->capacity && $event->ticketCategories()->sum('inventory') + (int) $data['inventory'] > $event->capacity, 422, 'Ticket inventory would exceed event capacity.');
-            $category = $event->ticketCategories()->create([...$data, 'currency' => $event->currency]);
+            $category = $event->ticketCategories()->create([...$data, ...$this->salesWindow($request, $event), 'currency' => $event->currency]);
             $audit->record('ticket.category.created', TicketCategory::class, $category->id, null, $category->toArray(), (int) $event->organization_id);
 
             return response()->json($category, 201);
         });
+    }
+
+    public function categorySalesWindow(Request $request, Event $event, TicketCategory $category, OrganizationAuthorization $authorization, AuditRecorder $audit)
+    {
+        abort_unless($authorization->forOrganization((int) $event->organization_id, $request->user()->id, 'events.manage'), 403);
+        abort_unless($category->event_id === $event->id, 404);
+
+        return DB::transaction(function () use ($request, $event, $category, $audit) {
+            $event = Event::query()->lockForUpdate()->findOrFail($event->id);
+            abort_unless($event->status === 'draft', 409, 'Sales windows can only be edited before publication.');
+            $category = $event->ticketCategories()->lockForUpdate()->findOrFail($category->id);
+            $before = $category->only(['sales_start', 'sales_end']);
+            $category->update($this->salesWindow($request, $event));
+            $audit->record('ticket.category.sales_window_changed', TicketCategory::class, $category->id, $before, $category->only(['sales_start', 'sales_end']), (int) $event->organization_id);
+
+            return response()->json($category);
+        });
+    }
+
+    /** @return array{sales_start: ?Carbon, sales_end: ?Carbon} */
+    private function salesWindow(Request $request, Event $event): array
+    {
+        $data = $request->validate(['sales_start' => 'nullable|date', 'sales_end' => 'nullable|date']);
+        $start = isset($data['sales_start']) ? Carbon::parse($data['sales_start'])->utc() : null;
+        $end = isset($data['sales_end']) ? Carbon::parse($data['sales_end'])->utc() : null;
+        if ($start && $start->greaterThanOrEqualTo($event->ends_at)) {
+            throw ValidationException::withMessages(['sales_start' => 'Ticket sales must open before the event ends.']);
+        }
+        if ($end && ($end->greaterThan($event->ends_at) || ($start && $end->lessThanOrEqualTo($start)))) {
+            throw ValidationException::withMessages(['sales_end' => 'Ticket sales must close after they open and no later than the event end.']);
+        }
+
+        return ['sales_start' => $start, 'sales_end' => $end];
     }
 }

@@ -72,6 +72,8 @@ export const swahili: Readonly<Record<string, string>> = {
   "An active membership is required.": "Unahitaji uanachama hai.",
   "Seats are not available right now.": "Viti havipatikani kwa sasa.",
   "Could not load seats.": "Viti havikuweza kupakiwa.",
+  "Ticket sales open": "Mauzo ya tiketi yanaanza",
+  "Ticket sales are closed.": "Mauzo ya tiketi yamefungwa.",
   "Sold out": "Tiketi zimeisha",
   "Sign in for tickets": "Ingia ili kupata tiketi",
   "One seat per checkout.": "Kiti kimoja kwa kila ununuzi.",

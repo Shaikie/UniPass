@@ -59,7 +59,7 @@ final class PurchaseTicket
 
             $held = (int) DB::table('reservations')->where('ticket_category_id', $category->id)->whereIn('status', ['held', 'payment_held'])->where('expires_at', '>', now())->sum('quantity');
             $held -= $reservation ? (int) $reservation->quantity : 0;
-            if (! $category->active || ($category->sales_start && now()->isBefore($category->sales_start)) || ($category->sales_end && now()->isAfter($category->sales_end)) || $category->sold + $held + $quantity > $category->inventory) {
+            if (! $category->active || ($category->sales_start && now()->isBefore($category->sales_start)) || ($category->sales_end && ! now()->isBefore($category->sales_end)) || $category->sold + $held + $quantity > $category->inventory) {
                 abort(409, 'Tickets are unavailable.');
             }
             $quote = $this->promotions->quote($category, $quantity, $promoCode, true);

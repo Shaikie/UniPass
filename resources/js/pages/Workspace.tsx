@@ -5,7 +5,7 @@ import { Input, TaskForm, field, panel } from '../components/TaskForm';
 import { dateInDar, money, write } from '../http';
 
 type Tenant = { id:number; name:string; type?:string };
-type Event = { id:number; title:string; fee_type?:string; description?:string; venue?:string; status:string; starts_at?:string; ends_at?:string; visibility?:string; capacity?:number; event_seats_count?:number; attendance_certificates?:boolean; cover_available?:boolean; ticket_categories?:{id:number; name:string; sold:number; inventory:number; price_minor:number; currency:string}[] };
+type Event = { id:number; title:string; fee_type?:string; description?:string; venue?:string; status:string; starts_at?:string; ends_at?:string; visibility?:string; capacity?:number; event_seats_count?:number; attendance_certificates?:boolean; cover_available?:boolean; ticket_categories?:{id:number; name:string; sold:number; inventory:number; price_minor:number; currency:string; sales_start?:string; sales_end?:string}[] };
 type Campaign = { id:number; title:string; status:string };
 type Expense = { id:number; description:string; status:string; created_by:number; amount_minor:number; currency:string };
 type Refund = { id: number; amount_minor: number; currency: string; payment_status?:string };
@@ -16,6 +16,7 @@ const value = (data:FormData, key:string) => String(data.get(key) ?? '').trim();
 const number = (data:FormData, key:string) => Number(data.get(key));
 const optional = (data:FormData, key:string) => value(data,key) || null;
 const cutoff = (data:FormData, key:string) => new Date(`${value(data,key)}:00+03:00`).toISOString();
+const salesWindow = (data:FormData) => ({sales_start:value(data,'sales_start') ? cutoff(data,'sales_start') : null, sales_end:value(data,'sales_end') ? cutoff(data,'sales_end') : null});
 const toLocal = (date?:string) => date ? new Date(new Date(date).getTime() + 10800000).toISOString().slice(0,16) : '';
 async function save(url:string, data:Record<string,unknown>, result:string, method='POST') {
   await write(url, data, method);
@@ -37,6 +38,12 @@ function EventFields({event}: {event?:Event}) {
 function eventValues(data:FormData) {
   return {title:value(data,'title'), fee_type:value(data,'fee_type'), venue:optional(data,'venue'), description:optional(data,'description'), capacity:optional(data,'capacity'), starts_at:cutoff(data,'starts_at'), ends_at:cutoff(data,'ends_at'), visibility:value(data,'visibility')};
 }
+function SalesWindowFields({start, end}: {start?:string;end?:string}) {
+  return <div className="grid gap-3 sm:grid-cols-2">
+    <Input name="sales_start" label="Sales open (EAT, optional)" type="datetime-local" required={false} value={toLocal(start)}/>
+    <Input name="sales_end" label="Sales close (EAT, optional)" type="datetime-local" required={false} value={toLocal(end)}/>
+  </div>;
+}
 function EventEditor({event, moderation}: {event:Event; moderation:boolean}) {
   return <details className="rounded-xl border border-slate-200 p-4"><summary className="cursor-pointer font-semibold">{event.title} · {event.status}</summary>
     <div className="my-3 space-y-3">
@@ -51,9 +58,17 @@ function EventEditor({event, moderation}: {event:Event; moderation:boolean}) {
     <div className="mt-3 grid gap-6 lg:grid-cols-2">
       <TaskForm label="Save event details" reset={false} onSubmit={data => save(`/api/events/${event.id}`, eventValues(data), 'Event saved.', 'PATCH')}><EventFields event={event} /></TaskForm>
       <div className="space-y-4"><h3 className="font-semibold">Ticket categories</h3>
-        {event.ticket_categories?.map(category => <p key={category.id} className="text-sm">{category.name} · {money(category.price_minor,category.currency)} · {category.sold}/{category.inventory} sold</p>)}
-        <TaskForm label="Add ticket category" onSubmit={data => save(`/api/events/${event.id}/ticket-categories`, {name:value(data,'name'), price_minor:number(data,'price_minor'), inventory:number(data,'inventory'), per_order_limit:number(data,'per_order_limit')}, 'Category added.')}>
-          <Input name="name" label="Category name" /><Input name="price_minor" label="Price (TZS)" type="number" min={0}/><Input name="inventory" label="Inventory" type="number" min={1}/><Input name="per_order_limit" label="Limit per order" type="number" min={1} value={4}/>
+        {event.ticket_categories?.map(category => <div key={category.id} className="text-sm">
+          <p>{category.name} · {money(category.price_minor,category.currency)} · {category.sold}/{category.inventory} sold</p>
+          <p>{category.sales_start ? dateInDar(category.sales_start) : 'Opens on publication'} to {category.sales_end ? dateInDar(category.sales_end) : 'event close'}</p>
+          {event.status === 'draft' && <details><summary className="cursor-pointer">Edit sales window</summary>
+            <TaskForm label="Save sales window" reset={false} onSubmit={data => save(`/api/events/${event.id}/ticket-categories/${category.id}/sales-window`, salesWindow(data), 'Sales window saved.', 'PATCH')}>
+              <SalesWindowFields start={category.sales_start} end={category.sales_end}/>
+            </TaskForm>
+          </details>}
+        </div>)}
+        <TaskForm label="Add ticket category" onSubmit={data => save(`/api/events/${event.id}/ticket-categories`, {name:value(data,'name'), price_minor:number(data,'price_minor'), inventory:number(data,'inventory'), per_order_limit:number(data,'per_order_limit'), ...salesWindow(data)}, 'Category added.')}>
+          <Input name="name" label="Category name" /><Input name="price_minor" label="Price (TZS)" type="number" min={0}/><Input name="inventory" label="Inventory" type="number" min={1}/><Input name="per_order_limit" label="Limit per order" type="number" min={1} value={4}/><SalesWindowFields />
         </TaskForm>
         <details><summary className="cursor-pointer text-sm font-semibold">Manage ticket promo codes</summary>
           <TaskForm label="Create promo code" onSubmit={data => save(`/api/events/${event.id}/promotions`, {

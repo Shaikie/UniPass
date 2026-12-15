@@ -207,3 +207,40 @@ test('authorized gate synchronizes a real ticket from the encrypted offline scan
     await gateContext.close();
   }
 });
+
+test('organizer sets an EAT sales window and the student sees when sales open', async ({ page, browser }) => {
+  await signIn(page, 'organizer');
+  const workspace = await page.getByRole('link', {name:'CoICT', exact:true}).getAttribute('href');
+  const organization_id = Number(workspace?.split('/').pop());
+  const slug = 'scheduled-sales-' + Date.now();
+  const title = 'Scheduled sales ' + slug;
+  const oneHour = 3_600_000;
+  const event = await postJson(page, '/api/events', {
+    organization_id, title, slug,
+    starts_at:new Date(Date.now()+24*oneHour).toISOString(),
+    ends_at:new Date(Date.now()+48*oneHour).toISOString(), capacity:5,
+  });
+  expect(event.status).toBe(201);
+  await page.goto(workspace!);
+  await page.getByText(title + ' · draft', {exact:true}).click();
+  const editor = page.locator('details').filter({has:page.getByText(title + ' · draft', {exact:true})});
+  await editor.getByLabel('Category name').fill('Scheduled admission');
+  await editor.getByLabel('Price (TZS)').fill('1000');
+  await editor.getByLabel('Inventory').fill('5');
+  await editor.getByLabel('Sales open (EAT, optional)').fill(new Date(Date.now()+5*oneHour).toISOString().slice(0,16));
+  await editor.getByLabel('Sales close (EAT, optional)').fill(new Date(Date.now()+6*oneHour).toISOString().slice(0,16));
+  await editor.getByRole('button', {name:'Add ticket category'}).click();
+  await expect(editor.getByText(/Scheduled admission/)).toBeVisible();
+  await editor.getByRole('button', {name:'Publish event', exact:true}).click();
+  await expect(page.getByText(title + ' · published', {exact:true})).toBeVisible();
+  const student = await browser.newPage({baseURL});
+  try {
+    await signIn(student,'demo');
+    await student.getByRole('link', {name:'Explore campus'}).click();
+    const listing = student.getByRole('article').filter({hasText:title});
+    await expect(listing.getByText(/Ticket sales open:/)).toBeVisible();
+    await expect(listing.getByRole('button', {name:'Get sandbox ticket'})).toHaveCount(0);
+  } finally {
+    await student.close();
+  }
+});

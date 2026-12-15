@@ -2,10 +2,10 @@ import {useText} from '../i18n';
 import { useRef, useState } from 'react';
 import { Link } from '@inertiajs/react';
 import { TaskForm, field } from './TaskForm';
-import { money, newKey, write } from '../http';
+import { dateInDar, money, newKey, write } from '../http';
 import { quoteCheckout, type FeeRule, type CheckoutQuote } from '../fees';
 
-export type Category = { id:number; name:string; price_minor:number; currency:string; per_order_limit:number; inventory:number; sold:number };
+export type Category = { id:number; name:string; price_minor:number; currency:string; per_order_limit:number; inventory:number; sold:number; sales_start?:string; sales_end?:string };
 export type Campaign = { id:number; title:string; description?:string; target_minor?:number; fixed_amount_minor?:number; raised_minor?:number; allow_anonymous?:boolean; currency:string; checkout_fee?:FeeRule };
 export function QuoteSummary({quote, currency}: {quote:CheckoutQuote; currency:string}) {
   const {t} = useText();
@@ -75,6 +75,13 @@ export function Buy({ category, signedIn, seatedEvent, rule }: {category:Categor
     finally { setLoading(false); }
   }
   const remaining = Math.max(0, Number(category.inventory) - Number(category.sold));
+  const now = Date.now();
+  const opens = category.sales_start && Date.parse(category.sales_start) > now ? category.sales_start : null;
+  const closed = category.sales_end && Date.parse(category.sales_end) <= now;
+  if (opens || closed) return <div className="rounded-xl border border-slate-300 bg-white p-3 text-slate-900">
+    <p className="text-sm font-semibold">{category.name}</p>
+    <p className="text-sm">{opens ? `${t('Ticket sales open')}: ${dateInDar(opens)}` : t('Ticket sales are closed.')}</p>
+  </div>;
   return <div className="rounded-xl border border-slate-300 bg-white p-3 text-slate-900">
     <p className="mb-2 flex justify-between gap-3 text-sm font-semibold"><span>{category.name}</span><span>{money(category.price_minor,category.currency)}</span></p>
     {signedIn && remaining > 0 && <PromoForm key={visibleQty} categoryId={category.id} quantity={seatedEvent ? 1 : visibleQty} onChange={setPromo}/>}
