@@ -1,9 +1,28 @@
+import { useState } from 'react';
 import { Head, Link } from '@inertiajs/react';
 import { Buy, Contribute, type Category, type Campaign } from '../components/Checkout';
 import { dateInDar, money } from '../http';
 import type { FeeRule } from '../fees';
 
 export type ListedEvent = { id:number; title:string; description?:string; venue?:string; starts_at:string; status:string; assigned_seating?:boolean; checkout_fee?:FeeRule; ticket_categories?:Category[] };
+
+function EventAnnouncements({id}: {id:number}) {
+  const [items,setItems] = useState<{id:number;title:string;body:string}[]>();
+  const [message,setMessage] = useState('');
+  async function load() {
+    setMessage('Loading announcements…');
+    try {
+      const response = await fetch(`/api/events/${id}/announcements`, {headers:{Accept:'application/json'},cache:'no-store'});
+      if (!response.ok) { setMessage('Announcements are available to active organization members.'); return; }
+      const {announcements} = await response.json();
+      setItems(announcements); setMessage(announcements.length ? '' : 'No announcements yet.');
+    } catch { setMessage('Could not load announcements. Please try again.'); }
+  }
+  return <div className="mt-2"><button type="button" className="text-sm font-semibold text-teal-800 underline" onClick={() => void load()}>View member announcements</button>
+    {message && <p role="status" className="text-sm">{message}</p>}
+    {items?.map(item => <article key={item.id} className="mt-2 text-sm"><h4 className="font-semibold">{item.title}</h4><p className="whitespace-pre-wrap">{item.body}</p></article>)}
+  </div>;
+}
 
 export function EventCard({ event, signedIn }: {event:ListedEvent;signedIn:boolean}) {
   return <article className="rounded-2xl border border-slate-200 bg-white p-5 text-slate-900 shadow-sm">
@@ -12,6 +31,7 @@ export function EventCard({ event, signedIn }: {event:ListedEvent;signedIn:boole
     <p className="my-2 text-sm text-slate-600">{event.venue || 'Campus'} · {dateInDar(event.starts_at)}</p>
     {event.description && <p className="mb-3 text-sm text-slate-700">{event.description}</p>}
     <div className="space-y-3">{event.ticket_categories?.map(category => <Buy key={category.id} category={category} signedIn={signedIn} rule={event.checkout_fee} seatedEvent={event.assigned_seating ? event.id : undefined}/>)}</div>
+    {signedIn && <EventAnnouncements id={event.id} />}
     {!event.ticket_categories?.length && <p className="text-sm text-slate-600">No tickets listed yet.</p>}
   </article>;
 }

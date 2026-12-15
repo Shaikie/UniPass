@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Domain\Audit\AuditRecorder;
+use App\Domain\Events\ModerateEvent;
 use App\Domain\Marketplace\MarketAccess;
 use App\Domain\Organizations\OrganizationAuthorization;
 use App\Models\Campaign;
@@ -54,6 +55,12 @@ class WorkspaceController extends Controller
             'user' => $user->only(['id', 'name']),
             'organization' => $organization->only(['id', 'name', 'slug']),
             'abilities' => $abilities,
+            'eventModeration' => ModerateEvent::required($id),
+            'eventReviews' => $abilities['staff'] ? DB::table('event_review_requests as r')
+                ->join('events as e', fn ($q) => $q->on('e.id', '=', 'r.event_id')->on('e.organization_id', '=', 'r.organization_id'))
+                ->where(['r.organization_id' => $id, 'r.status' => 'pending', 'e.status' => 'pending_approval'])
+                ->where('r.submitted_by', '!=', $user->id)->orderBy('r.id')->limit(50)
+                ->get(['e.id', 'e.title', 'e.description', 'e.visibility', 'e.starts_at']) : [],
             'marketplace' => $market->canBrowse($organization, $user),
             'events' => $abilities['events'] ? $events->with('ticketCategories')->withCount('eventSeats')->limit(50)->get()
                 : ($abilities['scan'] ? $events->whereIn('status', ['published', 'registration_open', 'ongoing'])->limit(50)->get(['id', 'title', 'status']) : []),
@@ -113,7 +120,7 @@ class WorkspaceController extends Controller
 
         return DB::transaction(function () use ($event, $data, $audit) {
             $event = Event::query()->lockForUpdate()->findOrFail($event->id);
-            abort_if(in_array($event->status, ['completed', 'cancelled'], true), 409, 'This event is closed.');
+            abort_if(in_array($event->status, ['pending_approval', 'completed', 'cancelled'], true), 409, 'This event is under review or closed.');
             abort_if($event->capacity && $event->ticketCategories()->sum('inventory') + (int) $data['inventory'] > $event->capacity, 422, 'Ticket inventory would exceed event capacity.');
             $category = $event->ticketCategories()->create([...$data, 'currency' => $event->currency]);
             $audit->record('ticket.category.created', TicketCategory::class, $category->id, null, $category->toArray(), (int) $event->organization_id);

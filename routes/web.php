@@ -2,6 +2,7 @@
 
 use App\Http\Controllers\AccountAccessController;
 use App\Http\Controllers\CertificatesController;
+use App\Http\Controllers\EventOperationsController;
 use App\Http\Controllers\GoogleAccessController;
 use App\Http\Controllers\MarketplaceController;
 use App\Http\Controllers\MembershipInvitationController;
@@ -63,6 +64,9 @@ Route::put('/api/notification-preferences', [PlatformController::class, 'notific
 Route::post('/api/events/{event}/seat-holds', [PlatformController::class, 'holdSeat'])->middleware(['auth', 'throttle:checkout']);
 Route::post('/api/events', [PlatformController::class, 'createEvent'])->middleware(['auth', 'throttle:checkout']);
 Route::patch('/api/events/{event}', [PlatformController::class, 'updateEvent'])->middleware(['auth', 'throttle:checkout']);
+Route::post('/api/events/{event}/moderation', [EventOperationsController::class, 'decide'])->middleware(['auth', 'throttle:checkout']);
+Route::post('/api/events/{event}/announcements', [EventOperationsController::class, 'post'])->middleware(['auth', 'throttle:checkout']);
+Route::get('/api/events/{event}/announcements', [EventOperationsController::class, 'list'])->middleware('auth');
 Route::post('/api/events/{event}/publish', [PlatformController::class, 'publishEvent'])->middleware(['auth', 'throttle:checkout']);
 Route::post('/api/campaigns', [PlatformController::class, 'createCampaign'])->middleware(['auth', 'throttle:checkout']);
 Route::post('/api/campaigns/{campaign}/publish', [PlatformController::class, 'publishCampaign'])->middleware(['auth', 'throttle:checkout']);

@@ -6,6 +6,7 @@ use App\Domain\Audit\AuditRecorder;
 use App\Domain\Organizations\OrganizationAuthorization;
 use App\Models\Event;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\DB;
 
 final class ManageEvents
 {
@@ -24,33 +25,43 @@ final class ManageEvents
     public function update(Event $event, int $userId, array $data): Event
     {
         $this->assertMember($event->organization_id, $userId);
-        if (in_array($event->status, ['completed', 'cancelled'], true)) {
-            abort(409, 'Closed events cannot be edited.');
-        }
-        $start = isset($data['starts_at']) ? Carbon::parse($data['starts_at']) : $event->starts_at;
-        $end = isset($data['ends_at']) ? Carbon::parse($data['ends_at']) : $event->ends_at;
-        abort_if($end <= $start, 422, 'Event end must be after start.');
-        abort_if(isset($data['capacity']) && $event->ticketCategories()->sum('inventory') > (int) $data['capacity'], 422, 'Capacity cannot be less than the allocated ticket inventory.');
-        $before = $event->toArray();
-        $event->update($data);
-        $this->audit->record('event.updated', Event::class, $event->id, $before, $event->fresh()->toArray(), (int) $event->organization_id);
 
-        return $event->fresh();
+        return DB::transaction(function () use ($event, $data) {
+            $event = Event::query()->whereKey($event->id)->lockForUpdate()->firstOrFail();
+            if (in_array($event->status, ['pending_approval', 'completed', 'cancelled'], true)
+                || ($event->status !== 'draft' && ModerateEvent::required((int) $event->organization_id))) {
+                abort(409, 'Events under review, approved, or closed cannot be edited.');
+            }
+            $start = isset($data['starts_at']) ? Carbon::parse($data['starts_at']) : $event->starts_at;
+            $end = isset($data['ends_at']) ? Carbon::parse($data['ends_at']) : $event->ends_at;
+            abort_if($end <= $start, 422, 'Event end must be after start.');
+            abort_if(isset($data['capacity']) && $event->ticketCategories()->sum('inventory') > (int) $data['capacity'], 422, 'Capacity cannot be less than the allocated ticket inventory.');
+            $before = $event->toArray();
+            $event->update($data);
+            $this->audit->record('event.updated', Event::class, $event->id, $before, $event->fresh()->toArray(), (int) $event->organization_id);
+
+            return $event->fresh();
+        }, 3);
     }
 
     public function publish(Event $event, int $userId): Event
     {
         $this->assertMember($event->organization_id, $userId);
-        if ($event->status !== 'draft') {
-            abort(409, 'Only draft events can be published.');
-        }
-        if ($event->ends_at <= $event->starts_at) {
-            abort(422, 'Event end must be after start.');
-        }
-        $event->update(['status' => 'published']);
-        $this->audit->record('event.published', Event::class, $event->id, ['status' => 'draft'], ['status' => 'published'], (int) $event->organization_id);
 
-        return $event->fresh();
+        return DB::transaction(function () use ($event, $userId) {
+            $event = Event::query()->whereKey($event->id)->lockForUpdate()->firstOrFail();
+            abort_unless($event->status === 'draft', 409, 'Only draft events can be submitted.');
+            abort_unless($event->ends_at > $event->starts_at && $event->ends_at->isFuture(), 422, 'Check the event dates.');
+            $status = ModerateEvent::required((int) $event->organization_id) ? 'pending_approval' : 'published';
+            $event->update(['status' => $status]);
+            if ($status === 'pending_approval') {
+                DB::table('event_review_requests')->insert(['organization_id' => $event->organization_id, 'event_id' => $event->id,
+                    'submitted_by' => $userId, 'status' => 'pending', 'created_at' => now(), 'updated_at' => now()]);
+            }
+            $this->audit->record('event.'.$status, Event::class, $event->id, ['status' => 'draft'], ['status' => $status], (int) $event->organization_id);
+
+            return $event;
+        }, 3);
     }
 
     private function assertMember(int $organizationId, int $userId): void

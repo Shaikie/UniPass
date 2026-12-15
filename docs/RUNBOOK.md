@@ -100,3 +100,15 @@ uses normal sandbox payment and issues one QR per person under the purchaser's
 account. There is no assigned-seat waitlist or shared group QR in this flow.
 Members check their position and claim manually; there is no outbound alert.
 Queue membership expires within 24 hours and inactive members are skipped.
+
+### Event moderation and member announcements
+
+Production requires an independent tenant administrator to approve a draft
+before it is listed. Local/testing tenants retain legacy direct publication
+unless their tenant feature flags explicitly contain the boolean
+`event_moderation_required: true`. The organizer submits via the workspace;
+another authorized administrator approves or returns the event to draft with
+a reason. Reviewed event details cannot be edited after approval; organizers
+can post follow-up announcements. Announcements are plain text and only
+active members of that event's organization can read them. No messages are
+sent outside the platform.

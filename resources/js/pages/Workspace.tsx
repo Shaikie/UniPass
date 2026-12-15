@@ -11,7 +11,7 @@ type Expense = { id:number; description:string; status:string; created_by:number
 type Refund = { id: number; amount_minor: number; currency: string; payment_status?:string };
 type Entry = { id:number; name:string; direction:string; amount_minor:number; currency:string; description:string; posted_at:string };
 type Handover = { id:number; from_user_id:number; to_user_id:number; status:string; payload?:{note?:string} };
-type Props = { user:{name:string;id:number}; organization:Tenant; marketplace:boolean; abilities:Record<string,boolean>; events:Event[]; campaigns:Campaign[]; expenses:Expense[]; refunds:Refund[]; latePayments:Refund[]; ledger:Entry[]; handovers:Handover[]; successors:Tenant[]; verifications:{id:number; name:string; student_number:string}[] };
+type Props = { user:{name:string;id:number}; organization:Tenant; marketplace:boolean; eventModeration?:boolean; eventReviews?:Event[]; abilities:Record<string,boolean>; events:Event[]; campaigns:Campaign[]; expenses:Expense[]; refunds:Refund[]; latePayments:Refund[]; ledger:Entry[]; handovers:Handover[]; successors:Tenant[]; verifications:{id:number; name:string; student_number:string}[] };
 const value = (data:FormData, key:string) => String(data.get(key) ?? '').trim();
 const number = (data:FormData, key:string) => Number(data.get(key));
 const optional = (data:FormData, key:string) => value(data,key) || null;
@@ -36,7 +36,7 @@ function EventFields({event}: {event?:Event}) {
 function eventValues(data:FormData) {
   return {title:value(data,'title'), venue:optional(data,'venue'), description:optional(data,'description'), capacity:optional(data,'capacity'), starts_at:cutoff(data,'starts_at'), ends_at:cutoff(data,'ends_at'), visibility:value(data,'visibility')};
 }
-function EventEditor({event}: {event:Event}) {
+function EventEditor({event, moderation}: {event:Event; moderation:boolean}) {
   return <details className="rounded-xl border border-slate-200 p-4"><summary className="cursor-pointer font-semibold">{event.title} · {event.status}</summary>
     <div className="mt-3 grid gap-6 lg:grid-cols-2">
       <TaskForm label="Save event details" reset={false} onSubmit={data => save(`/api/events/${event.id}`, eventValues(data), 'Event saved.', 'PATCH')}><EventFields event={event} /></TaskForm>
@@ -47,13 +47,17 @@ function EventEditor({event}: {event:Event}) {
         </TaskForm>
         {Number(event.event_seats_count ?? 0) > 0 && <p className="text-sm">{event.event_seats_count} assigned seats</p>}
         {event.status === 'draft' && !event.event_seats_count && <details><summary className="cursor-pointer text-sm font-semibold">Add optional assigned seating</summary><TaskForm label="Create numbered seats" onSubmit={data => save(`/api/events/${event.id}/seating`, {count:number(data,'count')}, 'Seating layout created.')}><Input name="count" label="Number of seats (up to 200)" type="number" min={1}/></TaskForm></details>}
-        {event.status === 'draft' && <TaskForm label="Publish event" onSubmit={() => save(`/api/events/${event.id}/publish`, {}, 'Event published.')} />}
+        {event.status === 'draft' && <TaskForm label={moderation ? "Submit for review" : "Publish event"} onSubmit={() => save(`/api/events/${event.id}/publish`, {}, moderation ? "Sent for independent review." : "Event published.")} />}
         {event.ends_at && Date.parse(event.ends_at) < Date.now() && ['published','registration_open','ongoing'].includes(event.status) &&
           <details><summary className="cursor-pointer text-sm font-semibold">Close this event</summary>
             <TaskForm label="Complete event" onSubmit={data => save(`/api/events/${event.id}/complete`, {certificates:data.has('certificates')}, 'Event completed.')}>
               <label className="flex items-center gap-2 text-sm"><input type="checkbox" name="certificates"/> Enable certificates for checked-in attendees</label>
             </TaskForm>
           </details>}
+        {['published','registration_open','ongoing','completed'].includes(event.status) && event.visibility !== 'private' &&
+          <TaskForm label="Post member announcement" onSubmit={data => save(`/api/events/${event.id}/announcements`, {title:value(data,'title'),body:value(data,'body')}, 'Announcement posted for active organization members.')}>
+            <Input name="title" label="Announcement title" /><label className="block text-sm">Message<textarea name="body" className={field} required maxLength={3000} /></label>
+          </TaskForm>}
         {event.status === 'completed' && !!event.attendance_certificates && <TaskForm label="Revoke certificate" onSubmit={data => save(`/api/events/${event.id}/certificates/${encodeURIComponent(value(data,'code'))}`, {}, 'Certificate revoked.', 'DELETE')}>
           <Input label="Certificate code shown on the certificate" name="code"/>
         </TaskForm>}
@@ -160,7 +164,7 @@ function Scanner({events}: {events:Event[]}) {
   </section>;
 }
 
-export default function Workspace({user, organization, marketplace, abilities, events, campaigns, expenses, refunds, latePayments = [], ledger, handovers, successors, verifications}:Props) {
+export default function Workspace({user, organization, marketplace, eventModeration = false, eventReviews = [], abilities, events, campaigns, expenses, refunds, latePayments = [], ledger, handovers, successors, verifications}:Props) {
   const id = organization.id;
   return <PortalLayout name={user.name}><Head title={organization.name}/>
     <Link className="text-sm font-semibold text-teal-800" href="/dashboard">← My portal</Link>
@@ -174,7 +178,7 @@ export default function Workspace({user, organization, marketplace, abilities, e
         <details className="mb-5 rounded-xl bg-slate-50 p-4"><summary className="cursor-pointer font-semibold">Create an event</summary><div className="mt-4"><TaskForm label="Create draft" onSubmit={data => { const slug = value(data,'slug'); return save('/api/events', {...eventValues(data), slug, organization_id:id}, 'Draft created.'); }}>
           <EventFields/><Input name="slug" label="Short URL name (example: campus-night)"/>
         </TaskForm></div></details>
-        <div className="space-y-3">{events.map(event => <EventEditor key={event.id} event={event}/>)}</div>
+        <div className="space-y-3">{events.map(event => <EventEditor key={event.id} moderation={eventModeration} event={event}/>)}</div>
       </section>}
       {abilities.scan && <Scanner events={events.filter(event => ['published','registration_open','ongoing'].includes(event.status))}/>}
       {abilities.campaigns && <section className={panel}><h2 className="mb-4 text-xl font-bold">Contribution campaigns</h2>
@@ -184,6 +188,14 @@ export default function Workspace({user, organization, marketplace, abilities, e
         </TaskForm>
         <div className="mt-4 space-y-3">{campaigns.map(campaign => <div key={campaign.id} className="rounded-lg border border-slate-200 p-3"><p className="mb-2 font-medium">{campaign.title} · {campaign.status}</p>
           {['draft','published'].includes(campaign.status) && <TaskForm label={campaign.status === 'draft' ? 'Publish campaign' : 'Close campaign'} onSubmit={() => save(`/api/campaigns/${campaign.id}/${campaign.status === 'draft' ? 'publish' : 'close'}`, {}, 'Campaign updated.')}/>}</div>)}</div>
+      </section>}
+      {eventReviews.length > 0 && <section className={panel}><h2 className="text-xl font-bold">Events awaiting approval</h2>
+        {eventReviews.map(event => <details key={event.id} className="mb-3"><summary>{event.title}</summary>
+          <p>{event.description}</p><p>Visibility: {event.visibility}</p>
+          <TaskForm label="Record event decision" onSubmit={data => save(`/api/events/${event.id}/moderation`, {decision:value(data,'decision'),reason:optional(data,'reason')}, 'Event decision recorded.')}>
+            <label className="block text-sm">Decision<select name="decision" className={field}><option value="rejected">Return to draft</option><option value="approved">Approve and publish</option></select></label><Input name="reason" label="Reason (required when returning to draft)" required={false} />
+          </TaskForm>
+        </details>)}
       </section>}
       {abilities.finance && <section className={panel}><h2 className="text-xl font-bold">Finance</h2><p className="mb-4 text-sm text-slate-600">Sandbox ledger and expense decisions. No money is transferred.</p>
         {abilities.expense && <TaskForm label="Submit expense" onSubmit={data => save('/api/expenses',{organization_id:id,description:value(data,'description'),amount_minor:number(data,'amount')},'Expense submitted for a separate approver.')}>
