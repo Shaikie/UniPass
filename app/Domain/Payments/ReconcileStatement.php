@@ -12,17 +12,12 @@ final class ReconcileStatement
 
     /**
      * @param  resource  $stream  A normalized statement already obtained by the operator.
-     * @return array{rows: int, expected: int, matched: int, issues: list<array{row: int|null, payment: int|null, issue: string}>}
+     * @return array{rows: int, expected: int, matched: int, issues: list<array{row: int|null, payment: int|null, issue: string}>, net_minor?: int, snapshot?: string}
      */
-    public function compare(int $organization, string $provider, string $from, string $to, $stream): array
+    public function compare(int $organization, string $provider, string $from, string $to, $stream, bool $checkoutOnly = false): array
     {
-        $start = $this->date($from);
-        $end = $this->date($to);
-        if ($end->lessThan($start) || $start->diffInDays($end) > 30 || ! preg_match('/^[a-z][a-z0-9_-]{1,29}$/D', $provider)) {
-            $this->invalid('Use a valid provider code and a date range of at most 31 days.');
-        }
-        $range = [$start->utc()->toDateTimeString(), $end->addDay()->utc()->subSecond()->toDateTimeString()];
-        $expected = DB::transaction(fn () => $this->expected($organization, $provider, $range));
+        $range = $this->range($provider, $from, $to);
+        $expected = DB::transaction(fn () => $this->expected($organization, $provider, $range, $checkoutOnly));
         if (fgetcsv($stream, 2048, ',', '"', '') !== self::HEADER) {
             $this->invalid('Invalid statement header. Use the documented normalized CSV format.');
         }
@@ -68,14 +63,15 @@ final class ReconcileStatement
             }
         }
 
-        return ['rows' => $rows, 'expected' => count($expected), 'matched' => $matched, 'issues' => $issues];
+        return ['rows' => $rows, 'expected' => count($expected), 'matched' => $matched, 'issues' => $issues,
+            ...($checkoutOnly ? $this->snapshot($expected) : [])];
     }
 
     /**
      * @param  array{string, string}  $range
      * @return array<string, array{payment: int, amount: int, currency: string, cost: int}>
      */
-    private function expected(int $organization, string $provider, array $range): array
+    private function expected(int $organization, string $provider, array $range, bool $checkoutOnly = false): array
     {
         $entries = [];
         $add = function (string $kind, ?string $reference, int $payment, int $amount, string $currency, int $cost) use (&$entries) {
@@ -92,17 +88,19 @@ final class ReconcileStatement
         foreach ($confirmed as $p) {
             $add('charge', $p->provider_reference, (int) $p->id, (int) $p->amount_minor, $p->currency, (int) $p->provider_cost_minor);
         }
-        $late = $base()->whereIn('p.status', ['review_required', 'compensated'])->where('p.amount_minor', '>', 0)
-            ->whereRaw("(SELECT MIN(e.received_at) FROM payment_events e WHERE e.payment_intent_id = p.id AND e.event_type = 'payment.confirmed') BETWEEN ? AND ?", $range)
-            ->cursor();
-        foreach ($late as $p) {
-            if ($p->status === 'review_required') {
-                $this->invalid('Resolve late payment #'.$p->id.' in the finance workspace before reconciling this window.');
+        if (! $checkoutOnly) {
+            $late = $base()->whereIn('p.status', ['review_required', 'compensated'])->where('p.amount_minor', '>', 0)
+                ->whereRaw("(SELECT MIN(e.received_at) FROM payment_events e WHERE e.payment_intent_id = p.id AND e.event_type = 'payment.confirmed') BETWEEN ? AND ?", $range)
+                ->cursor();
+            foreach ($late as $p) {
+                if ($p->status === 'review_required') {
+                    $this->invalid('Resolve late payment #'.$p->id.' in the finance workspace before reconciling this window.');
+                }
+                $add('charge', $p->provider_reference, (int) $p->id, (int) $p->amount_minor, $p->currency, (int) $p->provider_cost_minor);
             }
-            $add('charge', $p->provider_reference, (int) $p->id, (int) $p->amount_minor, $p->currency, (int) $p->provider_cost_minor);
         }
         $refunded = $base()->join('refunds as r', fn ($q) => $q->on('r.payment_intent_id', '=', 'p.id')->on('r.organization_id', '=', 'p.organization_id'))
-            ->whereIn('p.status', ['confirmed', 'refunded', 'compensated'])->where('r.status', 'completed')->whereBetween('r.decided_at', $range)
+            ->whereIn('p.status', $checkoutOnly ? ['confirmed', 'refunded'] : ['confirmed', 'refunded', 'compensated'])->where('r.status', 'completed')->whereBetween('r.decided_at', $range)
             ->select('p.id', 'p.metadata', 'r.amount_minor', 'r.currency', 'r.provider_reference')->cursor();
         foreach ($refunded as $r) {
             $data = json_decode($r->metadata ?? '{}', true);
@@ -110,6 +108,9 @@ final class ReconcileStatement
             $add('refund', $r->provider_reference ?? $data['refund_reference'] ?? null, (int) $r->id, (int) $r->amount_minor, $r->currency, 0);
         }
 
+        if ($checkoutOnly) {
+            return $entries;
+        }
         foreach (DB::table('market_payments')->where('organization_id', $organization)->where('provider', $provider)
             ->whereBetween('created_at', $range)->cursor() as $market) {
             $add('charge', $market->provider_reference, (int) $market->id, (int) $market->amount_minor, $market->currency, 0);
@@ -128,6 +129,41 @@ final class ReconcileStatement
         }
 
         return $entries;
+    }
+
+    /** @return array{net_minor: int, snapshot: string} */
+    public function checkoutSnapshot(int $organization, string $from, string $to): array
+    {
+        return $this->snapshot($this->expected($organization, 'sandbox', $this->range('sandbox', $from, $to), true));
+    }
+
+    /** @param array<string, array{payment: int, amount: int, currency: string, cost: int}> $expected
+     * @return array{net_minor:int, snapshot:string}
+     */
+    private function snapshot(array $expected): array
+    {
+        ksort($expected, SORT_STRING);
+        $net = 0;
+        foreach ($expected as $key => $entry) {
+            if ($entry['currency'] !== 'TZS' || $entry['cost'] !== 0 || $entry['amount'] < 1 || $entry['amount'] > 10000000000000) {
+                $this->invalid('Sandbox checkout settlement requires bounded TZS entries without provider fees.');
+            }
+            $net += str_starts_with($key, 'charge:') ? $entry['amount'] : -$entry['amount'];
+        }
+
+        return ['net_minor' => $net, 'snapshot' => hash('sha256', json_encode($expected, JSON_THROW_ON_ERROR))];
+    }
+
+    /** @return array{string, string} */
+    private function range(string $provider, string $from, string $to): array
+    {
+        $start = $this->date($from);
+        $end = $this->date($to);
+        if ($end->lessThan($start) || $start->diffInDays($end) > 30 || ! preg_match('/^[a-z][a-z0-9_-]{1,29}$/D', $provider)) {
+            $this->invalid('Use a valid provider code and a date range of at most 31 days.');
+        }
+
+        return [$start->utc()->toDateTimeString(), $end->addDay()->utc()->subSecond()->toDateTimeString()];
     }
 
     private function date(string $value): CarbonImmutable

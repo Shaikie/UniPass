@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Domain\Organizations\OrganizationAuthorization;
+use App\Domain\Payments\SandboxCheckoutSettlement;
 use App\Domain\Reporting\ReportDownload;
 use App\Models\Organization;
 use Carbon\CarbonImmutable;
@@ -90,6 +91,10 @@ class ReportsController extends Controller
             'to' => $last->toDateString(),
             'events' => $events->paginate(30)->withQueryString(),
             'metrics' => $metrics,
+            'sandboxSettlements' => $finance && SandboxCheckoutSettlement::enabled() ? DB::table('sandbox_checkout_settlements')
+                ->where('organization_id', $org)->latest('id')->limit(30)->get(['id', 'reference', 'amount_minor', 'status', 'requested_by', 'from_date', 'to_date']) : null,
+            'canDecideSettlement' => $finance && $can('refunds.decide'),
+            'actorId' => $actor->id,
         ])->toResponse($request);
         $response->headers->set('Cache-Control', 'private, no-store');
 

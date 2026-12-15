@@ -21,3 +21,4 @@ parameters:
         - app/Http/Controllers/EventOperationsController.php
         - app/Http/Controllers/EventLifecycleController.php
         - app/Http/Middleware/SetRequestLocale.php
+        - app/Http/Controllers/SandboxSettlementController.php

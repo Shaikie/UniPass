@@ -18,6 +18,7 @@ use App\Http\Controllers\PaymentReceiptController;
 use App\Http\Controllers\PlatformController;
 use App\Http\Controllers\ReportsController;
 use App\Http\Controllers\RevenueAnalyticsController;
+use App\Http\Controllers\SandboxSettlementController;
 use App\Http\Controllers\SandboxWebhookController;
 use App\Http\Controllers\StaffController;
 use App\Http\Controllers\TicketPromotionController;
@@ -114,6 +115,8 @@ Route::middleware(['auth', 'throttle:checkout'])->controller(InstitutionAccessCo
 });
 
 Route::get('/workspaces/{organization}/reports', ReportsController::class)->middleware(['auth', 'throttle:checkout']);
+Route::post('/workspaces/{organization}/sandbox-settlements', [SandboxSettlementController::class, 'propose'])->middleware(['auth', 'throttle:checkout']);
+Route::post('/workspaces/{organization}/sandbox-settlements/{batch}/decision', [SandboxSettlementController::class, 'decide'])->whereNumber('batch')->middleware(['auth', 'throttle:checkout']);
 
 Route::get('/verify/certificate/{code}', [CertificatesController::class, 'verify'])->where('code', '[a-f0-9]{64}')->middleware('throttle:30,1')->name('certificate.verify');
 Route::middleware(['auth', 'throttle:checkout'])->controller(CertificatesController::class)->group(function () {
