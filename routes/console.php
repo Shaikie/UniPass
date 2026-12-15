@@ -6,6 +6,7 @@ use App\Domain\Organizations\ManageInstitutions;
 use App\Domain\Organizations\PilotRoles;
 use App\Domain\Partners\PartnerKeys;
 use App\Domain\Payments\SandboxContributionEvents;
+use App\Domain\Payments\VerifyPaymentRecords;
 use App\Jobs\ExpireReservations;
 use App\Jobs\ExpireSeatHolds;
 use App\Models\Organization;
@@ -170,3 +171,22 @@ Artisan::command('unipass:fee-set {organization} {operation} {basis_points} {--m
         return 1;
     }
 })->purpose('Set a tenant fee policy for new ticket or contribution quotes');
+
+Artisan::command('unipass:payments-verify {organization}', function () {
+    $org = Organization::query()->where('slug', $this->argument('organization'))->value('id');
+    if (! $org) {
+        $this->error('Unknown organization.');
+
+        return 2;
+    }
+    $issues = app(VerifyPaymentRecords::class)->issues((int) $org);
+    if ($issues !== []) {
+        $this->error('Payment discrepancies found (showing up to 100). No records changed.');
+        $this->table(['Record', 'ID', 'Issue'], $issues);
+
+        return 1;
+    }
+    $this->info('Internal checkout and payment records agree. This does not verify external settlement.');
+
+    return 0;
+})->purpose('Check settlement-related payment records for one tenant without changing data');

@@ -43,3 +43,16 @@ Select `core`, `campus`, or `institution` only after the institution’s approva
 ### Ledger integrity
 
 Run **php artisan unipass:ledger-verify** before accepting a sandbox finance build. The scheduled command runs nightly at 01:00 EAT, flags unbalanced and cross-organization entries in logs, and returns a nonzero exit code if anything is wrong. It never changes ledger records. Configure production alert delivery before going live.
+
+
+### Internal payment consistency checks
+
+Run `php artisan unipass:payments-verify <organization-slug>` against a quiet
+staging copy or during a maintenance window. It checks closed checkout records
+and matching payment and refund records within one organization. Exit 0 means
+none of the implemented checks found a discrepancy; exit 1 reports up to 100
+issues; exit 2 means the organization was not found. The command does not
+change records, query a provider, or attest to bank settlement. Also run
+`php artisan unipass:ledger-verify --organization=<organization-slug>` for
+ledger balance. Investigate any discrepancy before accepting a settlement;
+never edit the ledger to make a report pass.
