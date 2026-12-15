@@ -28,7 +28,7 @@ final class InstitutionOnboarding
                 return (int) $previous->id;
             }
             if ($previous || Organization::where('slug', $slug)->exists()) {
-                throw ValidationException::withMessages(['slug' => 'Choose an unused institution identifier.']);
+                throw ValidationException::withMessages(['slug' => __('institutions.slug_taken')]);
             }
             $now = now();
             DB::table('institution_applications')->insertOrIgnore([
@@ -36,7 +36,7 @@ final class InstitutionOnboarding
             ]);
             $row = DB::table('institution_applications')->where('slug', $slug)->lockForUpdate()->first();
             if (! $row || (int) $row->user_id !== (int) $user->id) {
-                throw ValidationException::withMessages(['slug' => 'Choose an unused institution identifier.']);
+                throw ValidationException::withMessages(['slug' => __('institutions.slug_taken')]);
             }
 
             return (int) $row->id;

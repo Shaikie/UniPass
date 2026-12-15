@@ -1,4 +1,5 @@
 import { Head, Link, router } from '@inertiajs/react';
+import { useText } from '../i18n';
 import PortalLayout from '../components/PortalLayout';
 import { TaskForm, panel } from '../components/TaskForm';
 import { money, write } from '../http';
@@ -7,17 +8,18 @@ type Installment = {id:number; sequence:number; amount_minor:number; currency:st
 type Plan = { id:number; title:string; kind:string; cancelled_at:string|null; installments:Installment[] };
 
 export default function ContributionSchedules({user, plans, today}:{user:{name:string}; today:string; plans:{data:Plan[]; prev_page_url:string|null; next_page_url:string|null}}) {
-  return <PortalLayout name={user.name}><Head title="Contribution schedules"/>
-    <h1 className="text-2xl font-bold">My contribution schedules</h1>
-    <p className="my-2 text-sm">Schedules are commitments, not payments. Each due payment is started manually in the sandbox; nothing is automatically charged.</p>
-    {!plans.data.length && <Link href="/#campaigns" className="underline">Find a campaign to support</Link>}
+  const {t,status} = useText();
+  return <PortalLayout name={user.name}><Head title={t("Contribution schedules")}/>
+    <h1 className="text-2xl font-bold">{t("My contribution schedules")}</h1>
+    <p className="my-2 text-sm">{t("Schedules are commitments, not payments. Each due payment is started manually in the sandbox; nothing is automatically charged.")}</p>
+    {!plans.data.length && <Link href="/#campaigns" className="underline">{t("Find a campaign to support")}</Link>}
     <div className="mt-5 space-y-4">{plans.data.map(plan => <article className={panel} key={plan.id}>
       <h2 className="font-bold">{plan.title}</h2>
-      <p className="my-2 text-sm">{plan.kind === 'monthly' ? 'Monthly schedule' : 'Weekly installments'} · {plan.cancelled_at ? 'Cancelled' : plan.installments.every(i => i.status === 'confirmed') ? 'Complete' : 'Active'}</p>
+      <p className="my-2 text-sm">{plan.kind === 'monthly' ? t("Monthly schedule") : t("Weekly installments")} · {status(plan.cancelled_at ? 'cancelled' : plan.installments.every(i => i.status === 'confirmed') ? 'completed' : 'active')}</p>
       <ul className="divide-y">{plan.installments.map(item => <li className="py-2 text-sm" key={item.id}>
-        <p>#{item.sequence} · {item.due_on} · {money(item.amount_minor, item.currency)} · {item.status.replaceAll('_', ' ')}</p>
+        <p>#{item.sequence} · {item.due_on} · {money(item.amount_minor, item.currency)} · {status(item.status)}</p>
         {!plan.cancelled_at && item.due_on <= today && !['pending', 'confirmed', 'review_required'].includes(item.status) &&
-          <TaskForm label={`Pay ${money(item.quote.total_minor, item.currency)} in sandbox`} onSubmit={async () => {
+          <TaskForm label={t("Pay {amount} in sandbox", undefined, {amount:money(item.quote.total_minor,item.currency)})} onSubmit={async () => {
             const result = await write<{status:string}>(`/contribution-schedules/${plan.id}/installments/${item.id}/pay`, {expected_total_minor:item.quote.total_minor});
             router.reload();
             return result.status === 'confirmed' ? 'Payment confirmed in sandbox.' : 'Payment awaiting confirmation.';
@@ -27,6 +29,6 @@ export default function ContributionSchedules({user, plans, today}:{user:{name:s
         await write(`/contribution-schedules/${plan.id}`, {}, 'DELETE'); router.reload(); return 'Schedule cancelled. Existing payments are unaffected.';
       }}/>}
     </article>)}</div>
-    <p className="mt-4 flex gap-5">{plans.prev_page_url && <Link href={plans.prev_page_url}>Previous</Link>}{plans.next_page_url && <Link href={plans.next_page_url}>Next</Link>}</p>
+    <p className="mt-4 flex gap-5">{plans.prev_page_url && <Link href={plans.prev_page_url}>{t("Previous")}</Link>}{plans.next_page_url && <Link href={plans.next_page_url}>{t("Next")}</Link>}</p>
   </PortalLayout>;
 }

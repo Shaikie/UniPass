@@ -80,3 +80,25 @@ test('Kiswahili carries into staff access, reports, analytics and sandbox billin
     }
   }
 });
+
+test('Kiswahili covers institution onboarding and contribution schedules', async ({page}) => {
+  await page.goto('/login');
+  await page.getByLabel('Email').fill('demo@unipass.test');
+  await page.getByLabel('Password').fill('ChangeMe123!');
+  await page.getByRole('button',{name:'Sign in',exact:true}).click();
+  await expect(page).toHaveURL(/\/dashboard$/);
+  await page.getByLabel('Language',{exact:true}).selectOption('sw');
+  await page.getByRole('link',{name:'Usajili wa chuo kikuu',exact:true}).click();
+  await expect(page.getByRole('heading',{name:'Omba nafasi ya kazi ya chuo kikuu'})).toBeVisible();
+  await page.getByLabel('Jina la chuo kikuu').fill('Language test university');
+  const slug = page.getByLabel(/Kitambulisho cha nafasi ya kazi/);
+  await slug.fill('coict');
+  await page.getByRole('button',{name:'Wasilisha ombi la usajili'}).click();
+  await expect(page.getByRole('alert')).toHaveText('Chagua kitambulisho cha taasisi ambacho hakijatumika.');
+  await slug.fill('language-test-university');
+  await page.getByRole('button',{name:'Wasilisha ombi la usajili'}).click();
+  await expect(page.getByText(/Language test university.*Inasubiri/)).toBeVisible();
+  await page.goto('/contribution-schedules');
+  await expect(page.getByRole('heading',{name:'Ratiba zangu za michango'})).toBeVisible();
+  await expect(page.getByText(/Hakuna malipo yanayokatwa moja kwa moja/)).toBeVisible();
+});

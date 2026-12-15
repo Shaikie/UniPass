@@ -13,7 +13,7 @@ This branch is a **sandbox release candidate**. Real-provider credentials alone 
 | Institution lifecycle and expansion | Parent/child provisioning, seat entitlements, reviewed onboarding, sandbox plan invoices, position-based succession, partner public feed and signed outbound webhook outbox, sandbox marketplace checkout and independent refunds | Vendor settlement, live recurring billing, and partner activation/verification |
 | Launch | Explicitly disabled live payments, no external secrets committed, secure response defaults, account data export and reversible erasure review | Provider choice/contract and test keys, SMTP and approved sender, any identity/SMS/push credentials, institutional approval, TLS/production deploy, backup drills and live operational sign-off |
 
-The English/Kiswahili switch covers public and student flows, the offline scanner, staff access and leadership term administration, and organization reporting, event analytics, institution billing, and platform commission screens. Organization report downloads and common server validation messages also follow the selection. Full organizer and platform UI coverage and remaining domain-specific server messages still need translations.
+The English/Kiswahili switch covers public and student flows, the offline scanner, staff access and leadership term administration, and organization reporting, event analytics, institution onboarding and billing, contribution schedules, and platform commission screens. Organization report downloads and common server validation messages also follow the selection. Full organizer and platform UI coverage and remaining domain-specific server messages still need translations.
 
 ### Verification evidence
 
