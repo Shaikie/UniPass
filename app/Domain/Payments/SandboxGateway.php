@@ -14,6 +14,7 @@ final class SandboxGateway implements PaymentGateway
         return 'SBX2-'.strtoupper(substr(hash('sha256', $currency.':'.$amountMinor.':'.$idempotencyKey), 0, 32));
     }
 
+    /** @return array{provider: string, reference: string, status: string, amount_minor: int, currency: string} */
     public function initiate(int $amountMinor, string $currency, string $idempotencyKey): array
     {
         abort_unless($this->enabled(), 503, 'Payments are not configured.');
@@ -48,6 +49,7 @@ final class SandboxGateway implements PaymentGateway
         return 'SBXR-'.strtoupper(substr(hash('sha256', $reference.':'.$refundKey), 0, 32));
     }
 
+    /** @return array{id: string, reference: string, type: 'payment.confirmed'|'payment.failed', amount_minor: int, currency: string}|null */
     public function verifyWebhook(string $body, string $signature, int $timestamp): ?array
     {
         $secret = config('unipass.sandbox_webhook_secret');

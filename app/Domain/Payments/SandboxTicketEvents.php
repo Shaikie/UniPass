@@ -4,6 +4,7 @@ namespace App\Domain\Payments;
 
 use App\Domain\Audit\AuditRecorder;
 use App\Domain\Ticketing\CompleteTicketPayment;
+use App\Models\Event;
 use App\Models\Order;
 use App\Models\PaymentIntent;
 use App\Models\TicketCategory;
@@ -16,7 +17,7 @@ final class SandboxTicketEvents
     public function receive(string $body, string $signature, int $timestamp): string
     {
         $data = $this->gateway->verifyWebhook($body, $signature, $timestamp);
-        abort_unless($data, 401, 'Invalid sandbox event signature or payload.');
+        abort_unless($data !== null, 401, 'Invalid sandbox event signature or payload.');
         $id = PaymentIntent::query()->where('provider', 'sandbox')->where('provider_reference', $data['reference'])
             ->whereNotNull('order_id')->whereNull('contribution_id')->whereNotNull('expires_at')->firstOrFail()->id;
 
@@ -70,7 +71,7 @@ final class SandboxTicketEvents
                         ->where('expires_at', '>', now())->lockForUpdate()->first();
                 }
             }
-            $event = $category->event;
+            $event = Event::query()->where('organization_id', $order->organization_id)->find($order->event_id);
             $canIssue = $event && $event->ends_at->isFuture() && in_array($event->status, ['published', 'registration_open', 'ongoing', 'closed'], true)
                 && $payment->status === 'pending' && $order->status === 'pending'
                 && $payment->expires_at?->isFuture() && $order->expires_at?->isFuture()

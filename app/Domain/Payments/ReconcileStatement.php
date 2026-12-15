@@ -10,7 +10,10 @@ final class ReconcileStatement
 {
     public const HEADER = ['kind', 'reference', 'amount_minor', 'currency', 'provider_fee_minor'];
 
-    /** @param resource $stream A normalized statement already obtained by the operator. */
+    /**
+     * @param  resource  $stream  A normalized statement already obtained by the operator.
+     * @return array{rows: int, expected: int, matched: int, issues: list<array{row: int|null, payment: int|null, issue: string}>}
+     */
     public function compare(int $organization, string $provider, string $from, string $to, $stream): array
     {
         $start = $this->date($from);
@@ -68,6 +71,10 @@ final class ReconcileStatement
         return ['rows' => $rows, 'expected' => count($expected), 'matched' => $matched, 'issues' => $issues];
     }
 
+    /**
+     * @param  array{string, string}  $range
+     * @return array<string, array{payment: int, amount: int, currency: string, cost: int}>
+     */
     private function expected(int $organization, string $provider, array $range): array
     {
         $entries = [];

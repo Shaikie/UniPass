@@ -8,6 +8,7 @@ use App\Domain\Ledger\PostLedgerTransaction;
 use App\Domain\Organizations\OrganizationAuthorization;
 use App\Models\Contribution;
 use App\Models\Order;
+use App\Models\OrderItem;
 use App\Models\PaymentIntent;
 use App\Models\Refund;
 use App\Models\Ticket;
@@ -28,7 +29,7 @@ final class RefundPayment
         return DB::transaction(function () use ($userId, $payment, $expectedAmount) {
             $payment = PaymentIntent::query()->whereKey($payment->id)->lockForUpdate()->firstOrFail();
             [$order, $contribution] = $this->linked($payment);
-            abort_unless((int) ($order?->user_id ?? $contribution?->user_id) === $userId, 403);
+            abort_unless((int) ($order->user_id ?? $contribution?->user_id) === $userId, 403);
             abort_unless($payment->amount_minor > 0 && ($expectedAmount === null || $expectedAmount === $payment->amount_minor), 422, 'Only the full amount of a paid order can be requested.');
             abort_if(in_array($payment->status, ['review_required', 'compensated'], true), 409, 'This payment must be handled by finance.');
             $existing = Refund::query()->where('organization_id', $payment->organization_id)->where('payment_intent_id', $payment->id)->latest('id')->first();
@@ -77,13 +78,14 @@ final class RefundPayment
         }, 3);
     }
 
+    /** @return array{Order|null, Contribution|null} */
     private function assertLate(PaymentIntent $payment): array
     {
         abort_unless(app()->environment(['local', 'testing']) && config('unipass.payment_mode') === 'sandbox'
             && $payment->provider === 'sandbox' && $payment->status === 'review_required'
             && $payment->confirmed_at === null && $payment->amount_minor > 0 && $payment->expires_at, 409, 'This is not a late sandbox payment.');
         [$order, $contribution] = $this->linked($payment);
-        abort_unless(($order?->status ?? $contribution?->status) === 'review_required'
+        abort_unless(($order->status ?? $contribution?->status) === 'review_required'
             && (! $order || ! $order->tickets()->exists()), 409, 'This checkout needs manual investigation.');
         $receipt = DB::table('payment_events')->where('payment_intent_id', $payment->id)
             ->where('event_type', 'payment.confirmed')->oldest('id')->value('payload');
@@ -144,6 +146,7 @@ final class RefundPayment
         abort_unless($this->gateway->confirmed((string) $payment->provider_reference, $payment->amount_minor, $payment->currency, $payment->idempotency_key), 503, 'Sandbox payments are not available.');
     }
 
+    /** @return array{Order|null, Contribution|null} */
     private function linked(PaymentIntent $payment): array
     {
         $order = $payment->order_id ? Order::query()->where('organization_id', $payment->organization_id)->lockForUpdate()->find($payment->order_id) : null;
@@ -162,7 +165,7 @@ final class RefundPayment
         if ($order) {
             $tickets = Ticket::query()->where('organization_id', $payment->organization_id)->where('order_id', $order->id)->orderBy('id')->lockForUpdate()->get();
             abort_if($tickets->contains(fn ($ticket) => $ticket->status === 'used'), 409, 'A checked-in ticket cannot be refunded.');
-            foreach ($order->items()->orderBy('ticket_category_id')->get() as $item) {
+            foreach (OrderItem::query()->where('order_id', $order->id)->orderBy('ticket_category_id')->get() as $item) {
                 $changed = TicketCategory::query()->whereKey($item->ticket_category_id)->where('event_id', $order->event_id)
                     ->where('sold', '>=', $item->quantity)->decrement('sold', $item->quantity);
                 abort_unless($changed === 1, 409, 'Ticket inventory must be reconciled before refund.');

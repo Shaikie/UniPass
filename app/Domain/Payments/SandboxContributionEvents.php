@@ -15,7 +15,7 @@ final class SandboxContributionEvents
     public function receive(string $body, string $signature, int $timestamp): string
     {
         $data = $this->gateway->verifyWebhook($body, $signature, $timestamp);
-        abort_unless($data, 401, 'Invalid sandbox event signature or payload.');
+        abort_unless($data !== null, 401, 'Invalid sandbox event signature or payload.');
 
         return DB::transaction(function () use ($data) {
             $payment = PaymentIntent::query()->where('provider', 'sandbox')->where('provider_reference', $data['reference'])
