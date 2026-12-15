@@ -30,6 +30,6 @@ export function TaskForm({ children, onSubmit, label, reset = true }: { children
   return <form onSubmit={submit} className="space-y-3">
     {children}
     <button disabled={busy} className={button} type="submit">{busy ? t('Working…') : t(label)}</button>
-    {message && <p role={message.error ? 'alert' : 'status'} className={message.error ? 'text-sm text-red-700' : 'text-sm text-teal-800'}>{message.text}</p>}
+    {message && <p role={message.error ? 'alert' : 'status'} className={message.error ? 'text-sm text-red-700' : 'text-sm text-teal-800'}>{t(message.text)}</p>}
   </form>;
 }

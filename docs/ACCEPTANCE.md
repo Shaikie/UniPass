@@ -13,6 +13,8 @@ This branch is a **sandbox release candidate**. Real-provider credentials alone 
 | Institution lifecycle and expansion | Parent/child provisioning, seat entitlements, reviewed onboarding, sandbox plan invoices, position-based succession, partner public feed and signed outbound webhook outbox, sandbox marketplace checkout and independent refunds | Vendor settlement, live recurring billing, and partner activation/verification |
 | Launch | Explicitly disabled live payments, no external secrets committed, secure response defaults, account data export and reversible erasure review | Provider choice/contract and test keys, SMTP and approved sender, any identity/SMS/push credentials, institutional approval, TLS/production deploy, backup drills and live operational sign-off |
 
+The English/Kiswahili switch covers public and student flows, the offline scanner, staff access and leadership term administration, and the organization reporting page. Full organizer and platform UI coverage, server validation translations, and localized downloadable reports remain open.
+
 ### Verification evidence
 
 - [MySQL 8 CI for the integrated pilot](https://github.com/Shaikie/UniPass/actions/runs/49372276182) passed Composer validation and install, audit, migrations/seed, Pest, PHPStan, Pint, TypeScript, Vite and HTTP smoke tests.

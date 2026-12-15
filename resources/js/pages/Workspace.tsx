@@ -1,5 +1,6 @@
 import { Head, Link, router } from '@inertiajs/react';
 import { useEffect, useState } from 'react';
+import { useText } from '../i18n';
 import PortalLayout from '../components/PortalLayout';
 import { Input, TaskForm, field, panel } from '../components/TaskForm';
 import { dateInDar, money, write } from '../http';
@@ -213,6 +214,7 @@ function Scanner({events}: {events:Event[]}) {
 }
 
 export default function Workspace({user, organization, marketplace, eventModeration = false, eventReviews = [], abilities, events, campaigns, expenses, refunds, latePayments = [], ledger, handovers, successors, verifications}:Props) {
+  const {t} = useText();
   const id = organization.id;
   return <PortalLayout name={user.name}><Head title={organization.name}/>
     <Link className="text-sm font-semibold text-teal-800" href="/dashboard">← My portal</Link>
@@ -220,9 +222,9 @@ export default function Workspace({user, organization, marketplace, eventModerat
     <p className="mb-6 text-slate-600">Organization workspace · sandbox transactions only</p>
     <div className="space-y-6">
       {marketplace && <section className={panel}><Link className="font-semibold text-teal-800 underline" href={'/workspaces/'+id+'/marketplace'}>Open campus marketplace</Link></section>}
-      {abilities.staff && <section className={panel}><Link className="font-semibold text-teal-800 underline" href={`/workspaces/${id}/staff`}>Manage staff access and leadership terms</Link></section>}
+      {abilities.staff && <section className={panel}><Link className="font-semibold text-teal-800 underline" href={`/workspaces/${id}/staff`}>{t("Manage staff access and leadership terms")}</Link></section>}
       {abilities.staff && ['university', 'college'].includes(organization.type ?? '') && <section className={panel}><Link className="font-semibold text-teal-800 underline" href={`/workspaces/${id}/institution-billing`}>Institution plan billing</Link></section>}
-      {(abilities.events || abilities.finance) && <section className={panel}><Link className="font-semibold text-teal-800 underline" href={`/workspaces/${id}/reports`}>View reports and exports</Link><Link className="ml-5 font-semibold text-teal-800 underline" href={`/workspaces/${id}/analytics`}>Event analytics</Link></section>}
+      {(abilities.events || abilities.finance) && <section className={panel}><Link className="font-semibold text-teal-800 underline" href={`/workspaces/${id}/reports`}>{t("View reports and exports")}</Link><Link className="ml-5 font-semibold text-teal-800 underline" href={`/workspaces/${id}/analytics`}>Event analytics</Link></section>}
       {abilities.events && <section className={panel}><h2 className="mb-4 text-xl font-bold">Events</h2>
         <details className="mb-5 rounded-xl bg-slate-50 p-4"><summary className="cursor-pointer font-semibold">Create an event</summary><div className="mt-4"><TaskForm label="Create draft" onSubmit={data => { const slug = value(data,'slug'); return save('/api/events', {...eventValues(data), slug, organization_id:id}, 'Draft created.'); }}>
           <EventFields/><Input name="slug" label="Short URL name (example: campus-night)"/>
