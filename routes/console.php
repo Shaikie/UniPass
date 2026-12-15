@@ -3,8 +3,8 @@
 use App\Domain\Audit\AuditRecorder;
 use App\Domain\Fees\CheckoutFees;
 use App\Domain\Ledger\VerifyLedger;
-use App\Domain\Organizations\InstitutionOnboarding;
 use App\Domain\Notifications\SandboxNoticeMailer;
+use App\Domain\Organizations\InstitutionOnboarding;
 use App\Domain\Organizations\ManageInstitutions;
 use App\Domain\Organizations\PilotRoles;
 use App\Domain\Organizations\SandboxInstitutionBilling;
