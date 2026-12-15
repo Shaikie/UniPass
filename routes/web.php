@@ -6,6 +6,7 @@ use App\Http\Controllers\GoogleAccessController;
 use App\Http\Controllers\MarketplaceController;
 use App\Http\Controllers\MembershipInvitationController;
 use App\Http\Controllers\MfaController;
+use App\Http\Controllers\OfflineCheckinController;
 use App\Http\Controllers\PartnerEventsController;
 use App\Http\Controllers\PlatformController;
 use App\Http\Controllers\ReportsController;
@@ -45,6 +46,8 @@ Route::post('/api/student-verifications', [PlatformController::class, 'submitStu
 Route::post('/api/student-verifications/{verification}/review', [PlatformController::class, 'reviewStudentVerification'])->middleware(['auth', 'throttle:checkout']);
 Route::post('/api/ticket-categories/{category}/purchase', [PlatformController::class, 'purchase'])->middleware(['auth', 'throttle:checkout']);
 Route::post('/api/ticket-categories/{category}/reserve', [PlatformController::class, 'reserve'])->middleware(['auth', 'throttle:checkout']);
+Route::get('/api/events/{event}/offline-checkin', [OfflineCheckinController::class, 'manifest'])->middleware(['auth', 'throttle:scan']);
+Route::post('/api/events/{event}/offline-checkin', [OfflineCheckinController::class, 'synchronize'])->middleware(['auth', 'throttle:scan']);
 Route::post('/api/events/{event}/scan', [PlatformController::class, 'scan'])->middleware(['auth', 'throttle:scan']);
 Route::post('/api/campaigns/{campaign}/contribute', [PlatformController::class, 'contribute'])->middleware(['auth', 'throttle:checkout']);
 Route::post('/api/payments/{payment}/refund', [PlatformController::class, 'refund'])->middleware(['auth', 'throttle:checkout']);

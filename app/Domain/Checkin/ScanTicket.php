@@ -11,9 +11,9 @@ final class ScanTicket
 {
     public function __construct(private TicketToken $tokens) {}
 
-    public function execute(int $organizationId, int $eventId, string $publicId, ?int $verifierId, ?string $gate, ?string $token = null): string
+    public function execute(int $organizationId, int $eventId, string $publicId, ?int $verifierId, ?string $gate, ?string $token = null, ?string $offlineScanId = null): string
     {
-        return DB::transaction(function () use ($organizationId, $eventId, $publicId, $verifierId, $gate, $token) {
+        return DB::transaction(function () use ($organizationId, $eventId, $publicId, $verifierId, $gate, $token, $offlineScanId) {
             if ($token === null) {
                 return 'invalid';
             }
@@ -21,6 +21,16 @@ final class ScanTicket
             $verifiedId = $this->tokens->verify($token);
             if ($verifiedId === null || ! hash_equals($verifiedId, $publicId)) {
                 return 'invalid';
+            }
+
+            if ($offlineScanId !== null) {
+                DB::table('users')->where('id', $verifierId)->lockForUpdate()->first();
+                $receipt = Checkin::query()->where([
+                    'organization_id' => $organizationId, 'event_id' => $eventId, 'verifier_id' => $verifierId, 'offline_scan_id' => $offlineScanId,
+                ])->lockForUpdate()->first();
+                if ($receipt) {
+                    return hash_equals($receipt->token_fingerprint, hash('sha256', $token)) ? $receipt->result : 'invalid';
+                }
             }
 
             // Keep the event open through the ticket transition; completing it takes an exclusive lock.
@@ -46,9 +56,9 @@ final class ScanTicket
                     $ticket->update(['status' => 'used', 'used_at' => now(), 'used_gate' => $gate]);
                 }
             }
-            Checkin::create(['organization_id' => $organizationId, 'event_id' => $eventId, 'ticket_id' => $ticket?->id, 'verifier_id' => $verifierId, 'gate' => $gate, 'result' => $result, 'token_fingerprint' => hash('sha256', $publicId), 'scanned_at' => now()]);
+            Checkin::create(['organization_id' => $organizationId, 'event_id' => $eventId, 'ticket_id' => $ticket?->id, 'verifier_id' => $verifierId, 'gate' => $gate, 'result' => $result, 'offline_scan_id' => $offlineScanId, 'token_fingerprint' => hash('sha256', $offlineScanId === null ? $publicId : $token), 'scanned_at' => now()]);
 
             return $result;
-        });
+        }, 3);
     }
 }

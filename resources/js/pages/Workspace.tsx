@@ -1,5 +1,5 @@
 import { Head, Link, router } from '@inertiajs/react';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import PortalLayout from '../components/PortalLayout';
 import { Input, TaskForm, field, panel } from '../components/TaskForm';
 import { dateInDar, money, write } from '../http';
@@ -62,10 +62,48 @@ function EventEditor({event}: {event:Event}) {
   </details>;
 }
 
+type OfflineManifest = { fingerprints:string[]; expires:number; grant:string };
+type QueuedScan = {id:string; public_id:string; token:string; gate:string|null; scanned_unix:number; fingerprint:string};
+type OfflineState = {event:number; manifest:OfflineManifest; queue:QueuedScan[]};
+
 function Scanner({events}: {events:Event[]}) {
   const [video, setVideo] = useState(false);
   const [detected, setDetected] = useState('');
   const [cameraError, setCameraError] = useState('');
+  const [offline, setOffline] = useState<OfflineState>();
+  const [offlineMessage, setOfflineMessage] = useState('');
+  const [offlineBusy, setOfflineBusy] = useState(false);
+  useEffect(() => {
+    if (!offline?.queue.length) return;
+    const preventLoss = (event:BeforeUnloadEvent) => { event.preventDefault(); event.returnValue = ''; };
+    window.addEventListener('beforeunload', preventLoss);
+    return () => window.removeEventListener('beforeunload', preventLoss);
+  }, [offline?.queue.length]);
+  async function prepareOffline(event:number) {
+    if (offline?.queue.length) throw new Error('Sync the queued scans before preparing another event.');
+    const response = await fetch(`/api/events/${event}/offline-checkin`, {headers:{Accept:'application/json'}, cache:'no-store'});
+    if (!response.ok) throw new Error('This event cannot be prepared for offline scanning.');
+    const manifest = await response.json() as OfflineManifest;
+    setOffline({event, manifest, queue:[]});
+    return 'Offline scan list loaded. Keep this tab open.';
+  }
+  async function syncOffline() {
+    if (!offline?.queue.length || offlineBusy) return;
+    setOfflineBusy(true);
+    try {
+      const queue = offline.queue.slice(0,25);
+      const {receipts} = await write<{receipts:{id:string;result:string}[]}>(`/api/events/${offline.event}/offline-checkin`, {
+        grant:offline.manifest.grant,
+        scans:queue.map(({fingerprint: _fingerprint,...scan}) => scan),
+      });
+      const received = new Set(receipts.map(receipt => receipt.id));
+      setOffline({...offline,queue:offline.queue.filter(scan => !received.has(scan.id)),
+        manifest:{...offline.manifest,fingerprints:offline.manifest.fingerprints.filter(item => !queue.some(scan=>scan.fingerprint===item && received.has(scan.id)))}});
+      const rejected = receipts.filter(receipt=>receipt.result!=='valid');
+      setOfflineMessage(`Server accepted ${receipts.length-rejected.length}/${receipts.length}. ${rejected.length ? `Review ${rejected.length} conflicts: ${rejected.map(item=>item.result).join(', ')}.` : 'No conflicts in this batch.'}`);
+    } catch(error) { setOfflineMessage(error instanceof Error ? error.message : 'Sync failed. Queued scans were kept.'); }
+    finally { setOfflineBusy(false); }
+  }
   async function readFile(image:File) {
     setCameraError(''); setDetected('');
     const Detector = (window as unknown as {BarcodeDetector?:new (opts:{formats:string[]}) => {detect(source:ImageBitmap):Promise<{rawValue:string}[]>}}).BarcodeDetector;
@@ -79,11 +117,26 @@ function Scanner({events}: {events:Event[]}) {
     } catch { setCameraError('Could not read that image. Paste the ticket code instead.'); } finally { photo?.close(); }
   }
   return <section className={panel}><h2 className="mb-3 text-xl font-bold">Gate check-in</h2>
-    <p className="mb-3 text-sm text-slate-600">Use the full code from the attendee’s ticket. Only a “Valid” response admits the attendee.</p>
+    <p className="mb-3 text-sm text-slate-600">Use the full code from the attendee’s ticket. An offline result is provisional until synced; a ticket could already have been used at another gate.</p>
     {!events.length ? <p>No events ready for check-in.</p> : <TaskForm label="Validate ticket" reset={false} onSubmit={async data => {
+      const event = number(data,'event');
+      if (offlineBusy) throw new Error('Wait for the sync to finish.');
       const code = value(data,'code');
       const parts = /^v1\.([A-Za-z0-9-]+)\.[0-9a-f]{64}$/.exec(code);
       if (!parts) throw new Error('Paste a complete UniPass ticket code.');
+      if (data.has('offline')) {
+        const scanned_unix = Math.floor(Date.now()/1000);
+        if (!offline || offline.event !== event || scanned_unix > offline.manifest.expires) throw new Error('Prepare this event online before scanning offline.');
+        if (!crypto.subtle || !crypto.randomUUID) throw new Error('Offline scanning requires a secure browser.');
+        if (offline.queue.length >= 100) throw new Error('Sync the queued scans before continuing.');
+        const digest = await crypto.subtle.digest('SHA-256',new TextEncoder().encode(code));
+        const fingerprint = Array.from(new Uint8Array(digest),byte=>byte.toString(16).padStart(2,'0')).join('');
+        if (!offline.manifest.fingerprints.includes(fingerprint)) throw new Error('Ticket was not valid in the offline list.');
+        if (offline.queue.some(scan=>scan.fingerprint===fingerprint)) throw new Error('Already scanned in this tab.');
+        setOffline({...offline,queue:[...offline.queue,{id:crypto.randomUUID(),public_id:parts[1],token:code,gate:optional(data,'gate'),scanned_unix,fingerprint}]});
+        setDetected('');
+        return 'Provisional match. Scan queued for server verification.';
+      }
       const {result} = await write<{result:string}>(`/api/events/${number(data,'event')}/scan`, {public_id:parts[1], token:code, gate:optional(data,'gate')});
       setDetected('');
       if (result !== 'valid') throw new Error(result === 'already_used' ? 'Already checked in. Do not admit a second time.' : `Not accepted: ${result}.`);
@@ -91,10 +144,19 @@ function Scanner({events}: {events:Event[]}) {
     }}>
       <div><label htmlFor="checkin-event" className="block text-sm font-medium">Event</label><select id="checkin-event" name="event" className={field}>{events.filter(event => event.status !== 'draft').map(event => <option key={event.id} value={event.id}>{event.title}</option>)}</select></div>
       <Input label="Gate (optional)" name="gate" required={false}/>
-      <label className="block text-sm font-medium">Ticket code<textarea name="code" required className={field} value={detected} onChange={event => setDetected(event.target.value)} /></label>
+      <label className="block text-sm font-medium">Ticket code<textarea name="code" className={field} value={detected} onChange={event => setDetected(event.target.value)} /></label>
+      <label className="block text-sm"><input type="checkbox" name="offline"/> Use the prepared offline list</label>
       <button type="button" className="text-sm font-semibold text-teal-800 underline" onClick={() => setVideo(!video)}>{video ? 'Hide image picker' : 'Scan from a photo'}</button>
       {video && <><input aria-label="Photo of ticket QR" className={field} type="file" accept="image/*" capture="environment" onChange={event => { const file = event.target.files?.[0]; if (file) void readFile(file); }} />{cameraError && <p role="alert" className="text-sm text-red-700">{cameraError}</p>}</>}
     </TaskForm>}
+    {events.length > 0 && <div className="mt-4 space-y-3">
+      <TaskForm label="Prepare offline list" onSubmit={data => prepareOffline(number(data,'event'))}>
+        <label className="block text-sm">Event to prepare<select name="event" className={field}>{events.map(event=><option key={event.id} value={event.id}>{event.title}</option>)}</select></label>
+      </TaskForm>
+      {offline && <p className="text-sm">{offline.queue.length} queued. Keep this tab open until synced.</p>}
+      {Boolean(offline?.queue.length) && <button type="button" className="text-sm font-semibold text-teal-800 underline" disabled={offlineBusy} onClick={()=>void syncOffline()}>Sync queued scans</button>}
+      {offlineMessage && <p role="status" className="text-sm">{offlineMessage}</p>}
+    </div>}
   </section>;
 }
 
