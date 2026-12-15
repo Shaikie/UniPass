@@ -1,5 +1,5 @@
-const cacheName = 'unipass-gate-shell-v1';
-const paths = ['/scanner/index.html','/scanner/scanner.css','/scanner/scanner.js','/scanner/manifest.webmanifest','/scanner/icon-192.png','/scanner/icon-512.png'];
+const cacheName = 'unipass-gate-shell-v2';
+const paths = ['/scanner/index.html','/scanner/scanner.css','/scanner/scanner.js','/scanner/locale.js','/scanner/manifest.webmanifest','/scanner/icon-192.png','/scanner/icon-512.png'];
 self.addEventListener('install',event=>event.waitUntil(caches.open(cacheName).then(cache=>cache.addAll(paths)).then(()=>self.skipWaiting())));
 self.addEventListener('activate',event=>event.waitUntil(caches.keys().then(keys=>Promise.all(keys.filter(x=>x.startsWith('unipass-gate-shell-')&&x!==cacheName).map(x=>caches.delete(x)))).then(()=>self.clients.claim())));
 self.addEventListener('fetch',event=>{

@@ -36,5 +36,8 @@ The student dashboard, wallet, sandbox checkout, fundraising checkout, and
 ticket-transfer screens use the shared Kiswahili dictionary. Event names,
 campus announcements, and other user-entered content are displayed as written.
 The choice is local to the browser, not synced to the account. Staff workspace
-forms, reports, notifications and emails, scanner PWA, saved PDFs, and generic
+forms, reports, notifications and emails, saved PDFs, and generic
 server validation/errors are not comprehensively translated.
+
+The installable scanner also includes an English/Kiswahili selector that uses
+the same browser preference as the main app and works during offline reloads.
