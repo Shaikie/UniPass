@@ -24,11 +24,12 @@ final class AccountMfa
         return $this->otp->getQRCodeUrl('UniPass', $account->email, $secret);
     }
 
+    /** @return list<string> */
     public function enable(int $id, #[\SensitiveParameter] string $secret, #[\SensitiveParameter] string $code, string $credentialFingerprint): array
     {
         return DB::transaction(function () use ($id, $secret, $code, $credentialFingerprint) {
             $account = User::query()->lockForUpdate()->findOrFail($id);
-            abort_if($account->mfa_enabled_at, 409, 'Two-step verification is already enabled.');
+            abort_if($account->mfa_enabled_at !== null, 409, 'Two-step verification is already enabled.');
             abort_unless(hash_equals($credentialFingerprint, self::credentialFingerprint($account)), 409, 'Start two-step setup again.');
             $step = $this->step($secret, $code, 0);
             if ($step === null) {
@@ -82,9 +83,12 @@ final class AccountMfa
                 return null;
             }
             $recoveryHash = hash('sha256', strtolower($code));
-            $stored = $account->mfa_recovery_hashes ?? [];
+            $stored = $account->getAttributeValue('mfa_recovery_hashes');
+            if (! is_array($stored)) {
+                return null;
+            }
             foreach ($stored as $index => $hash) {
-                if (hash_equals($hash, $recoveryHash)) {
+                if (is_string($hash) && hash_equals($hash, $recoveryHash)) {
                     unset($stored[$index]);
                     $account->forceFill(['mfa_recovery_hashes' => array_values($stored)])->save();
                     $this->audit->record('account.mfa.recovery_used', User::class, $id);

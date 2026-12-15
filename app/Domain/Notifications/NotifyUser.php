@@ -7,6 +7,7 @@ use Illuminate\Support\Facades\DB;
 
 final class NotifyUser
 {
+    /** @param array<string, mixed> $data */
     public function send(int $userId, string $type, string $title, string $body, ?int $organizationId = null, array $data = []): UserNotification
     {
         $mandatory = in_array($type, ['security', 'financial'], true);
