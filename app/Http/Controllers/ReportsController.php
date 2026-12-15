@@ -6,17 +6,22 @@ use App\Domain\Organizations\OrganizationAuthorization;
 use App\Domain\Reporting\ReportDownload;
 use App\Models\Organization;
 use Carbon\CarbonImmutable;
+use Illuminate\Contracts\Database\Query\Expression;
+use Illuminate\Database\Query\Builder;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
+use Symfony\Component\HttpFoundation\Response;
 
 class ReportsController extends Controller
 {
-    public function __invoke(Request $request, Organization $organization, OrganizationAuthorization $authorization, ReportDownload $download)
+    public function __invoke(Request $request, Organization $organization, OrganizationAuthorization $authorization, ReportDownload $download): Response
     {
+        $actor = $request->user();
+        abort_if($actor === null, 401);
         $org = (int) $organization->id;
-        $can = fn (string $permission): bool => $authorization->forOrganization($org, (int) $request->user()->id, $permission);
+        $can = fn (string $permission): bool => $authorization->forOrganization($org, (int) $actor->id, $permission);
         $finance = $can('finance.view');
         abort_unless($finance || $can('events.manage'), 403);
 
@@ -28,7 +33,7 @@ class ReportsController extends Controller
             throw ValidationException::withMessages(['to' => 'Choose dates in chronological order, up to 366 days apart and before 2038.']);
         }
         $period = [$first->utc(), $last->addDay()->utc()];
-        $window = static fn ($query, $column) => $query->where($column, '>=', $period[0])->where($column, '<', $period[1]);
+        $window = static fn (Builder $query, string|Expression $column): Builder => $query->where($column, '>=', $period[0])->where($column, '<', $period[1]);
         $tickets = $window(DB::table('tickets')->where('organization_id', $org), 'created_at')
             ->groupBy('event_id')->selectRaw('event_id, COUNT(*) AS issued');
         $attendance = $window(DB::table('checkins')->where('organization_id', $org)->where('result', 'valid'), 'scanned_at')
@@ -78,13 +83,16 @@ class ReportsController extends Controller
             return $download->render($format, 'unipass-report-'.$first->toDateString().'-'.$last->toDateString().'.'.$format, $rows());
         }
 
-        return Inertia::render('Reports', [
-            'user' => $request->user()->only(['name']),
+        $response = Inertia::render('Reports', [
+            'user' => $actor->only(['name']),
             'organization' => $organization->only(['id', 'name']),
             'from' => $first->toDateString(),
             'to' => $last->toDateString(),
             'events' => $events->paginate(30)->withQueryString(),
             'metrics' => $metrics,
-        ])->toResponse($request)->header('Cache-Control', 'private, no-store');
+        ])->toResponse($request);
+        $response->headers->set('Cache-Control', 'private, no-store');
+
+        return $response;
     }
 }
