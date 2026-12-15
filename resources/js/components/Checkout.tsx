@@ -14,22 +14,22 @@ export function QuoteSummary({quote, currency}: {quote:CheckoutQuote; currency:s
     {quote.fee_minor > 0 && <span className="block text-slate-600">{t('Service fee:')} {money(quote.fee_minor,currency)} {quote.payer === 'organizer' ? t('(covered by organizer)') : t('(included in total)')}</span>}
   </p>;
 }
-function Waitlist({ category }: {category:Category}) {
+function Waitlist({category, seated}: {category:Category;seated:boolean}) {
   const {t} = useText();
   const [claimed, setClaimed] = useState(false);
   return <details className="mt-3 text-sm"><summary>{t('Ticket waitlist')}</summary>
-    <p className="my-2">{t('Groups are served in order. When tickets are available for your entire group, claim a 10-minute hold and pay from your wallet. Queue entries expire within 24 hours.')}</p>
+    <p className="my-2">{seated ? t('Join for one seat. When a seat is available and it is your turn, claim it and pay from your wallet.') : t('Groups are served in order. When tickets are available for your entire group, claim a 10-minute hold and pay from your wallet. Queue entries expire within 24 hours.')}</p>
     <TaskForm label={t('Update waitlist')} reset={false} onSubmit={async data => {
       const operation = String(data.get('operation'));
       const result = await write<{status:string;position?:number;quantity?:number}>(`/api/ticket-categories/${category.id}/waitlist`, {
-        operation, ...(operation === 'join' ? {quantity:Number(data.get('quantity'))} : {}),
+        operation, ...(operation === 'join' ? {quantity:seated ? 1 : Number(data.get('quantity'))} : {}),
       });
       setClaimed(result.status === 'claimed');
       return result.status === 'claimed' ? t('Tickets held. Open your wallet to finish checkout.') :
         result.status === 'queued' ? t('waitlist.position','Position {position}, for {quantity} ticket(s).',{position:result.position ?? 0,quantity:result.quantity ?? 0}) : t('Not in the queue.');
     }}>
       <label className="block">{t('Action')}<select name="operation" className={field}><option value="status">{t('Check my position')}</option><option value="join">{t('Join the waitlist')}</option><option value="claim">{t('Claim tickets')}</option><option value="leave">{t('Leave the waitlist')}</option></select></label>
-      <label className="block">{t('Group size (joining only)')}<input name="quantity" type="number" min="1" max={Math.min(category.per_order_limit, category.inventory)} defaultValue="1" className={field}/></label>
+      {!seated && <label className="block">{t('Group size (joining only)')}<input name="quantity" type="number" min="1" max={Math.min(category.per_order_limit, category.inventory)} defaultValue="1" className={field}/></label>}
     </TaskForm>
     {claimed && <Link className="mt-2 inline-block text-teal-800 underline" href="/wallet">{t('Open ticket wallet')}</Link>}
   </details>;
@@ -119,7 +119,7 @@ export function Buy({ category, signedIn, seatedEvent, rule }: {category:Categor
         <label className="block text-sm">{t('Quantity')}<input type="number" min="1" max={Math.min(remaining, category.per_order_limit)} name="quantity" value={visibleQty || ''} onChange={event => {setVisibleQty(Number(event.currentTarget.value)); setPromo(undefined);}} className={field} required /></label>
         <label className="flex items-center gap-2 text-sm"><input type="checkbox" name="hold"/> {t('Hold for 10 minutes instead')}</label>
       </TaskForm>}
-    {signedIn && !seatedEvent && <Waitlist category={category} />}
+    {signedIn && <Waitlist category={category} seated={Boolean(seatedEvent)} />}
     {result && <Link className="mt-2 inline-block text-sm font-semibold text-teal-800 underline" href="/wallet">{t('Open ticket wallet')}</Link>}
   </div>;
 }

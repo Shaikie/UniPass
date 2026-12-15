@@ -370,7 +370,9 @@ class PlatformController extends Controller
             ->where('reservations.expires_at', '>', now())
             ->join('events', 'events.id', '=', 'reservations.event_id')
             ->join('ticket_categories', 'ticket_categories.id', '=', 'reservations.ticket_category_id')
-            ->select('reservations.hold_key', 'reservations.quantity', 'reservations.expires_at', 'reservations.ticket_category_id', 'reservations.organization_id', 'events.title', 'events.fee_type', 'ticket_categories.name', 'ticket_categories.price_minor', 'ticket_categories.currency')
+            ->leftJoin('seat_holds as sh', fn ($join) => $join->on('sh.reservation_id', '=', 'reservations.id')->on('sh.event_id', '=', 'reservations.event_id')->on('sh.user_id', '=', 'reservations.user_id')->where('sh.status', 'held'))
+            ->leftJoin('event_seats as es', 'es.id', '=', 'sh.event_seat_id')->leftJoin('seats as s', 's.id', '=', 'es.seat_id')
+            ->select('sh.hold_key as seat_hold_key', 's.label as seat_label', 'reservations.hold_key', 'reservations.quantity', 'reservations.expires_at', 'reservations.ticket_category_id', 'reservations.organization_id', 'events.title', 'events.fee_type', 'ticket_categories.name', 'ticket_categories.price_minor', 'ticket_categories.currency')
             ->limit(30)->get();
         $fees->decorate($holds, 'ticket');
         foreach ($holds as $hold) {

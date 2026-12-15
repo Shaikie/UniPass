@@ -44,17 +44,18 @@ final class PurchaseTicket
                 'quantity' => $quantity, 'status' => 'held',
             ])->where('expires_at', '>', now())->lockForUpdate()->first() : null;
             abort_if($holdKey && ! $reservation, 409, 'Your hold expired or is no longer available.');
-            abort_if(! $reservation && TicketWaitlist::active($category->id, $event->organization_id)->exists(), 409, 'This category is serving its waitlist first.');
             $seat = null;
             $seatHold = null;
             if ($event->eventSeats()->exists()) {
-                abort_unless($quantity === 1 && $seatKey && ! $holdKey, 422, 'Choose and hold one seat for this event.');
+                abort_unless($quantity === 1 && $seatKey, 422, 'Choose and hold one seat for this event.');
                 $seatHold = DB::table('seat_holds')->where(['event_id' => $event->id, 'user_id' => $userId, 'hold_key' => $seatKey, 'status' => 'held'])->where('expires_at', '>', now())->first();
                 abort_unless($seatHold !== null, 409, 'Your seat hold expired or is no longer available.');
+                abort_unless((int) $seatHold->reservation_id === (int) ($reservation->id ?? 0), 409, 'Use the matching seat and ticket hold.');
                 $seat = DB::table('event_seats')->where(['id' => $seatHold->event_seat_id, 'event_id' => $event->id, 'status' => 'available'])->lockForUpdate()->first();
                 abort_unless($seat && DB::table('seat_holds')->where('id', $seatHold->id)->where('hold_key', $seatKey)->where('status', 'held')->where('expires_at', '>', now())->lockForUpdate()->exists(), 409, 'Your seat hold expired or is no longer available.');
             } else {
                 abort_if($seatKey !== null, 422, 'This event does not use reserved seats.');
+                abort_if(! $reservation && TicketWaitlist::active($category->id, $event->organization_id)->exists(), 409, 'This category is serving its waitlist first.');
             }
 
             $held = (int) DB::table('reservations')->where('ticket_category_id', $category->id)->whereIn('status', ['held', 'payment_held'])->where('expires_at', '>', now())->sum('quantity');

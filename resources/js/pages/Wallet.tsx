@@ -9,7 +9,7 @@ import { Input, TaskForm, button, field, panel } from '../components/TaskForm';
 import { dateInDar, money, newKey, write } from '../http';
 
 type Ticket = { public_id:string; event_id:number; event_status:string; attendance_certificates:boolean|number; title:string; status:string; seat_label?:string; venue:string; starts_at:string };
-type Hold = { hold_key:string; title:string; name:string; quantity:number; expires_at:string; ticket_category_id:number; currency:string; quote:CheckoutQuote };
+type Hold = { hold_key:string; seat_hold_key?:string; seat_label?:string; title:string; name:string; quantity:number; expires_at:string; ticket_category_id:number; currency:string; quote:CheckoutQuote };
 type Payment = { id: number; title?: string; amount_minor: number; currency: string; refundable_minor: number; allows_partial: boolean|number; refund_status?: string; ticket_options: {public_id:string;seat_label?:string}[] };
 type CheckoutStatus = { public_id:string; title:string; status:string; expires_at:string };
 type Page = { data:Ticket[]; prev_page_url:string|null; next_page_url:string|null };
@@ -89,12 +89,12 @@ function HeldTicket({ hold }: {hold:Hold}) {
   const {t} = useText();
   const key = useRef<string | undefined>(undefined);
   const [promo, setPromo] = useState<PromoPreview>();
-  return <div className={panel}><h3 className="font-bold">{hold.title} · {hold.name}</h3><p className="my-2 text-sm">{t('hold.expires','{quantity} ticket(s). Expires {when}.',{quantity:hold.quantity,when:dateInDar(hold.expires_at)})}</p>{!promo && <QuoteSummary quote={hold.quote} currency={hold.currency}/>}
+  return <div className={panel}><h3 className="font-bold">{hold.title} · {hold.name}{hold.seat_label && ` · ${hold.seat_label}`}</h3><p className="my-2 text-sm">{t('hold.expires','{quantity} ticket(s). Expires {when}.',{quantity:hold.quantity,when:dateInDar(hold.expires_at)})}</p>{!promo && <QuoteSummary quote={hold.quote} currency={hold.currency}/>}
     <PromoForm categoryId={hold.ticket_category_id} quantity={hold.quantity} onChange={value => {setPromo(value); key.current = undefined;}}/>
     {promo && <p>Promo total: {money(promo.total_minor, promo.currency)}</p>}
     <TaskForm label={t('Complete sandbox checkout')} onSubmit={async () => {
       key.current ??= newKey();
-      const order = await write<{status:string}>(`/api/ticket-categories/${hold.ticket_category_id}/purchase`, { quantity:hold.quantity, hold_key:hold.hold_key, expected_total_minor:promo?.total_minor ?? hold.quote.total_minor, ...(promo ? {promo_code:promo.code} : {}) }, 'POST', key.current);
+      const order = await write<{status:string}>(`/api/ticket-categories/${hold.ticket_category_id}/purchase`, { quantity:hold.quantity, hold_key:hold.hold_key, ...(hold.seat_hold_key ? {seat_hold_key:hold.seat_hold_key} : {}), expected_total_minor:promo?.total_minor ?? hold.quote.total_minor, ...(promo ? {promo_code:promo.code} : {}) }, 'POST', key.current);
       router.reload();
       return order.status === 'pending' ? t('Payment pending. Refresh your wallet for updates.') : t('Ticket ready in your wallet.');
     }} />

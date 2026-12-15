@@ -291,3 +291,41 @@ it('refunds selected tickets without cancelling the rest and accounts for the en
     $this->assertDatabaseHas('orders', ['id' => $order['id'], 'status' => 'refunded']);
     expect($category->fresh()->sold)->toBe(0)->and(app(VerifyPaymentRecords::class)->issues($org))->toBe([]);
 });
+
+it('holds a released assigned seat and category inventory together for the next eligible member', function () {
+    [$student, $organizer, $scanner, $org] = pilotSetup();
+    $event = $this->actingAs($organizer)->postJson('/api/events', [
+        'organization_id' => $org, 'title' => 'Assigned queue', 'slug' => 'assigned-queue',
+        'starts_at' => now()->addDay(), 'ends_at' => now()->addDays(2),
+    ])->assertCreated()->json('id');
+    $category = $this->postJson("/api/events/$event/ticket-categories", ['name' => 'Standard', 'price_minor' => 5000, 'inventory' => 1, 'per_order_limit' => 1])->assertCreated()->json('id');
+    $this->postJson("/api/events/$event/seating", ['count' => 1])->assertCreated();
+    $this->postJson("/api/events/$event/publish")->assertOk();
+    $seat = $this->actingAs($student)->getJson("/api/events/$event/seats")->assertOk()->json('seats.0.id');
+    $holdEndpoint = "/api/events/$event/seat-holds";
+    $queue = "/api/ticket-categories/$category/waitlist";
+    $purchase = "/api/ticket-categories/$category/purchase";
+    $this->actingAs($scanner)->postJson($queue, ['operation' => 'join', 'quantity' => 1])->assertConflict();
+    $old = $this->actingAs($student)->postJson($holdEndpoint, ['seat_id' => $seat])->assertCreated()->json('hold_key');
+    $this->actingAs($scanner)->postJson($queue, ['operation' => 'join', 'quantity' => 1])->assertOk()->assertJsonPath('position', 1);
+    $this->actingAs($organizer)->postJson($queue, ['operation' => 'join', 'quantity' => 1])->assertOk()->assertJsonPath('position', 2);
+    $this->postJson($queue, ['operation' => 'claim'])->assertConflict();
+    $original = $this->actingAs($student)->postJson($purchase, ['quantity' => 1, 'seat_hold_key' => $old], ['Idempotency-Key' => 'original-seat-holder'])->assertCreated()->json('id');
+    $payment = DB::table('payment_intents')->where('order_id', $original)->value('id');
+    $refund = $this->postJson("/api/payments/$payment/refund")->assertCreated()->json('id');
+    $this->actingAs(User::where('email', 'approver@unipass.test')->firstOrFail())
+        ->postJson("/api/refunds/$refund/decision", ['decision' => 'approved'])->assertOk();
+    $this->actingAs($student)->postJson($holdEndpoint, ['seat_id' => $seat])->assertConflict();
+    $this->actingAs($organizer)->postJson($queue, ['operation' => 'claim'])->assertConflict();
+    $this->actingAs($scanner)->postJson($queue, ['operation' => 'claim'])->assertOk()->assertJsonPath('status', 'claimed');
+    $reservation = DB::table('reservations')->where('user_id', $scanner->id)->where('status', 'held')->first();
+    $seatHold = DB::table('seat_holds')->where('reservation_id', $reservation->id)->first();
+    $this->withoutVite()->get('/wallet')->assertInertia(fn (AssertableInertia $p) => $p
+        ->where('holds.0.hold_key', $reservation->hold_key)->where('holds.0.seat_hold_key', $seatHold->hold_key));
+    $this->postJson($purchase, ['quantity' => 1, 'seat_hold_key' => $seatHold->hold_key], ['Idempotency-Key' => 'missing-reservation'])->assertConflict();
+    $issued = $this->postJson($purchase, ['quantity' => 1, 'hold_key' => $reservation->hold_key, 'seat_hold_key' => $seatHold->hold_key], ['Idempotency-Key' => 'claimed-reservation'])
+        ->assertCreated()->assertJsonCount(1, 'tickets')->json('tickets.0.id');
+    $this->assertDatabaseHas('event_seats', ['event_id' => $event, 'seat_id' => $seat, 'ticket_id' => $issued, 'status' => 'booked']);
+    $this->assertDatabaseHas('seat_holds', ['id' => $seatHold->id, 'status' => 'consumed']);
+    $this->assertDatabaseHas('reservations', ['id' => $reservation->id, 'status' => 'consumed']);
+});

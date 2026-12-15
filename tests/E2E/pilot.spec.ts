@@ -162,6 +162,34 @@ test('MySQL issues only one ticket when two buyers choose the same assigned seat
     await Promise.all(buyerPages.map(buyer => buyer.goto('/wallet')));
     await expect(buyerPages[winner].getByRole('article').filter({hasText:title})).toHaveCount(1);
     await expect(loser.getByRole('article').filter({hasText:title})).toHaveCount(0);
+    const nextSeat = seatMap.seats[1].id;
+    const second = await postJson(buyerPages[winner], eventPath + '/seat-holds', {seat_id:nextSeat});
+    expect(second.status).toBe(201);
+    expect((await postJson(buyerPages[winner], '/api/ticket-categories/' + category.data.id + '/purchase',
+      {quantity:1, seat_hold_key:second.data.hold_key}, slug + '-second')).status).toBe(201);
+    const queuePath = '/api/ticket-categories/' + category.data.id + '/waitlist';
+    const joined = await postJson(loser, queuePath, {operation:'join', quantity:1});
+    expect(joined.status).toBe(200);
+    expect(joined.data.position).toBe(1);
+    await buyerPages[winner].reload();
+    const pageData = await buyerPages[winner].locator('#app').getAttribute('data-page');
+    const payment = JSON.parse(pageData!).props.payments.find((payment:{title:string}) => payment.title === title);
+    const request = await postJson(buyerPages[winner], '/api/payments/' + payment.id + '/refund', {});
+    expect(request.status).toBe(201);
+    const approver = await browser.newPage({baseURL});
+    try {
+      await signIn(approver,'approver');
+      expect((await postJson(approver, '/api/refunds/' + request.data.id + '/decision', {decision:'approved'})).status).toBe(200);
+    } finally { await approver.close(); }
+    const [claim, bypass] = await Promise.all([
+      postJson(loser, queuePath, {operation:'claim'}),
+      postJson(buyerPages[winner], eventPath + '/seat-holds', {seat_id:nextSeat}),
+    ]);
+    expect(claim.status).toBe(200);
+    expect(bypass.status).toBe(409);
+    await loser.goto('/wallet');
+    await loser.getByRole('button',{name:'Complete sandbox checkout',exact:true}).click();
+    await expect(loser.getByRole('article').filter({hasText:title})).toHaveCount(1);
   } finally {
     await Promise.all(buyerPages.map(buyer => buyer.close()));
   }
