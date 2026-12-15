@@ -40,7 +40,7 @@ export function EventCard({ event, signedIn }: {event:ListedEvent;signedIn:boole
   </article>;
 }
 
-export default function Welcome({ tagline, events = [], campaigns = [], signedIn }: {tagline:string; events:ListedEvent[]; campaigns:Campaign[]; signedIn:boolean}) {
+export default function Welcome({ tagline, events = [], campaigns = [], signedIn, sandboxAutoEnabled = false }: {tagline:string; events:ListedEvent[]; campaigns:Campaign[]; signedIn:boolean; sandboxAutoEnabled?:boolean}) {
   const {t} = useText();
   return <><Head title={t('Campus events and tickets')} />
     <div className="min-h-screen bg-slate-50 text-slate-900">
@@ -65,7 +65,7 @@ export default function Welcome({ tagline, events = [], campaigns = [], signedIn
             <p className="text-sm font-semibold">{campaign.target_minor
               ? t('campaign.target','{amount} raised of {target}',{amount:money(campaign.raised_minor,campaign.currency),target:money(campaign.target_minor,campaign.currency)})
               : t('campaign.raised','{amount} raised',{amount:money(campaign.raised_minor,campaign.currency)})}</p>
-            <Contribute campaign={campaign} signedIn={signedIn}/>
+            <Contribute campaign={campaign} signedIn={signedIn} sandboxAutoEnabled={sandboxAutoEnabled}/>
           </article>)}</div>}
         </section>
       </main>

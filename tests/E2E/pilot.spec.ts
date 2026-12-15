@@ -337,3 +337,22 @@ test('the wallet requests a refund for one selected ticket and leaves the other 
   const valid = await page.request.get('/wallet/' + order.data.tickets[1].public_id + '/code');
   expect(valid.status()).toBe(200);
 });
+
+test('monthly sandbox automation requires an unchecked opt-in and a payment cap', async ({page}) => {
+  test.skip(process.env.UNIPASS_SANDBOX_RECURRING_CONTRIBUTIONS !== 'true', 'Requires explicit sandbox simulation.');
+  await signIn(page,'demo');
+  await page.goto('/');
+  const campaign = page.getByRole('article').filter({hasText:'Student Welfare Fund'});
+  await campaign.getByText('Plan multiple contributions',{exact:true}).click();
+  await campaign.locator('select[name=kind]').selectOption('monthly');
+  const auto = campaign.getByRole('checkbox',{name:'Simulate monthly payments automatically'});
+  await expect(auto).not.toBeChecked();
+  await auto.check();
+  await campaign.getByLabel('Maximum per payment, including fees (TZS)',{exact:true}).fill('2500');
+  await campaign.getByLabel('Total for installments, or amount per month',{exact:true}).fill('2000');
+  await campaign.getByLabel('Number of payments',{exact:true}).fill('2');
+  await campaign.getByRole('button',{name:'Create contribution schedule'}).click();
+  await expect(campaign.getByRole('status')).toContainText('No payment has been collected.');
+  await campaign.getByRole('link',{name:'Open my contribution schedules'}).click();
+  await expect(page.getByText('Monthly simulation enabled, up to TZS 2,500 each payment.')).toBeVisible();
+});

@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Domain\Audit\AuditRecorder;
 use App\Domain\Contributions\MakeContribution;
+use App\Domain\Contributions\RunSandboxRecurringContributions;
 use App\Domain\Fees\CheckoutFees;
 use App\Models\Campaign;
 use Carbon\CarbonImmutable;
@@ -19,9 +20,9 @@ final class ContributionScheduleController extends Controller
     {
         $plans = DB::table('contribution_schedules as s')->join('campaigns as c', fn ($join) => $join->on('c.id', '=', 's.campaign_id')->on('c.organization_id', '=', 's.organization_id'))
             ->where('s.user_id', $request->user()->id)->orderByDesc('s.id')
-            ->paginate(15, ['s.id', 's.kind', 's.organization_id', 's.cancelled_at', 'c.title']);
+            ->paginate(15, ['s.id', 's.kind', 's.organization_id', 's.cancelled_at', 's.sandbox_auto_limit_minor', 'c.title', 'c.fee_type']);
         $plans->through(function ($plan) use ($fees) {
-            $settings = $fees->settings((int) $plan->organization_id, 'contribution');
+            $settings = $fees->settings((int) $plan->organization_id, 'contribution', $plan->fee_type);
             $plan->installments = DB::table('contribution_installments')->where([
                 'contribution_schedule_id' => $plan->id, 'organization_id' => $plan->organization_id,
             ])->orderBy('sequence')->get()->map(function ($item) use ($fees, $settings) {
@@ -37,6 +38,7 @@ final class ContributionScheduleController extends Controller
         });
 
         return Inertia::render('ContributionSchedules', ['user' => $request->user()->only('name'), 'plans' => $plans,
+            'sandboxAutoEnabled' => RunSandboxRecurringContributions::enabled(),
             'today' => CarbonImmutable::today('Africa/Dar_es_Salaam')->toDateString()]);
     }
 
@@ -45,12 +47,18 @@ final class ContributionScheduleController extends Controller
         $data = $request->validate([
             'kind' => 'required|in:installments,monthly', 'amount_minor' => 'required|integer|min:1|max:100000000',
             'count' => 'required|integer|min:2|max:24', 'key' => 'required|string|max:120',
+            'sandbox_auto_limit_minor' => 'sometimes|required|integer|min:1|max:200000000',
         ]);
         $owner = (int) $request->user()->id;
         $key = hash('sha256', $data['key']);
-        $fingerprint = hash('sha256', json_encode([(int) $campaign->id, $data['kind'], (int) $data['amount_minor'], (int) $data['count']], JSON_THROW_ON_ERROR));
+        $limit = isset($data['sandbox_auto_limit_minor']) ? (int) $data['sandbox_auto_limit_minor'] : null;
+        $fingerprint = hash('sha256', json_encode([(int) $campaign->id, $data['kind'], (int) $data['amount_minor'], (int) $data['count'],
+            ...($limit === null ? [] : [$limit]),
+        ], JSON_THROW_ON_ERROR));
+        abort_if($limit !== null && (! RunSandboxRecurringContributions::enabled() || ! $request->user()->hasVerifiedEmail()
+            || $data['kind'] !== 'monthly' || $limit < (int) $data['amount_minor']), 422, 'Use a verified account and a valid monthly sandbox limit.');
 
-        return DB::transaction(function () use ($campaign, $data, $owner, $key, $fingerprint) {
+        return DB::transaction(function () use ($campaign, $data, $owner, $key, $fingerprint, $limit) {
             $campaign = Campaign::query()->lockForUpdate()->findOrFail($campaign->id);
             $base = ['organization_id' => $campaign->organization_id, 'user_id' => $owner, 'request_hash' => $key];
             $prior = DB::table('contribution_schedules')->where($base)->first();
@@ -71,7 +79,7 @@ final class ContributionScheduleController extends Controller
             abort_if($campaign->deadline && $due($count - 1)->gt($campaign->deadline), 422, 'The final due date must be before the campaign closes.');
             $id = DB::table('contribution_schedules')->insertGetId([...$base,
                 'campaign_id' => $campaign->id, 'kind' => $data['kind'], 'currency' => $campaign->currency,
-                'request_fingerprint' => $fingerprint, 'created_at' => now(), 'updated_at' => now(),
+                'request_fingerprint' => $fingerprint, 'sandbox_auto_limit_minor' => $limit, 'created_at' => now(), 'updated_at' => now(),
             ]);
             $rows = [];
             for ($i = 0; $i < $count; $i++) {
@@ -82,7 +90,7 @@ final class ContributionScheduleController extends Controller
             }
             DB::table('contribution_installments')->insert($rows);
             $this->audit->record('contribution.schedule.created', 'contribution_schedule', $id, null,
-                ['kind' => $data['kind'], 'count' => $count], (int) $campaign->organization_id);
+                ['kind' => $data['kind'], 'count' => $count, 'sandbox_auto_limit_minor' => $limit], (int) $campaign->organization_id);
 
             return response()->json(['id' => $id], 201);
         }, 3);

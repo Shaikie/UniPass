@@ -102,5 +102,5 @@ test('Kiswahili covers institution onboarding and contribution schedules', async
   await expect(page.getByText(/Language test university.*Inasubiri/)).toBeVisible();
   await page.goto('/contribution-schedules');
   await expect(page.getByRole('heading',{name:'Ratiba zangu za michango'})).toBeVisible();
-  await expect(page.getByText(/Hakuna malipo yanayokatwa moja kwa moja/)).toBeVisible();
+  await expect(page.getByText(/Ratiba hazikati pesa halisi/)).toBeVisible();
 });

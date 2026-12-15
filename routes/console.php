@@ -1,6 +1,7 @@
 <?php
 
 use App\Domain\Audit\AuditRecorder;
+use App\Domain\Contributions\RunSandboxRecurringContributions;
 use App\Domain\Fees\CheckoutFees;
 use App\Domain\Ledger\VerifyLedger;
 use App\Domain\Notifications\SandboxNoticeMailer;
@@ -159,6 +160,14 @@ Artisan::command('unipass:sandbox-expire-contributions', function () {
 })->purpose('Expire unconfirmed sandbox contribution requests');
 
 Schedule::command('unipass:sandbox-expire-contributions')->everyMinute()->withoutOverlapping();
+
+Artisan::command('unipass:sandbox-run-monthly-contributions', function () {
+    $result = app(RunSandboxRecurringContributions::class)->run();
+    $this->info($result['started'].' sandbox installments started; '.$result['skipped'].' skipped.');
+})->purpose('Process opted-in sandbox installments on their EAT due dates');
+
+Schedule::command('unipass:sandbox-run-monthly-contributions')->everyFiveMinutes()
+    ->when(fn () => RunSandboxRecurringContributions::enabled())->withoutOverlapping();
 
 Artisan::command('unipass:fee-set {organization} {operation} {basis_points} {--minimum=0} {--payer=buyer} {--event-type=} {--plan=}', function () {
     $organization = Organization::where('slug', $this->argument('organization'))->where('status', 'active')->first();

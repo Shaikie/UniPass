@@ -4,6 +4,7 @@ use App\Domain\Organizations\PilotRoles;
 use App\Models\Campaign;
 use App\Models\Organization;
 use App\Models\User;
+use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Inertia\Testing\AssertableInertia;
@@ -96,4 +97,38 @@ it('refunds part of one scheduled contribution without reopening it or affecting
     $this->postJson($pay, ['expected_total_minor' => 1000])->assertOk()->assertJsonPath('status', 'confirmed');
     $this->assertDatabaseCount('contributions', 1);
     $this->assertDatabaseCount('contribution_installment_attempts', 1);
+});
+
+it('only starts expressly opted-in capped monthly sandbox installments on their due date', function () {
+    config(['unipass.payment_mode' => 'sandbox', 'unipass.sandbox_recurring_contributions' => true]);
+    $org = Organization::create(['slug' => 'sandbox-recurrence', 'name' => 'Sandbox recurrence', 'type' => 'college']);
+    $campaign = Campaign::create(['organization_id' => $org->id, 'title' => 'Sandbox monthly', 'fee_type' => 'welfare', 'status' => 'published', 'currency' => 'TZS']);
+    $owner = User::create(['name' => 'Recurring donor', 'email' => 'sandbox-monthly@example.test', 'password' => 'fixture-password']);
+    $body = ['kind' => 'monthly', 'count' => 2, 'amount_minor' => 2000, 'key' => 'monthly-auto'];
+    $url = "/api/campaigns/$campaign->id/schedules";
+    $this->actingAs($owner)->postJson($url, [...$body, 'sandbox_auto_limit_minor' => 2000])->assertUnprocessable();
+    $owner->markEmailAsVerified();
+    $cancelled = $this->postJson($url, [...$body, 'key' => 'cancelled-monthly', 'sandbox_auto_limit_minor' => 2000])->assertCreated()->json('id');
+    $this->deleteJson("/contribution-schedules/$cancelled")->assertNoContent();
+    $this->postJson($url, [...$body, 'key' => 'manual-monthly'])->assertCreated();
+    $automatic = $this->postJson($url, [...$body, 'sandbox_auto_limit_minor' => 2000])->assertCreated()->json('id');
+    $this->postJson($url, [...$body, 'sandbox_auto_limit_minor' => 2100])->assertConflict();
+    $this->artisan('unipass:sandbox-run-monthly-contributions')->expectsOutput('1 sandbox installments started; 0 skipped.')->assertSuccessful();
+    $this->artisan('unipass:sandbox-run-monthly-contributions')->expectsOutput('0 sandbox installments started; 0 skipped.')->assertSuccessful();
+    $this->assertDatabaseCount('contributions', 1);
+    $installments = DB::table('contribution_installments')->where('contribution_schedule_id', $automatic)->orderBy('sequence')->get();
+    $this->postJson("/contribution-schedules/$automatic/installments/{$installments[0]->id}/pay", ['expected_total_minor' => 2000])
+        ->assertOk()->assertJsonPath('status', 'confirmed');
+    $this->travelTo(CarbonImmutable::parse($installments[1]->due_on.' 10:00', 'Africa/Dar_es_Salaam'));
+    $campaign->update(['fee_type' => 'general']);
+    DB::table('fee_rules')->updateOrInsert(['organization_id' => $org->id, 'operation' => 'contribution'], [
+        'basis_points' => 0, 'minimum_minor' => 50, 'payer' => 'buyer',
+    ]);
+    $this->artisan('unipass:sandbox-run-monthly-contributions')->expectsOutput('0 sandbox installments started; 1 skipped.')->assertSuccessful();
+    $this->travel(1)->day();
+    $this->artisan('unipass:sandbox-run-monthly-contributions')->expectsOutput('0 sandbox installments started; 0 skipped.')->assertSuccessful();
+    $this->assertDatabaseCount('contributions', 1);
+    config(['unipass.payment_mode' => 'disabled']);
+    $this->postJson($url, [...$body, 'key' => 'disabled-auto', 'sandbox_auto_limit_minor' => 2500])->assertUnprocessable();
+    $this->travelBack();
 });

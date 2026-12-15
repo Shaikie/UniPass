@@ -124,12 +124,14 @@ export function Buy({ category, signedIn, seatedEvent, rule }: {category:Categor
   </div>;
 }
 
-export function Contribute({ campaign, signedIn }: {campaign:Campaign; signedIn:boolean}) {
+export function Contribute({ campaign, signedIn, sandboxAutoEnabled = false }: {campaign:Campaign; signedIn:boolean; sandboxAutoEnabled?:boolean}) {
   const {t,status} = useText();
   const key = useRef<{value:string; body:string} | undefined>(undefined);
   const [receipt, setReceipt] = useState('');
   const scheduleKey = useRef<{value:string; body:string} | undefined>(undefined);
   const [scheduled, setScheduled] = useState(false);
+  const [kind, setKind] = useState(campaign.fixed_amount_minor ? 'monthly' : 'installments');
+  const [auto, setAuto] = useState(false);
   const [displayAmount, setDisplayAmount] = useState(Number(campaign.fixed_amount_minor ?? 0));
   if (!signedIn) return <Link href="/login" className="text-sm font-semibold text-teal-800 underline">{t('Sign in to contribute')}</Link>;
   return <><TaskForm label={t('Make sandbox contribution')} reset={false} onSubmit={async data => {
@@ -147,27 +149,34 @@ export function Contribute({ campaign, signedIn }: {campaign:Campaign; signedIn:
     {campaign.allow_anonymous && <label className="flex items-center gap-2 text-sm"><input name="anonymous" type="checkbox"/> {t('Contribute anonymously')}</label>}
   </TaskForm>{receipt && <p className="mt-2 break-all text-xs">{t('Reference:')} {receipt}</p>}
   <details className="mt-3">
-    <summary className="cursor-pointer text-sm font-semibold">Plan multiple contributions</summary>
-    <p className="my-2 text-sm">Installments split a total weekly. A monthly schedule repeats the entered amount. No payment is taken until you start it.</p>
-    <TaskForm label="Create contribution schedule" onSubmit={async form => {
+    <summary className="cursor-pointer text-sm font-semibold">{t('Plan multiple contributions')}</summary>
+    <p className="my-2 text-sm">{t('Installments split a total weekly. A monthly schedule repeats the entered amount. No real payments are taken.')}</p>
+    <TaskForm label={t('Create contribution schedule')} onSubmit={async form => {
       const kind = String(form.get('kind'));
       const amount_minor = Number(campaign.fixed_amount_minor ?? form.get('amount'));
       const count = Number(form.get('count'));
-      const input = {kind, amount_minor, count};
+      const automatic = sandboxAutoEnabled && kind === 'monthly' && form.has('sandbox_auto');
+      const input = {kind, amount_minor, count, ...(automatic ? {sandbox_auto_limit_minor:Number(form.get('sandbox_auto_limit'))} : {})};
       const body = JSON.stringify(input);
       if (scheduleKey.current?.body !== body) scheduleKey.current = {value:newKey(), body};
       await write(`/api/campaigns/${campaign.id}/schedules`, {...input, key:scheduleKey.current.value});
       scheduleKey.current = undefined;
+      setAuto(false);
       setScheduled(true);
-      return 'Schedule created. No payment has been collected.';
+      return t('Schedule created. No payment has been collected.');
     }}>
-      <label className="block text-sm">Schedule<select className={field} name="kind">
-        {!campaign.fixed_amount_minor && <option value="installments">Weekly installments</option>}
-        <option value="monthly">Monthly contributions</option>
+      <label className="block text-sm">{t('Schedule')}<select className={field} name="kind" value={kind} onChange={event => {setKind(event.currentTarget.value); setAuto(false);}}>
+        {!campaign.fixed_amount_minor && <option value="installments">{t('Weekly installments')}</option>}
+        <option value="monthly">{t('Monthly contributions')}</option>
       </select></label>
-      {!campaign.fixed_amount_minor && <label className="block text-sm">Total for installments, or amount per month<input className={field} type="number" name="amount" min="1" max="100000000" required/></label>}
-      <label className="block text-sm">Number of payments<input className={field} type="number" name="count" min="2" max="24" required/></label>
+      {!campaign.fixed_amount_minor && <label className="block text-sm">{t('Total for installments, or amount per month')}<input className={field} type="number" name="amount" min="1" max="100000000" required/></label>}
+      <label className="block text-sm">{t('Number of payments')}<input className={field} type="number" name="count" min="2" max="24" required/></label>
+      {sandboxAutoEnabled && kind === 'monthly' && <>
+        <label className="block text-sm"><input name="sandbox_auto" type="checkbox" checked={auto} onChange={event=>setAuto(event.currentTarget.checked)}/> {t('Simulate monthly payments automatically')}</label>
+        {auto && <label className="block text-sm">{t('Maximum per payment, including fees (TZS)')}<input className={field} name="sandbox_auto_limit" type="number" min="1" max="200000000" step="1" required/></label>}
+        <p className="text-sm">{t('Sandbox only. A payment is simulated on its due date, not after a missed date. Cancel the schedule to stop future payments.')}</p>
+      </>}
     </TaskForm>
-    {scheduled && <Link className="text-sm font-semibold text-teal-800 underline" href="/contribution-schedules">Open my contribution schedules</Link>}
+    {scheduled && <Link className="text-sm font-semibold text-teal-800 underline" href="/contribution-schedules">{t('Open my contribution schedules')}</Link>}
   </details></>;
 }

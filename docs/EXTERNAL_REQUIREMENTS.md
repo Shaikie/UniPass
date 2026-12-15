@@ -57,3 +57,13 @@ clearing for the exact net, using invoice-only accounts for invoice batches. A r
 sandbox asset is a simulated ledger balance only; no money is moved. Live
 provider mappings, fees, negative-net settlement, bank transfers and vendor
 payouts are not enabled by this rehearsal.
+
+### Monthly sandbox rehearsal
+
+The automatic monthly contribution option is off by default. To rehearse it
+locally, set `UNIPASS_SANDBOX_RECURRING_CONTRIBUTIONS=true` in sandbox mode
+and run the scheduler or `php artisan unipass:sandbox-run-monthly-contributions`.
+A verified member sets a maximum total per payment, including fees, when
+creating a monthly schedule. Processing is limited to the East Africa Time
+due date, never charges real money, does not repeat an existing attempt, and
+does not run canceled schedules. Missed payments remain manual.

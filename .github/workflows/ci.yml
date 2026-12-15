@@ -86,6 +86,8 @@ jobs:
           curl --retry 5 --retry-connrefused --retry-delay 1 --fail-with-body http://127.0.0.1:8094/ready || { tail -n 30 /tmp/unipass-load.log; exit 1; }
           php tests/Acceptance/checkout-load.php --http
       - name: Browser acceptance and HTTP smoke test
+        env:
+          UNIPASS_SANDBOX_RECURRING_CONTRIBUTIONS: 'true'
         run: |
           php artisan db:seed --force
           PHP_CLI_SERVER_WORKERS=4 php artisan serve --host=127.0.0.1 --port=8000 --no-reload > /tmp/unipass.log 2>&1 &

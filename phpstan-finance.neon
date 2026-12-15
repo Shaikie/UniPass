@@ -4,6 +4,7 @@ includes:
 parameters:
     level: 8
     paths:
+        - app/Domain/Contributions/RunSandboxRecurringContributions.php
         - app/Domain/Fees
         - app/Domain/Ledger
         - app/Domain/Events

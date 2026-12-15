@@ -9,6 +9,7 @@ return [
     'sandbox_notice_email' => env('UNIPASS_SANDBOX_NOTICE_EMAIL', false),
     'payment_mode' => env('UNIPASS_PAYMENT_MODE', 'disabled'),
     'sandbox_async_tickets' => env('UNIPASS_SANDBOX_ASYNC_TICKETS', false),
+    'sandbox_recurring_contributions' => env('UNIPASS_SANDBOX_RECURRING_CONTRIBUTIONS', false),
     'sandbox_async_contributions' => env('UNIPASS_SANDBOX_ASYNC_CONTRIBUTIONS', false),
     'sandbox_webhook_secret' => env('UNIPASS_SANDBOX_WEBHOOK_SECRET'),
     'require_staff_mfa' => env('UNIPASS_REQUIRE_STAFF_MFA', false),

@@ -7,6 +7,7 @@ use App\Domain\Checkin\ScanTicket;
 use App\Domain\Checkin\TicketToken;
 use App\Domain\Contributions\MakeContribution;
 use App\Domain\Contributions\ManageCampaigns;
+use App\Domain\Contributions\RunSandboxRecurringContributions;
 use App\Domain\Events\ManageEvents;
 use App\Domain\Expenses\ApproveExpense;
 use App\Domain\Expenses\RequestExpense;
@@ -52,6 +53,7 @@ class PlatformController extends Controller
         return Inertia::render('Welcome', [
             'tagline' => __('messages.tagline'),
             'signedIn' => Auth::check(),
+            'sandboxAutoEnabled' => RunSandboxRecurringContributions::enabled() && Auth::user()?->hasVerifiedEmail() === true,
             'events' => $fees->decorate(Event::query()->whereIn('status', ['published', 'registration_open', 'ongoing'])->where('visibility', 'public')->where('ends_at', '>', now())->withExists('eventSeats as assigned_seating')->with(['ticketCategories' => fn ($q) => $q->where('active', true)])->orderBy('starts_at')->limit(12)->get(), 'ticket'),
             'campaigns' => $fees->decorate(Campaign::query()->where('status', 'published')->where(fn ($q) => $q->whereNull('deadline')->orWhere('deadline', '>', now()))->withSum(['contributions as raised_minor' => fn ($q) => $q->where('status', 'confirmed')], DB::raw('amount_minor - refunded_principal_minor'))->latest()->limit(12)->get(), 'contribution'),
         ]);

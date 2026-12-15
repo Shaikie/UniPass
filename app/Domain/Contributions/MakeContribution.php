@@ -14,19 +14,21 @@ final class MakeContribution
 {
     public function __construct(private CheckoutFees $fees, private PaymentGateway $gateway, private ConfirmContribution $confirm) {}
 
-    public function execute(Campaign $campaign, ?int $userId, int $amountMinor, bool $anonymous, string $idempotencyKey, ?int $quotedTotal = null): Contribution
+    public function execute(Campaign $campaign, ?int $userId, int $amountMinor, bool $anonymous, string $idempotencyKey, ?int $quotedTotal = null, ?int $maximumTotal = null): Contribution
     {
         if ($amountMinor < 1) {
             throw new \InvalidArgumentException('Contribution must be positive.');
         }
 
-        return DB::transaction(function () use ($campaign, $userId, $amountMinor, $anonymous, $idempotencyKey, $quotedTotal) {
+        return DB::transaction(function () use ($campaign, $userId, $amountMinor, $anonymous, $idempotencyKey, $quotedTotal, $maximumTotal) {
             $campaign = Campaign::query()->lockForUpdate()->findOrFail($campaign->id);
             $idempotencyKey = hash('sha256', "contribution:$userId:$idempotencyKey");
             $existing = PaymentIntent::query()->where('idempotency_key', $idempotencyKey)->first();
             if ($existing?->contribution_id) {
                 $contribution = Contribution::findOrFail($existing->contribution_id);
                 abort_unless((int) $contribution->campaign_id === (int) $campaign->id && $contribution->amount_minor === $amountMinor && (bool) $contribution->anonymous === $anonymous && ($quotedTotal === null || $existing->amount_minor === $quotedTotal), 409, 'This checkout has already been used for a different contribution.');
+
+                abort_if($maximumTotal !== null && $existing->amount_minor > $maximumTotal, 409, 'The contribution exceeds the approved sandbox limit.');
 
                 return $contribution;
             }
@@ -39,6 +41,7 @@ final class MakeContribution
             }
             $quote = $this->fees->quote($amountMinor, $this->fees->settings((int) $campaign->organization_id, 'contribution', $campaign->fee_type));
             abort_unless($quotedTotal === null || $quotedTotal === $quote['total_minor'], 409, 'The contribution total changed. Refresh and review the new total.');
+            abort_if($maximumTotal !== null && $quote['total_minor'] > $maximumTotal, 409, 'The contribution exceeds the approved sandbox limit.');
             $contribution = Contribution::create(['organization_id' => $campaign->organization_id, 'campaign_id' => $campaign->id, 'user_id' => $userId, 'amount_minor' => $amountMinor, 'currency' => $campaign->currency, 'status' => 'pending', 'anonymous' => $anonymous, 'public_id' => (string) Str::ulid()]);
             $async = (bool) config('unipass.sandbox_async_contributions');
             $payment = PaymentIntent::create([
