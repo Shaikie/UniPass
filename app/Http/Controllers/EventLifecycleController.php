@@ -7,14 +7,17 @@ use App\Domain\Events\ModerateEvent;
 use App\Domain\Events\TransitionEvent;
 use App\Domain\Organizations\OrganizationAuthorization;
 use App\Models\Event;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
+use Symfony\Component\HttpFoundation\StreamedResponse;
 
 final class EventLifecycleController extends Controller
 {
-    public function transition(Request $request, Event $event, TransitionEvent $transition)
+    public function transition(Request $request, Event $event, TransitionEvent $transition): JsonResponse
     {
         $data = $request->validate([
             'action' => 'required|in:close_registration,start,cancel,postpone,reschedule',
@@ -23,18 +26,25 @@ final class EventLifecycleController extends Controller
             'ends_at' => 'required_if:action,reschedule|date|after:starts_at',
         ]);
 
-        return response()->json($transition->execute($event, (int) $request->user()->id, $data));
+        $input = ['action' => $data['action'], 'reason' => $data['reason'] ?? null];
+        if ($input['action'] === 'reschedule') {
+            $input['starts_at'] = $data['starts_at'];
+            $input['ends_at'] = $data['ends_at'];
+        }
+
+        return response()->json($transition->execute($event, $this->authenticatedUser($request)->id, $input));
     }
 
-    public function upload(Request $request, Event $event, OrganizationAuthorization $authorization, AuditRecorder $audit)
+    public function upload(Request $request, Event $event, OrganizationAuthorization $authorization, AuditRecorder $audit): JsonResponse
     {
-        abort_unless($authorization->forOrganization((int) $event->organization_id, (int) $request->user()->id, 'events.manage'), 403);
+        abort_unless($authorization->forOrganization((int) $event->organization_id, (int) $this->authenticatedUser($request)->id, 'events.manage'), 403);
         $data = $request->validate(['cover' => 'required|file|mimetypes:image/png,image/jpeg,image/webp|max:2048|dimensions:min_width=1,min_height=1,max_width=4096,max_height=4096']);
         $file = $data['cover'];
+        abort_unless($file instanceof UploadedFile, 422);
         $mime = $file->getMimeType();
         abort_unless(in_array($mime, ['image/png', 'image/jpeg', 'image/webp'], true), 422);
         $path = $file->storeAs('event-covers/'.$event->organization_id.'/'.$event->id, (string) Str::ulid(), 'local');
-        abort_unless($path, 503, 'Cover storage is unavailable.');
+        abort_if($path === false, 503, 'Cover storage is unavailable.');
 
         try {
             $prior = DB::transaction(function () use ($event, $path, $mime, $audit) {
@@ -57,7 +67,7 @@ final class EventLifecycleController extends Controller
         return response()->json(['cover_available' => true], 201);
     }
 
-    public function cover(Request $request, Event $event, OrganizationAuthorization $authorization)
+    public function cover(Request $request, Event $event, OrganizationAuthorization $authorization): StreamedResponse
     {
         $user = $request->user();
         $operator = $user && ($authorization->forOrganization((int) $event->organization_id, (int) $user->id, 'events.manage')

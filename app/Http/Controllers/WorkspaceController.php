@@ -13,17 +13,19 @@ use App\Models\Handover;
 use App\Models\Organization;
 use App\Models\StudentVerification;
 use App\Models\TicketCategory;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
+use Inertia\Response as InertiaResponse;
 
 class WorkspaceController extends Controller
 {
-    public function show(Request $request, Organization $organization, OrganizationAuthorization $authorization, MarketAccess $market)
+    public function show(Request $request, Organization $organization, OrganizationAuthorization $authorization, MarketAccess $market): InertiaResponse
     {
-        $user = $request->user();
+        $user = $this->authenticatedUser($request);
         $id = (int) $organization->id;
         abort_unless($organization->status === 'active' && DB::table('memberships')->where([
             'organization_id' => $id, 'user_id' => $user->id, 'status' => 'active',
@@ -92,9 +94,9 @@ class WorkspaceController extends Controller
         ]);
     }
 
-    public function seating(Request $request, Event $event, OrganizationAuthorization $authorization)
+    public function seating(Request $request, Event $event, OrganizationAuthorization $authorization): JsonResponse
     {
-        abort_unless($authorization->forOrganization((int) $event->organization_id, $request->user()->id, 'events.manage'), 403);
+        abort_unless($authorization->forOrganization((int) $event->organization_id, $this->authenticatedUser($request)->id, 'events.manage'), 403);
         $data = $request->validate(['count' => 'required|integer|min:1|max:200']);
 
         return DB::transaction(function () use ($event, $data) {
@@ -114,9 +116,9 @@ class WorkspaceController extends Controller
         });
     }
 
-    public function category(Request $request, Event $event, OrganizationAuthorization $authorization, AuditRecorder $audit)
+    public function category(Request $request, Event $event, OrganizationAuthorization $authorization, AuditRecorder $audit): JsonResponse
     {
-        abort_unless($authorization->forOrganization((int) $event->organization_id, $request->user()->id, 'events.manage'), 403);
+        abort_unless($authorization->forOrganization((int) $event->organization_id, $this->authenticatedUser($request)->id, 'events.manage'), 403);
         $data = $request->validate([
             'name' => 'required|string|max:100', 'price_minor' => 'required|integer|min:0|max:100000000',
             'inventory' => 'required|integer|min:1|max:100000', 'per_order_limit' => 'required|integer|min:1|max:50|lte:inventory',
@@ -133,9 +135,9 @@ class WorkspaceController extends Controller
         });
     }
 
-    public function categorySalesWindow(Request $request, Event $event, TicketCategory $category, OrganizationAuthorization $authorization, AuditRecorder $audit)
+    public function categorySalesWindow(Request $request, Event $event, TicketCategory $category, OrganizationAuthorization $authorization, AuditRecorder $audit): JsonResponse
     {
-        abort_unless($authorization->forOrganization((int) $event->organization_id, $request->user()->id, 'events.manage'), 403);
+        abort_unless($authorization->forOrganization((int) $event->organization_id, $this->authenticatedUser($request)->id, 'events.manage'), 403);
         abort_unless($category->event_id === $event->id, 404);
 
         return DB::transaction(function () use ($request, $event, $category, $audit) {

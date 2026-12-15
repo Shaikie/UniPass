@@ -15,3 +15,8 @@ parameters:
         - app/Domain/Seating
         - app/Domain/Ticketing
         - app/Http/Controllers/ReportsController.php
+        - app/Http/Controllers/Controller.php
+        - app/Http/Controllers/WorkspaceController.php
+        - app/Http/Controllers/StaffController.php
+        - app/Http/Controllers/EventOperationsController.php
+        - app/Http/Controllers/EventLifecycleController.php

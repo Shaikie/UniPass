@@ -20,6 +20,7 @@ class Event extends Model
 
     protected $casts = ['starts_at' => 'datetime', 'ends_at' => 'datetime', 'capacity' => 'integer', 'attendance_certificates' => 'boolean'];
 
+    /** @return HasMany<TicketCategory, $this> */
     public function ticketCategories(): HasMany
     {
         return $this->hasMany(TicketCategory::class);

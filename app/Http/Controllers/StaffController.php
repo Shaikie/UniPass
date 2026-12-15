@@ -8,11 +8,15 @@ use App\Domain\Organizations\PilotRoles;
 use App\Models\Organization;
 use Carbon\CarbonImmutable;
 use Closure;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Http\Response as HttpResponse;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
+use Inertia\Response as InertiaResponse;
+use Symfony\Component\HttpFoundation\Response;
 
 class StaffController extends Controller
 {
@@ -25,11 +29,17 @@ class StaffController extends Controller
 
     private function authorizeStaff(Request $request, Organization $organization): void
     {
-        abort_unless($request->user()->hasVerifiedEmail() &&
-            $this->auth->forOrganization((int) $organization->id, (int) $request->user()->id, 'staff.manage'), 403);
+        $user = $this->authenticatedUser($request);
+        abort_unless($user->hasVerifiedEmail() && $this->auth->forOrganization((int) $organization->id, $user->id, 'staff.manage'), 403);
     }
 
-    private function change(Request $request, Organization $organization, Closure $action): mixed
+    /**
+     * @template TResponse of Response
+     *
+     * @param  Closure(int): TResponse  $action
+     * @return TResponse
+     */
+    private function change(Request $request, Organization $organization, Closure $action): Response
     {
         $this->authorizeStaff($request, $organization);
 
@@ -41,7 +51,7 @@ class StaffController extends Controller
         }, 3);
     }
 
-    public function show(Request $request, Organization $organization)
+    public function show(Request $request, Organization $organization): InertiaResponse
     {
         $this->authorizeStaff($request, $organization);
         $org = $organization->id;
@@ -55,7 +65,7 @@ class StaffController extends Controller
         $staffPage->withQueryString();
 
         return Inertia::render('Staff', [
-            'user' => $request->user()->only(['id', 'name']),
+            'user' => $this->authenticatedUser($request)->only(['id', 'name']),
             'organization' => $organization->only(['id', 'name']),
             'assignments' => $staffPage,
             'terms' => $termPage,
@@ -68,7 +78,7 @@ class StaffController extends Controller
         ]);
     }
 
-    public function updateMembership(Request $request, Organization $organization)
+    public function updateMembership(Request $request, Organization $organization): HttpResponse
     {
         $data = $request->validate(['email' => 'required|email|max:255', 'status' => 'required|in:active,suspended']);
 
@@ -76,8 +86,8 @@ class StaffController extends Controller
             $membership = DB::table('memberships as m')->join('users as u', 'u.id', '=', 'm.user_id')
                 ->where('m.organization_id', $org)->where('u.email', mb_strtolower(trim($data['email'])))
                 ->whereIn('m.status', ['active', 'suspended'])->first(['m.id', 'm.user_id', 'm.status']);
-            abort_unless($membership, 404);
-            abort_if((int) $membership->user_id === (int) $request->user()->id ||
+            abort_if($membership === null, 404);
+            abort_if((int) $membership->user_id === (int) $this->authenticatedUser($request)->id ||
                 DB::table('role_assignments as a')->join('roles as r', 'r.id', '=', 'a.role_id')
                     ->where(['a.organization_id' => $org, 'a.user_id' => $membership->user_id, 'r.organization_id' => $org, 'r.name' => 'organization-admin'])
                     ->whereNull('a.revoked_at')->where(fn ($q) => $q->whereNull('a.expires_at')->orWhere('a.expires_at', '>', now()))->exists(),
@@ -105,7 +115,7 @@ class StaffController extends Controller
         });
     }
 
-    public function createTerm(Request $request, Organization $organization)
+    public function createTerm(Request $request, Organization $organization): JsonResponse
     {
         return $this->change($request, $organization, function (int $org) use ($request) {
             $data = $request->validate([
@@ -126,7 +136,7 @@ class StaffController extends Controller
         });
     }
 
-    public function assign(Request $request, Organization $organization)
+    public function assign(Request $request, Organization $organization): JsonResponse
     {
         return $this->change($request, $organization, function (int $org) use ($request) {
             $data = $request->validate([
@@ -137,7 +147,7 @@ class StaffController extends Controller
             $user = DB::table('users as u')->join('memberships as m', 'm.user_id', '=', 'u.id')
                 ->where('u.email', mb_strtolower($data['email']))->whereNotNull('u.email_verified_at')
                 ->where('m.organization_id', $org)->where('m.status', 'active')
-                ->where('u.id', '!=', $request->user()->id)->value('u.id');
+                ->where('u.id', '!=', $this->authenticatedUser($request)->id)->value('u.id');
             if (! $user) {
                 throw ValidationException::withMessages(['email' => 'Enter the verified email of another active member in this organization.']);
             }
@@ -151,15 +161,15 @@ class StaffController extends Controller
         });
     }
 
-    public function revoke(Request $request, Organization $organization, int $assignment)
+    public function revoke(Request $request, Organization $organization, int $assignment): HttpResponse
     {
         return $this->change($request, $organization, function (int $org) use ($assignment, $request) {
             $entry = DB::table('role_assignments as a')->join('roles as r', 'r.id', '=', 'a.role_id')
                 ->where('a.organization_id', $org)->where('r.organization_id', $org)
-                ->where('a.id', $assignment)->where('a.user_id', '!=', $request->user()->id)
+                ->where('a.id', $assignment)->where('a.user_id', '!=', $this->authenticatedUser($request)->id)
                 ->where('r.guard_name', 'web')->whereIn('r.name', self::WEB_ROLES)
                 ->select('a.id', 'a.revoked_at')->first();
-            abort_unless($entry, 404);
+            abort_if($entry === null, 404);
             if ($entry->revoked_at === null) {
                 DB::table('role_assignments')->where('organization_id', $org)->where('id', $assignment)
                     ->update(['revoked_at' => now(), 'updated_at' => now()]);

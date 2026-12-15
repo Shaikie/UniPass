@@ -67,7 +67,7 @@ jobs:
           php artisan queue:work --stop-when-empty --tries=1 --timeout=15
           php artisan unipass:runtime-heartbeat
       - run: vendor/bin/phpstan analyse app --no-progress --memory-limit=512M
-      - name: Baseline-free Larastan level 8 for fees and ledger
+      - name: Baseline-free Larastan level 8 for verified modules
         run: vendor/bin/phpstan analyse -c phpstan-finance.neon --no-progress --memory-limit=512M
       - run: vendor/bin/pint --test
       - run: npm ci
