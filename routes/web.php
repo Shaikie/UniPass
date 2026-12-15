@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Controllers\AccountAccessController;
+use App\Http\Controllers\AccountPrivacyController;
 use App\Http\Controllers\CertificatesController;
 use App\Http\Controllers\ContributionScheduleController;
 use App\Http\Controllers\EventLifecycleController;
@@ -168,3 +169,7 @@ Route::get('/workspaces/{organization}/leadership', [FormalLeadershipController:
 Route::post('/api/workspaces/{organization}/leadership/positions', [FormalLeadershipController::class, 'position'])->middleware(['auth', 'throttle:checkout']);
 Route::post('/api/workspaces/{organization}/leadership/handovers', [FormalLeadershipController::class, 'submit'])->middleware(['auth', 'throttle:checkout']);
 Route::post('/api/workspaces/{organization}/leadership/handovers/{handover}', [FormalLeadershipController::class, 'decide'])->whereNumber('handover')->middleware(['auth', 'throttle:checkout']);
+Route::get('/account/privacy', [AccountPrivacyController::class, 'show'])->middleware('auth');
+Route::post('/account/privacy/export', [AccountPrivacyController::class, 'export'])->middleware(['auth', 'throttle:checkout']);
+Route::post('/account/privacy/erasure', [AccountPrivacyController::class, 'requestErasure'])->middleware(['auth', 'throttle:checkout']);
+Route::post('/account/privacy/erasure/{entry}/withdraw', [AccountPrivacyController::class, 'withdraw'])->whereNumber('entry')->middleware(['auth', 'throttle:checkout']);

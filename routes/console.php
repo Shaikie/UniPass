@@ -13,6 +13,7 @@ use App\Domain\Payments\ReconcileStatement;
 use App\Domain\Payments\SandboxContributionEvents;
 use App\Domain\Payments\SandboxTicketEvents;
 use App\Domain\Payments\VerifyPaymentRecords;
+use App\Domain\Privacy\AccountErasure;
 use App\Jobs\ExpireReservations;
 use App\Jobs\ExpireSeatHolds;
 use App\Jobs\RecordWorkerHeartbeat;
@@ -369,3 +370,15 @@ Artisan::command('unipass:partner-webhooks-send', function () {
 })->purpose('Process due public event deliveries when explicitly enabled');
 
 Schedule::command('unipass:partner-webhooks-send')->everyMinute()->withoutOverlapping();
+Artisan::command('unipass:privacy-review {request_id} {decision}', function () {
+    $id = filter_var($this->argument('request_id'), FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+    $decision = $this->argument('decision');
+    if (! $id || ! app(AccountErasure::class)->review($id, $decision)) {
+        $this->error('A pending request and an approved or rejected decision are required.');
+
+        return 1;
+    }
+    $this->info('Review recorded. No account data was erased.');
+
+    return 0;
+})->purpose('Record a reversible account-erasure review without deleting records');
