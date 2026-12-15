@@ -1,0 +1,99 @@
+<?php
+
+declare(strict_types=1);
+
+use Illuminate\Contracts\Console\Kernel;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
+
+require dirname(__DIR__, 2).'/vendor/autoload.php';
+$app = require dirname(__DIR__, 2).'/bootstrap/app.php';
+$kernel = $app->make(Kernel::class);
+$kernel->bootstrap();
+
+$driver = DB::getDriverName();
+$database = DB::connection()->getDatabaseName();
+$dbName = $driver === 'sqlite' ? basename($database) : $database;
+if (! $app->environment('testing') || ! in_array($driver, ['mysql', 'sqlite'], true)
+    || ! in_array($dbName, ['unipass_upgrade_test', 'unipass_upgrade_test.sqlite'], true)) {
+    fwrite(STDERR, "Use a freshly created, disposable unipass_upgrade_test database.\n");
+    exit(2);
+}
+if (Schema::getTableListing() !== []) {
+    throw new RuntimeException('The upgrade rehearsal requires an empty database.');
+}
+
+$migrate = function (array $paths = []) use ($kernel): void {
+    $options = $paths ? ['--path' => $paths] : [];
+    $status = $kernel->call('migrate', ['--force' => true] + $options);
+    echo $kernel->output();
+    if ($status !== 0) {
+        throw new RuntimeException('Migration failed.');
+    }
+};
+
+// The eight original migration files at main b68ab1f. Do not seed current
+// models into the old schema: fixtures describe records the old schema stored.
+$baseline = [
+    '2026_12_07_000001_create_foundation',
+    '2026_12_07_000002_protect_audit_logs',
+    '2026_12_07_000003_create_authorization_tables',
+    '2026_12_07_000004_create_platform_domains',
+    '2026_12_07_000005_create_later_phase_domains',
+    '2026_12_08_000006_create_notifications',
+    '2026_12_08_000007_create_event_seating',
+    '2026_12_08_000008_create_student_verifications',
+];
+$migrate(array_map(fn (string $file) => 'database/migrations/'.$file.'.php', $baseline));
+
+$org = DB::table('organizations')->insertGetId(['name' => 'Synthetic legacy college', 'slug' => 'legacy-college', 'type' => 'college']);
+$user = DB::table('users')->insertGetId(['name' => 'Synthetic student', 'email' => 'upgrade@example.test', 'password' => password_hash(bin2hex(random_bytes(32)), PASSWORD_DEFAULT)]);
+DB::table('memberships')->insert(['organization_id' => $org, 'user_id' => $user, 'status' => 'active']);
+$event = DB::table('events')->insertGetId(['organization_id' => $org, 'title' => 'Synthetic legacy event', 'slug' => 'legacy-event', 'starts_at' => now()->subDay(), 'ends_at' => now()->addDay()]);
+$category = DB::table('ticket_categories')->insertGetId(['event_id' => $event, 'name' => 'Regular', 'inventory' => 10, 'sold' => 1, 'price_minor' => 2500]);
+$order = DB::table('orders')->insertGetId(['organization_id' => $org, 'user_id' => $user, 'event_id' => $event, 'public_id' => 'legacy-order', 'subtotal_minor' => 2500, 'total_minor' => 2500, 'status' => 'paid']);
+DB::table('order_items')->insert(['order_id' => $order, 'ticket_category_id' => $category, 'quantity' => 1, 'unit_price_minor' => 2500, 'total_minor' => 2500]);
+DB::table('tickets')->insert(['organization_id' => $org, 'user_id' => $user, 'event_id' => $event, 'order_id' => $order, 'public_id' => 'legacy-ticket', 'secret_hash' => hash('sha256', 'synthetic')]);
+DB::table('payment_intents')->insert(['organization_id' => $org, 'order_id' => $order, 'idempotency_key' => 'legacy-intent', 'provider_reference' => 'legacy-payment', 'status' => 'confirmed', 'amount_minor' => 2500, 'net_minor' => 2500]);
+DB::table('student_verifications')->insert(['user_id' => $user, 'institution' => 'Legacy unverified organization name', 'student_number' => 'FIXTURE-001']);
+DB::table('audit_logs')->insert(['organization_id' => $org, 'actor_id' => $user, 'action' => 'legacy.ticket.purchased', 'entity_type' => 'order', 'entity_id' => (string) $order]);
+
+$legacyFields = [
+    'organizations' => ['id', 'name', 'slug'],
+    'users' => ['id', 'email', 'password'],
+    'memberships' => ['organization_id', 'user_id', 'status'],
+    'events' => ['id', 'organization_id', 'slug', 'starts_at', 'ends_at'],
+    'ticket_categories' => ['id', 'event_id', 'inventory', 'sold', 'price_minor'],
+    'orders' => ['id', 'public_id', 'organization_id', 'event_id', 'user_id', 'total_minor', 'status'],
+    'order_items' => ['id', 'order_id', 'ticket_category_id', 'quantity', 'total_minor'],
+    'tickets' => ['id', 'public_id', 'organization_id', 'event_id', 'order_id', 'user_id', 'secret_hash', 'status'],
+    'payment_intents' => ['id', 'order_id', 'organization_id', 'provider_reference', 'status', 'amount_minor', 'net_minor'],
+    'student_verifications' => ['id', 'user_id', 'institution', 'student_number', 'status'],
+    'audit_logs' => ['id', 'organization_id', 'actor_id', 'action', 'entity_id', 'created_at'],
+];
+$snapshot = function () use ($legacyFields): array {
+    $rows = [];
+    foreach ($legacyFields as $table => $fields) {
+        $rows[$table] = (array) DB::table($table)->select($fields)->first();
+        if (count($rows[$table]) !== count($fields) || DB::table($table)->count() !== 1) {
+            throw new RuntimeException('Unexpected row count or missing legacy fields: '.$table);
+        }
+    }
+
+    return $rows;
+};
+$before = $snapshot();
+$migrate();
+if ($snapshot() !== $before
+    || DB::table('student_verifications')->whereNull('organization_id')->count() !== 1
+    || DB::table('payment_intents')->where('status', 'confirmed')->whereNull('expires_at')->count() !== 1
+    || ! Schema::hasTable('fee_rules')) {
+    throw new RuntimeException('Upgrade changed historical records, mis-scoped a legacy verification or did not reach the release schema.');
+}
+$migrationCount = DB::table('migrations')->count();
+$migrate();
+if (DB::table('migrations')->count() !== $migrationCount || $snapshot() !== $before) {
+    throw new RuntimeException('A repeated migration changed the upgraded database.');
+}
+
+echo "Verified legacy rows and relationships, no inferred student tenant, and a no-op repeat migration.\n";
