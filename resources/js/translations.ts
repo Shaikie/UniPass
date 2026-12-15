@@ -1,4 +1,5 @@
 export const swahili: Readonly<Record<string, string>> = {
+  "Institution invoices": "Ankara za taasisi",
   "Sandbox settlement": "Uhamisho wa majaribio",
   "Match a closed period for one payment scope. Approval posts a sandbox ledger entry and does not move money.": "Linganisha kipindi kilichofungwa kwa kundi moja la malipo. Uidhinishaji unaandika rekodi ya majaribio bila kuhamisha pesa.",
   "Payment scope": "Kundi la malipo",

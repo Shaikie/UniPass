@@ -2,6 +2,7 @@
 
 use App\Domain\Organizations\Entitlements;
 use App\Domain\Organizations\OrganizationAuthorization;
+use App\Domain\Organizations\PilotRoles;
 use App\Models\Organization;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -48,6 +49,7 @@ it('stages tenant invoices without payment and grants the sample plan once only 
     $this->postJson($url, ['plan' => 'campus'])->assertCreated()->assertJsonPath('id', $invoice);
     $this->postJson($url, ['plan' => 'institution'])->assertConflict();
     expect(app(Entitlements::class)->subscription($org->id))->toBeNull();
+    $this->assertDatabaseCount('ledger_transactions', 0);
     $command = ['organization' => $org->slug, 'invoice' => $invoice, 'decision' => 'settle', '--operator' => 'test operator'];
     $this->artisan('unipass:institution-invoice-decide', [...$command, 'organization' => $unrelated->slug])->assertExitCode(1);
     $this->artisan('unipass:institution-invoice-decide', $command)->assertSuccessful();
@@ -55,7 +57,36 @@ it('stages tenant invoices without payment and grants the sample plan once only 
     $this->assertDatabaseHas('institution_plan_invoices', ['id' => $invoice, 'organization_id' => $org->id, 'status' => 'sandbox_settled', 'currency' => 'TZS']);
     expect(app(Entitlements::class)->subscription($org->id)->code)->toBe('campus')
         ->and(DB::table('subscriptions')->where('organization_id', $org->id)->count())->toBe(1);
-    $this->assertDatabaseCount('ledger_transactions', 0);
+    $this->assertDatabaseCount('ledger_transactions', 1);
+    $row = DB::table('institution_plan_invoices')->find($invoice);
+    $finance = User::create(['name' => 'Finance approver', 'email' => 'invoice-approver@example.test', 'password' => 'sandbox-fixture']);
+    $finance->markEmailAsVerified();
+    DB::table('memberships')->insert(['organization_id' => $org->id, 'user_id' => $finance->id, 'status' => 'active']);
+    PilotRoles::grant($org->id, $admin->id, 'finance-approver');
+    PilotRoles::grant($org->id, $finance->id, 'finance-approver');
+    $day = now('Africa/Dar_es_Salaam')->toDateString();
+    DB::table('institution_plan_invoices')->insert([
+        'organization_id' => $org->id, 'requested_by' => $admin->id, 'plan_code' => 'campus', 'status' => 'sandbox_settled',
+        'sandbox_reference' => 'historical-sandbox-no-ledger', 'settled_at' => $row->settled_at, 'amount_minor' => 1000, 'currency' => 'TZS',
+    ]);
+    $path = "/workspaces/$org->id/sandbox-settlements";
+    $statement = "kind,reference,amount_minor,currency,provider_fee_minor\ncharge,$row->sandbox_reference,25000,TZS,0\n";
+    $draft = ['scope' => 'institution', 'reference' => 'invoice-closed-1', 'from' => $day, 'to' => $day, 'statement' => $statement];
+    $this->travel(1)->day();
+    $this->postJson($path, [...$draft, 'statement' => $statement."charge,historical-sandbox-no-ledger,1000,TZS,0\n"])->assertUnprocessable();
+    $this->postJson($path, [...$draft, 'scope' => 'checkout'])->assertUnprocessable();
+    $batch = $this->postJson($path, $draft)->assertCreated()->assertJsonPath('amount_minor', 25000)->json('id');
+    $this->postJson("$path/$batch/decision", ['decision' => 'approve'])->assertForbidden();
+    $posted = $this->actingAs($finance)->postJson("$path/$batch/decision", ['decision' => 'approve'])->assertOk()
+        ->assertJsonPath('status', 'posted')->json('ledger_transaction_id');
+    $this->postJson("$path/$batch/decision", ['decision' => 'approve'])->assertOk()->assertJsonPath('ledger_transaction_id', $posted);
+    $entries = DB::table('ledger_entries as e')->join('ledger_accounts as a', 'a.id', '=', 'e.ledger_account_id')
+        ->where('e.ledger_transaction_id', $posted)->pluck('a.code', 'e.direction');
+    expect($entries['credit'])->toBe('SANDBOX_INVOICE_CLEARING')->and($entries['debit'])->toBe('SBX_INVOICE_SETTLED_CASH');
+    $this->assertDatabaseMissing('ledger_accounts', ['organization_id' => $org->id, 'code' => 'CASH_CLEARING']);
+    $this->assertDatabaseCount('ledger_transactions', 2);
+    $this->travelBack();
+    $this->actingAs($admin);
     config(['unipass.payment_mode' => 'disabled']);
     $this->postJson($url, ['plan' => 'campus'])->assertServiceUnavailable();
 });

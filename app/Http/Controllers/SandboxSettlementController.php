@@ -16,7 +16,7 @@ final class SandboxSettlementController extends Controller
             'from' => 'required|date_format:Y-m-d',
             'to' => 'required|date_format:Y-m-d',
             'statement' => 'required|string|max:1000000',
-            'scope' => 'sometimes|required|in:checkout,marketplace',
+            'scope' => 'sometimes|required|in:checkout,marketplace,institution',
         ]);
 
         return response()->json($action->propose($organization->id, $this->authenticatedUser($request)->id,

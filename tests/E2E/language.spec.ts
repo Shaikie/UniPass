@@ -61,6 +61,7 @@ test('Kiswahili carries into staff access, reports, analytics and sandbox billin
         await expect(page.getByRole('heading',{name:'Ripoti za jumuiya'})).toBeVisible();
         await expect(page.getByRole('heading',{name:'Fedha za majaribio'})).toBeVisible();
         await expect(page.getByRole('combobox',{name:'Kundi la malipo'}).locator('option[value=marketplace]')).toHaveText('Malipo ya sokoni');
+        await expect(page.getByRole('combobox',{name:'Kundi la malipo'}).locator('option[value=institution]')).toHaveText('Ankara za taasisi');
         await expect(page.getByRole('link',{name:'Pakua PDF'})).toBeVisible();
         const csv = await page.getByRole('link',{name:'Pakua CSV'}).getAttribute('href');
         const exportResponse = await page.request.get(csv!);

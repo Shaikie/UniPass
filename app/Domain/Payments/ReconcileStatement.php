@@ -2,6 +2,7 @@
 
 namespace App\Domain\Payments;
 
+use App\Domain\Organizations\SandboxInstitutionBilling;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
@@ -82,7 +83,7 @@ final class ReconcileStatement
             }
             $entries[$key] = compact('payment', 'amount', 'currency', 'cost');
         };
-        if ($scope !== 'marketplace') {
+        if ($scope === null || $scope === 'checkout') {
             $base = fn () => DB::table('payment_intents as p')->where('p.organization_id', $organization)->where('p.provider', $provider);
             $confirmed = $base()->whereIn('p.status', ['confirmed', 'refunded'])->where('p.amount_minor', '>', 0)
                 ->whereRaw('COALESCE(p.confirmed_at, p.created_at) BETWEEN ? AND ?', $range)
@@ -114,25 +115,31 @@ final class ReconcileStatement
             return $entries;
         }
 
-        foreach (DB::table('market_payments')->where('organization_id', $organization)->where('provider', $provider)
-            ->whereBetween('created_at', $range)->cursor() as $market) {
-            if ($scope === 'marketplace') {
-                $this->marketClearing($organization, (int) $market->ledger_transaction_id, (int) $market->amount_minor, $market->currency, 'debit');
+        if ($scope === null || $scope === 'marketplace') {
+            foreach (DB::table('market_payments')->where('organization_id', $organization)->where('provider', $provider)
+                ->whereBetween('created_at', $range)->cursor() as $market) {
+                if ($scope === 'marketplace') {
+                    $this->requireClearing($organization, (int) $market->ledger_transaction_id, (int) $market->amount_minor, $market->currency, 'debit');
+                }
+                $add('charge', $market->provider_reference, (int) $market->id, (int) $market->amount_minor, $market->currency, 0);
             }
-            $add('charge', $market->provider_reference, (int) $market->id, (int) $market->amount_minor, $market->currency, 0);
-        }
-        foreach (DB::table('market_refunds as r')->join('market_payments as p', fn ($q) => $q->on('p.id', '=', 'r.payment_id')
-            ->on('p.organization_id', '=', 'r.organization_id'))->where('r.organization_id', $organization)
-            ->where('p.provider', $provider)->where('r.status', 'completed')->whereBetween('r.updated_at', $range)
-            ->select('p.id', 'p.amount_minor', 'p.currency', 'r.provider_reference', 'r.ledger_transaction_id')->cursor() as $market) {
-            if ($scope === 'marketplace') {
-                $this->marketClearing($organization, (int) $market->ledger_transaction_id, (int) $market->amount_minor, $market->currency, 'credit');
+            foreach (DB::table('market_refunds as r')->join('market_payments as p', fn ($q) => $q->on('p.id', '=', 'r.payment_id')
+                ->on('p.organization_id', '=', 'r.organization_id'))->where('r.organization_id', $organization)
+                ->where('p.provider', $provider)->where('r.status', 'completed')->whereBetween('r.updated_at', $range)
+                ->select('p.id', 'p.amount_minor', 'p.currency', 'r.provider_reference', 'r.ledger_transaction_id')->cursor() as $market) {
+                if ($scope === 'marketplace') {
+                    $this->requireClearing($organization, (int) $market->ledger_transaction_id, (int) $market->amount_minor, $market->currency, 'credit');
+                }
+                $add('refund', $market->provider_reference, (int) $market->id, (int) $market->amount_minor, $market->currency, 0);
             }
-            $add('refund', $market->provider_reference, (int) $market->id, (int) $market->amount_minor, $market->currency, 0);
         }
-        if ($scope === null && $provider === 'sandbox') {
+        if (($scope === null || $scope === 'institution') && $provider === 'sandbox') {
             foreach (DB::table('institution_plan_invoices')->where('organization_id', $organization)->where('status', 'sandbox_settled')
-                ->where('amount_minor', '>', 0)->whereBetween('settled_at', $range)->cursor() as $invoice) {
+                ->where('amount_minor', '>', 0)->whereBetween('settled_at', $range)
+                ->when($scope === 'institution', fn ($query) => $query->whereNotNull('ledger_transaction_id'))->cursor() as $invoice) {
+                if ($scope === 'institution') {
+                    $this->requireClearing($organization, (int) $invoice->ledger_transaction_id, (int) $invoice->amount_minor, $invoice->currency, 'debit', SandboxInstitutionBilling::CLEARING);
+                }
                 $add('charge', $invoice->sandbox_reference, (int) $invoice->id, (int) $invoice->amount_minor, $invoice->currency, 0);
             }
         }
@@ -140,21 +147,21 @@ final class ReconcileStatement
         return $entries;
     }
 
-    private function marketClearing(int $organization, int $transaction, int $amount, string $currency, string $direction): void
+    private function requireClearing(int $organization, int $transaction, int $amount, string $currency, string $direction, string $account = 'CASH_CLEARING'): void
     {
         $matches = DB::table('ledger_entries as e')->join('ledger_accounts as a', 'a.id', '=', 'e.ledger_account_id')
             ->join('ledger_transactions as t', 't.id', '=', 'e.ledger_transaction_id')
             ->where(['t.id' => $transaction, 't.organization_id' => $organization, 'a.organization_id' => $organization,
-                'a.code' => 'CASH_CLEARING', 'a.currency' => $currency, 'e.currency' => $currency,
+                'a.code' => $account, 'a.currency' => $currency, 'e.currency' => $currency,
                 'e.direction' => $direction, 'e.amount_minor' => $amount])->count();
         if ($matches !== 1) {
-            $this->invalid('A marketplace charge or refund does not match the clearing ledger.');
+            $this->invalid('A charge or refund does not match its clearing ledger.');
         }
     }
 
     private function validateScope(string $provider, ?string $scope): void
     {
-        if ($scope !== null && ($provider !== 'sandbox' || ! in_array($scope, ['checkout', 'marketplace'], true))) {
+        if ($scope !== null && ($provider !== 'sandbox' || ! in_array($scope, ['checkout', 'marketplace', 'institution'], true))) {
             $this->invalid('Choose an eligible sandbox settlement scope.');
         }
     }

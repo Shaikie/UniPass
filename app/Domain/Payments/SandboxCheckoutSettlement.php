@@ -6,6 +6,7 @@ use App\Domain\Audit\AuditRecorder;
 use App\Domain\Ledger\PilotAccounts;
 use App\Domain\Ledger\PostLedgerTransaction;
 use App\Domain\Organizations\OrganizationAuthorization;
+use App\Domain\Organizations\SandboxInstitutionBilling;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
@@ -29,7 +30,7 @@ final class SandboxCheckoutSettlement
     {
         abort_unless(self::enabled(), 404);
         abort_unless($this->access->forOrganization($organization, $actor, 'finance.view'), 403);
-        abort_unless(in_array($scope, ['checkout', 'marketplace'], true), 422, 'Choose an eligible settlement scope.');
+        abort_unless(in_array($scope, ['checkout', 'marketplace', 'institution'], true), 422, 'Choose an eligible settlement scope.');
         abort_if($to >= now('Africa/Dar_es_Salaam')->toDateString(), 422, 'Use a closed settlement period.');
         $file = fopen('php://temp', 'w+');
         if ($file === false) {
@@ -90,17 +91,24 @@ final class SandboxCheckoutSettlement
                 $snapshot = $this->statement->settlementSnapshot($organization, $batch->from_date, $batch->to_date, $batch->scope);
                 abort_unless(hash_equals($batch->snapshot, $snapshot['snapshot']) && (int) $batch->amount_minor === $snapshot['net_minor'],
                     409, 'The statement changed; reject this batch and reconcile again.');
-                $clearing = app(PilotAccounts::class)->forOrganization($organization, 'TZS')['CASH_CLEARING'];
+                $institutional = $batch->scope === 'institution';
+                $clearing = $institutional
+                    ? (int) DB::table('ledger_accounts')->where([
+                        'organization_id' => $organization, 'code' => SandboxInstitutionBilling::CLEARING, 'currency' => 'TZS', 'type' => 'asset',
+                    ])->firstOrFail(['id'])->id
+                    : app(PilotAccounts::class)->forOrganization($organization, 'TZS')['CASH_CLEARING'];
+                $settledCode = $institutional ? 'SBX_INVOICE_SETTLED_CASH' : 'SANDBOX_SETTLED_CASH';
+                $settledName = $institutional ? 'Sandbox invoice settled cash' : 'Sandbox settled cash';
                 $totals = DB::table('ledger_entries')->where('ledger_account_id', $clearing)
                     ->groupBy('direction')->selectRaw('direction, SUM(amount_minor) AS total')->pluck('total', 'direction');
                 $balance = (int) ($totals['debit'] ?? 0) - (int) ($totals['credit'] ?? 0);
                 abort_if($balance < (int) $batch->amount_minor, 409, 'The sandbox clearing balance is insufficient.');
                 DB::table('ledger_accounts')->insertOrIgnore([
-                    'organization_id' => $organization, 'code' => 'SANDBOX_SETTLED_CASH', 'name' => 'Sandbox settled cash',
+                    'organization_id' => $organization, 'code' => $settledCode, 'name' => $settledName,
                     'type' => 'asset', 'currency' => 'TZS', 'created_at' => now(), 'updated_at' => now(),
                 ]);
                 $settled = (int) DB::table('ledger_accounts')->where([
-                    'organization_id' => $organization, 'code' => 'SANDBOX_SETTLED_CASH', 'currency' => 'TZS',
+                    'organization_id' => $organization, 'code' => $settledCode, 'currency' => 'TZS',
                 ])->value('id');
                 $transaction = $this->ledger->execute($organization, 'Sandbox '.$batch->scope.' settlement '.$id, $settled, $clearing, (int) $batch->amount_minor);
             }

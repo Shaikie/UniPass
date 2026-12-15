@@ -5,7 +5,7 @@ import PortalLayout from '../components/PortalLayout';
 import { button, field, Input, panel, TaskForm } from '../components/TaskForm';
 import { money, write } from '../http';
 
-type Settlement = {id:number; reference:string; amount_minor:number; status:string; from_date:string; to_date:string; requested_by:number; scope:'checkout'|'marketplace'};
+type Settlement = {id:number; reference:string; amount_minor:number; status:string; from_date:string; to_date:string; requested_by:number; scope:'checkout'|'marketplace'|'institution'};
 
 type Props = {
   user: { name: string }; organization: { id: number; name: string }; from: string; to: string;
@@ -50,12 +50,12 @@ export default function Reports({ user, organization, from, to, events, metrics,
         <div className="grid gap-3 sm:grid-cols-2"><Input label="Settlement starts (EAT)" name="from" type="date"/><Input label="Settlement ends (EAT)" name="to" type="date"/></div>
         <Input label="Settlement reference" name="reference"/>
         <label className="block text-sm">{t('Payment scope')}<select className={field} name="scope">
-          <option value="checkout">{t('Ticket and contribution payments')}</option><option value="marketplace">{t('Marketplace payments')}</option>
+          <option value="checkout">{t('Ticket and contribution payments')}</option><option value="marketplace">{t('Marketplace payments')}</option><option value="institution">{t('Institution invoices')}</option>
         </select></label>
         <label className="block text-sm">{t('Normalized statement CSV')}<input className={field} type="file" accept=".csv,text/csv" name="statement" required /></label>
       </TaskForm>
       <ul>{sandboxSettlements.map(batch => <li className="border-t py-2" key={batch.id}>
-        <p>{batch.reference} · {t(batch.scope === 'marketplace' ? 'Marketplace payments' : 'Ticket and contribution payments')} · {batch.from_date} – {batch.to_date} · {money(batch.amount_minor)} · {t('status.'+batch.status,batch.status)}</p>
+        <p>{batch.reference} · {t(batch.scope === 'institution' ? 'Institution invoices' : batch.scope === 'marketplace' ? 'Marketplace payments' : 'Ticket and contribution payments')} · {batch.from_date} – {batch.to_date} · {money(batch.amount_minor)} · {t('status.'+batch.status,batch.status)}</p>
         {batch.status === 'requested' && canDecideSettlement && Number(batch.requested_by) !== actorId && <TaskForm label="Confirm settlement decision" onSubmit={async data => {
           await write(`/workspaces/${organization.id}/sandbox-settlements/${batch.id}/decision`, {decision:data.get('decision')});
           router.reload(); return 'Sandbox settlement reviewed.';

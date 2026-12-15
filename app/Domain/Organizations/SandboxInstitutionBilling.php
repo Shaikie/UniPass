@@ -3,6 +3,7 @@
 namespace App\Domain\Organizations;
 
 use App\Domain\Audit\AuditRecorder;
+use App\Domain\Ledger\PostLedgerTransaction;
 use App\Domain\Payments\PaymentGateway;
 use App\Models\Organization;
 use App\Models\User;
@@ -14,7 +15,15 @@ final class SandboxInstitutionBilling
 {
     public const SAMPLE_PRICES = ['campus' => 25000, 'institution' => 75000];
 
-    public function __construct(private OrganizationAuthorization $authorization, private ManageInstitutions $institutions, private PaymentGateway $gateway, private AuditRecorder $audit) {}
+    public const CLEARING = 'SANDBOX_INVOICE_CLEARING';
+
+    public function __construct(
+        private OrganizationAuthorization $authorization,
+        private ManageInstitutions $institutions,
+        private PaymentGateway $gateway,
+        private AuditRecorder $audit,
+        private PostLedgerTransaction $ledger,
+    ) {}
 
     public function enabled(): bool
     {
@@ -69,6 +78,7 @@ final class SandboxInstitutionBilling
                 throw ValidationException::withMessages(['invoice' => 'No pending invoice for this institution.']);
             }
             $reference = null;
+            $transaction = null;
             if ($settle) {
                 $key = 'institution-invoice:'.$org->id.':'.$id;
                 $amount = (int) $invoice->amount_minor;
@@ -77,13 +87,28 @@ final class SandboxInstitutionBilling
                     throw ValidationException::withMessages(['invoice' => 'Sandbox confirmation was not verified.']);
                 }
                 $reference = $result['reference'];
+                $clearing = $this->account((int) $org->id, $invoice->currency, self::CLEARING, 'Sandbox plan invoice clearing', 'asset');
+                $revenue = $this->account((int) $org->id, $invoice->currency, 'SANDBOX_INVOICE_REVENUE', 'Sandbox plan invoice revenue', 'revenue');
+                $transaction = $this->ledger->execute((int) $org->id, 'Sandbox institution invoice '.$id, $clearing, $revenue, $amount, $invoice->currency);
                 $this->institutions->setPlan($org, $invoice->plan_code, CarbonImmutable::today('Africa/Dar_es_Salaam')->addMonthNoOverflow()->toDateString());
             }
             DB::table('institution_plan_invoices')->where(['organization_id' => $org->id, 'id' => $id])->update([
-                'status' => $status, 'sandbox_reference' => $reference, 'settled_at' => $settle ? now() : null, 'updated_at' => now(),
+                'status' => $status, 'sandbox_reference' => $reference, 'ledger_transaction_id' => $transaction, 'settled_at' => $settle ? now() : null, 'updated_at' => now(),
             ]);
             $this->audit->record('institution.invoice.'.$status, 'institution_invoice', $id, ['status' => 'pending'],
                 ['status' => $status, 'operator_label' => $operator], (int) $org->id);
         }, 3);
+    }
+
+    private function account(int $organization, string $currency, string $code, string $name, string $type): int
+    {
+        DB::table('ledger_accounts')->insertOrIgnore([
+            'organization_id' => $organization, 'code' => $code, 'currency' => $currency, 'name' => $name, 'type' => $type,
+            'created_at' => now(), 'updated_at' => now(),
+        ]);
+
+        return (int) DB::table('ledger_accounts')->where([
+            'organization_id' => $organization, 'currency' => $currency, 'code' => $code, 'type' => $type,
+        ])->firstOrFail(['id'])->id;
     }
 }
