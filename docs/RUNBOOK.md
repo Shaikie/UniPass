@@ -87,3 +87,16 @@ means the input is invalid or late payment review is still open. No transfer,
 provider API call, settlement mark, or ledger posting occurs. Run the separate
 ledger integrity check, review exceptions, and verify bank settlement with the
 approved provider before marking anything paid out.
+
+
+### General-admission ticket waitlist
+
+Members can queue for a single ticket or a group up to the category's per-order
+limit. The waitlist serves entries in join order; a group only claims when all
+its tickets are available. Existing holds remain valid, but new direct holds
+and purchases cannot bypass active entries. A successful claim makes one
+reservation for the whole group, visible in the member's wallet. Checkout
+uses normal sandbox payment and issues one QR per person under the purchaser's
+account. There is no assigned-seat waitlist or shared group QR in this flow.
+Members check their position and claim manually; there is no outbound alert.
+Queue membership expires within 24 hours and inactive members are skipped.

@@ -22,6 +22,7 @@ final class HoldTickets
                 $category = TicketCategory::query()->whereKey($category->id)->lockForUpdate()->firstOrFail();
                 $event = $category->event;
                 abort_unless($event && $event->visibility !== 'private' && $event->ends_at->isFuture() && in_array($event->status, ['published', 'registration_open'], true), 409, 'This event is not accepting reservations.');
+                abort_if(TicketWaitlist::active($category->id, $event->organization_id)->exists(), 409, 'This category is serving its waitlist first.');
                 abort_if($event->eventSeats()->exists(), 422, 'Choose an assigned seat instead.');
                 DB::table('reservations')->where('ticket_category_id', $category->id)->whereIn('status', ['held', 'payment_held'])->where('expires_at', '<=', now())->update(['status' => 'expired', 'updated_at' => now()]);
                 $held = (int) DB::table('reservations')->where('ticket_category_id', $category->id)->whereIn('status', ['held', 'payment_held'])->where('expires_at', '>', now())->sum('quantity');

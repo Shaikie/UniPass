@@ -41,6 +41,7 @@ final class PurchaseTicket
                 'quantity' => $quantity, 'status' => 'held',
             ])->where('expires_at', '>', now())->lockForUpdate()->first() : null;
             abort_if($holdKey && ! $reservation, 409, 'Your hold expired or is no longer available.');
+            abort_if(! $reservation && TicketWaitlist::active($category->id, $event->organization_id)->exists(), 409, 'This category is serving its waitlist first.');
             $seat = null;
             $seatHold = null;
             if ($event->eventSeats()->exists()) {
