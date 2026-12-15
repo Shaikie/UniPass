@@ -65,6 +65,7 @@ final class FormalLeadership
             $handover = DB::table('formal_handovers')->where(['organization_id' => $org, 'id' => $record->id])->lockForUpdate()->firstOrFail();
             $next = match ($action) {
                 'accept' => 'accepted', 'decline' => 'declined', 'withdraw' => 'withdrawn', 'approve' => 'finalized', 'reject' => 'rejected',
+                default => abort(422, 'Unknown handover action.'),
             };
             if ($handover->status === $next) {
                 return $next;
@@ -97,7 +98,7 @@ final class FormalLeadership
         }, 3);
     }
 
-    private function lockedPosition(int $org, int $id, bool $current = true): object
+    private function lockedPosition(int $org, int $id, bool $current = true): \stdClass
     {
         $position = DB::table('leadership_positions')->where(['organization_id' => $org, 'id' => $id])->lockForUpdate()->firstOrFail();
         if ($current) {
@@ -110,12 +111,12 @@ final class FormalLeadership
     private function term(int $org, int $id): void
     {
         abort_unless(DB::table('leadership_terms')->where(['organization_id' => $org, 'id' => $id])
-            ->where('starts_at', '<=', now())->where('expires_at', '>', now())->lockForUpdate()->first(), 409, 'Select a current term for this organization.');
+            ->where('starts_at', '<=', now())->where('expires_at', '>', now())->lockForUpdate()->first() !== null, 409, 'Select a current term for this organization.');
     }
 
     private function member(int $org, int $id): void
     {
         abort_unless(DB::table('memberships as m')->join('users as u', 'u.id', '=', 'm.user_id')->where(['m.organization_id' => $org, 'm.user_id' => $id, 'm.status' => 'active'])
-            ->whereNotNull('u.email_verified_at')->lockForUpdate()->first(), 403, 'Choose an active, verified member of this organization.');
+            ->whereNotNull('u.email_verified_at')->lockForUpdate()->first() !== null, 403, 'Choose an active, verified member of this organization.');
     }
 }

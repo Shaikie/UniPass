@@ -10,6 +10,7 @@ use Illuminate\Support\Facades\DB;
 
 final class TransitionEvent
 {
+    /** @param array{action: string, reason?: string|null, starts_at?: string, ends_at?: string} $input */
     public function execute(Event $event, int $actor, array $input): Event
     {
         abort_unless(app(OrganizationAuthorization::class)->forOrganization((int) $event->organization_id, $actor, 'events.manage'), 403);
@@ -24,7 +25,8 @@ final class TransitionEvent
                 'start' => ['status' => 'ongoing'],
                 'cancel' => ['status' => 'cancelled'],
                 'postpone' => ['status' => 'postponed'],
-                'reschedule' => ['status' => 'draft', 'starts_at' => Carbon::parse($input['starts_at']), 'ends_at' => Carbon::parse($input['ends_at'])],
+                'reschedule' => $this->reschedule($input['starts_at'] ?? null, $input['ends_at'] ?? null),
+                default => abort(422, 'Unknown event transition.'),
             };
             $allowed = match ($input['action']) {
                 'close_registration' => in_array($before, ['published', 'registration_open', 'ongoing'], true),
@@ -36,7 +38,7 @@ final class TransitionEvent
             if (in_array($input['action'], ['cancel', 'postpone'], true)) {
                 $orders = DB::table('orders')->where(['organization_id' => $event->organization_id, 'event_id' => $event->id])
                     ->whereNotIn('status', ['expired', 'failed', 'refunded', 'compensated'])->lockForUpdate()->first();
-                abort_if($orders, 409, 'Resolve all open or paid orders before postponing or cancelling.');
+                abort_if($orders !== null, 409, 'Resolve all open or paid orders before postponing or cancelling.');
                 DB::table('reservations')->where(['organization_id' => $event->organization_id, 'event_id' => $event->id, 'status' => 'held'])
                     ->update(['status' => 'expired', 'updated_at' => now()]);
                 DB::table('seat_holds')->where(['event_id' => $event->id, 'status' => 'held'])
@@ -48,5 +50,15 @@ final class TransitionEvent
 
             return $event;
         }, 3);
+    }
+
+    /** @return array{status: string, starts_at: Carbon, ends_at: Carbon} */
+    private function reschedule(?string $startsAt, ?string $endsAt): array
+    {
+        if ($startsAt === null || $endsAt === null) {
+            abort(422, 'Choose new start and end dates.');
+        }
+
+        return ['status' => 'draft', 'starts_at' => Carbon::parse($startsAt), 'ends_at' => Carbon::parse($endsAt)];
     }
 }

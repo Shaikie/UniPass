@@ -12,6 +12,7 @@ final class ManageEvents
 {
     public function __construct(private AuditRecorder $audit) {}
 
+    /** @param array{slug: string, title: string, starts_at: string, ends_at: string, description?: string|null, venue?: string|null, visibility?: string, capacity?: int|null, currency?: string} $data */
     public function create(int $organizationId, int $userId, array $data): Event
     {
         $this->assertMember($organizationId, $userId);
@@ -22,6 +23,7 @@ final class ManageEvents
         return $event;
     }
 
+    /** @param array{title?: string, description?: string|null, venue?: string|null, starts_at?: string, ends_at?: string, visibility?: string, capacity?: int|null} $data */
     public function update(Event $event, int $userId, array $data): Event
     {
         $this->assertMember($event->organization_id, $userId);
@@ -38,9 +40,10 @@ final class ManageEvents
             abort_if(isset($data['capacity']) && $event->ticketCategories()->sum('inventory') > (int) $data['capacity'], 422, 'Capacity cannot be less than the allocated ticket inventory.');
             $before = $event->toArray();
             $event->update($data);
-            $this->audit->record('event.updated', Event::class, $event->id, $before, $event->fresh()->toArray(), (int) $event->organization_id);
+            $event->refresh();
+            $this->audit->record('event.updated', Event::class, $event->id, $before, $event->toArray(), (int) $event->organization_id);
 
-            return $event->fresh();
+            return $event;
         }, 3);
     }
 

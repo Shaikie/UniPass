@@ -11,6 +11,7 @@ final class TransferLeadership
 {
     public function __construct(private AuditRecorder $audit) {}
 
+    /** @param array<string, mixed> $payload */
     public function create(int $organizationId, int $fromUserId, int $toUserId, array $payload = []): Handover
     {
         abort_unless(app(OrganizationAuthorization::class)->forOrganization($organizationId, $fromUserId, 'handovers.manage'), 403);
@@ -36,7 +37,7 @@ final class TransferLeadership
             $handover->update(['status' => 'accepted', 'accepted_at' => now()]);
             $this->audit->record('handover.accepted', Handover::class, $handover->id, ['status' => 'pending'], ['status' => 'accepted'], (int) $handover->organization_id);
 
-            return $handover->fresh();
+            return $handover->refresh();
         });
     }
 }
