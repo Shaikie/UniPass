@@ -13,7 +13,7 @@ final class VerifyPaymentRecords
      */
     public function issues(int $organization, int $limit = 100): array
     {
-        $settled = ['confirmed', 'refunded'];
+        $settled = ['confirmed', 'refunded', 'compensated'];
         $issues = [];
         foreach (DB::table('payment_intents')->where('organization_id', $organization)->whereIn('status', $settled)->lazyById() as $payment) {
             $issue = null;
@@ -35,7 +35,7 @@ final class VerifyPaymentRecords
                     $issue = 'Checkout tenant, status, currency or amount does not match payment';
                 }
             }
-            if ($issue === null && $payment->status === 'refunded') {
+            if ($issue === null && in_array($payment->status, ['refunded', 'compensated'], true)) {
                 $refunds = DB::table('refunds')->where('organization_id', $organization)->where('payment_intent_id', $payment->id)
                     ->where('status', 'completed')->limit(2)->get();
                 if ($refunds->count() !== 1 || (int) $refunds[0]->amount_minor !== (int) $payment->amount_minor
@@ -52,8 +52,8 @@ final class VerifyPaymentRecords
         }
 
         foreach (['orders' => ['paid', 'order_id'], 'contributions' => ['confirmed', 'contribution_id']] as $table => [$paidStatus, $relation]) {
-            $matches = DB::table($table.' as c')->where('c.organization_id', $organization)->whereIn('c.status', [$paidStatus, 'refunded'])
-                ->whereRaw("(SELECT COUNT(*) FROM payment_intents p WHERE p.organization_id = c.organization_id AND p.$relation = c.id AND p.status IN (?, ?)) <> 1", $settled)
+            $matches = DB::table($table.' as c')->where('c.organization_id', $organization)->whereIn('c.status', [$paidStatus, 'refunded', 'compensated'])
+                ->whereRaw("(SELECT COUNT(*) FROM payment_intents p WHERE p.organization_id = c.organization_id AND p.$relation = c.id AND p.status IN (?, ?, ?)) <> 1", $settled)
                 ->orderBy('c.id')->limit($limit - count($issues))->pluck('c.id');
             foreach ($matches as $id) {
                 $issues[] = ['type' => $table, 'id' => (int) $id, 'issue' => 'Checkout does not have exactly one settled payment'];

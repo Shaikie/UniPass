@@ -30,6 +30,7 @@ final class RefundPayment
             [$order, $contribution] = $this->linked($payment);
             abort_unless((int) ($order?->user_id ?? $contribution?->user_id) === $userId, 403);
             abort_unless($payment->amount_minor > 0 && ($expectedAmount === null || $expectedAmount === $payment->amount_minor), 422, 'Only the full amount of a paid order can be requested.');
+            abort_if(in_array($payment->status, ['review_required', 'compensated'], true), 409, 'This payment must be handled by finance.');
             $existing = Refund::query()->where('organization_id', $payment->organization_id)->where('payment_intent_id', $payment->id)->latest('id')->first();
             if ($existing) {
                 return $existing;
@@ -49,6 +50,63 @@ final class RefundPayment
         }, 3);
     }
 
+    public function requestLate(int $operator, PaymentIntent $payment, string $reason): Refund
+    {
+        abort_unless($this->authorization->forOrganization((int) $payment->organization_id, $operator, 'finance.view'), 403);
+
+        return DB::transaction(function () use ($operator, $payment, $reason) {
+            $payment = PaymentIntent::query()->whereKey($payment->id)->lockForUpdate()->firstOrFail();
+            $this->assertLate($payment);
+            $existing = Refund::query()->where('organization_id', $payment->organization_id)
+                ->where('payment_intent_id', $payment->id)->whereIn('status', ['requested', 'completed'])->latest('id')->first();
+            if ($existing) {
+                return $existing;
+            }
+            $refund = Refund::create([
+                'organization_id' => $payment->organization_id, 'payment_intent_id' => $payment->id,
+                'amount_minor' => $payment->amount_minor, 'currency' => $payment->currency,
+                'status' => 'requested', 'requested_by' => $operator,
+            ]);
+            $this->audit->record('refund.late_requested', Refund::class, $refund->id, null, [
+                'payment_intent_id' => $payment->id, 'amount_minor' => $refund->amount_minor, 'reason' => $reason,
+            ], (int) $payment->organization_id);
+
+            return $refund;
+        }, 3);
+    }
+
+    private function assertLate(PaymentIntent $payment): array
+    {
+        abort_unless(app()->environment(['local', 'testing']) && config('unipass.payment_mode') === 'sandbox'
+            && $payment->provider === 'sandbox' && $payment->status === 'review_required'
+            && $payment->confirmed_at === null && $payment->amount_minor > 0 && $payment->expires_at, 409, 'This is not a late sandbox payment.');
+        [$order, $contribution] = $this->linked($payment);
+        abort_unless(($order?->status ?? $contribution?->status) === 'review_required'
+            && (! $order || ! $order->tickets()->exists()), 409, 'This checkout needs manual investigation.');
+        $receipt = DB::table('payment_events')->where('payment_intent_id', $payment->id)
+            ->where('event_type', 'payment.confirmed')->oldest('id')->value('payload');
+        $data = json_decode($receipt ?? '{}', true);
+        abort_unless(($data['reference'] ?? null) === $payment->provider_reference
+            && ($data['amount_minor'] ?? null) === $payment->amount_minor && ($data['currency'] ?? null) === $payment->currency
+            && $this->gateway->confirmed((string) $payment->provider_reference, $payment->amount_minor, $payment->currency, $payment->idempotency_key),
+            409, 'A verified payment receipt is required.');
+
+        return [$order, $contribution];
+    }
+
+    private function compensateLate(PaymentIntent $payment, int $refundId): void
+    {
+        [$order, $contribution] = $this->assertLate($payment);
+        $reference = $this->gateway->refund((string) $payment->provider_reference, $payment->amount_minor, $payment->currency, $payment->idempotency_key, 'late-refund:'.$refundId);
+        abort_unless($reference !== null, 503, 'The sandbox refund could not be confirmed.');
+        $order?->update(['status' => 'compensated']);
+        $contribution?->update(['status' => 'compensated']);
+        // No checkout was fulfilled and no ledger funds were posted for it.
+        $payment->update(['status' => 'compensated', 'metadata' => [...($payment->metadata ?? []), 'refund_reference' => $reference]]);
+        $this->audit->record('refund.late_compensated', Refund::class, $refundId, ['status' => 'review_required'],
+            ['status' => 'compensated', 'payment_intent_id' => $payment->id], (int) $payment->organization_id);
+    }
+
     public function decide(int $approver, Refund $request, bool $approve): Refund
     {
         abort_unless($this->authorization->forOrganization((int) $request->organization_id, $approver, 'refunds.decide'), 403);
@@ -65,7 +123,11 @@ final class RefundPayment
             abort_unless($refund->status === 'requested', 409, 'This refund request has already been decided.');
             if ($approve) {
                 abort_unless($refund->amount_minor === $payment->amount_minor && $refund->currency === $payment->currency, 409, 'The refund no longer matches the payment.');
-                $this->apply($payment, (int) $refund->id);
+                if ($payment->status === 'review_required') {
+                    $this->compensateLate($payment, (int) $refund->id);
+                } else {
+                    $this->apply($payment, (int) $refund->id);
+                }
             }
             $refund->update(['status' => $next, 'approved_by' => $approve ? $approver : null, 'decided_at' => now()]);
             $this->audit->record('refund.'.$next, Refund::class, $refund->id, ['status' => 'requested'], ['status' => $next], (int) $refund->organization_id);

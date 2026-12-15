@@ -45,6 +45,7 @@ Route::post('/api/ticket-categories/{category}/reserve', [PlatformController::cl
 Route::post('/api/events/{event}/scan', [PlatformController::class, 'scan'])->middleware(['auth', 'throttle:scan']);
 Route::post('/api/campaigns/{campaign}/contribute', [PlatformController::class, 'contribute'])->middleware(['auth', 'throttle:checkout']);
 Route::post('/api/payments/{payment}/refund', [PlatformController::class, 'refund'])->middleware(['auth', 'throttle:checkout']);
+Route::post('/api/payments/{payment}/late-refund', [PlatformController::class, 'refundLate'])->middleware(['auth', 'throttle:checkout']);
 Route::post('/api/refunds/{refund}/decision', [PlatformController::class, 'decideRefund'])->middleware(['auth', 'throttle:checkout']);
 Route::post('/api/expenses', [PlatformController::class, 'requestExpense'])->middleware(['auth', 'throttle:checkout']);
 Route::post('/api/expenses/{expense}/decision', [PlatformController::class, 'approveExpense'])->middleware(['auth', 'throttle:checkout']);

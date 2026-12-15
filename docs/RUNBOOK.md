@@ -56,3 +56,14 @@ change records, query a provider, or attest to bank settlement. Also run
 `php artisan unipass:ledger-verify --organization=<organization-slug>` for
 ledger balance. Investigate any discrepancy before accepting a settlement;
 never edit the ledger to make a report pass.
+
+
+### Sandbox payments confirmed after expiry
+
+The tenant workspace Finance section lists late sandbox payments. An operator
+can request full compensation with a reason. A separate finance approver
+approves or rejects it under Refund decisions. Only a recorded, verified
+successful callback qualifies. Approval uses the sandbox gateway and never
+restores expired inventory, fulfills the old order, or posts an organizer
+ledger reversal (no original proceeds were posted). The decision and its
+reason are kept in the audit trail. This procedure cannot refund real funds.

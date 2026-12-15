@@ -1,5 +1,6 @@
 <?php
 
+use App\Domain\Organizations\PilotRoles;
 use App\Models\Campaign;
 use App\Models\Organization;
 use App\Models\PaymentIntent;
@@ -56,4 +57,18 @@ it('posts only verified sandbox contributions and keeps delayed failure and expi
     $event($expired, 'late-success-after-expiry')->assertOk()->assertJsonPath('result', 'review_required');
     expect(DB::table('ledger_transactions')->where('organization_id', $org->id)->count())->toBe(2);
     expect(DB::table('contributions')->where('organization_id', $org->id)->where('status', 'confirmed')->count())->toBe(2);
+    $approvers = [];
+    foreach (['contribution-clerk', 'contribution-approver'] as $actor) {
+        $operator = User::create(['name' => $actor, 'email' => $actor.'@example.test', 'password' => 'fixture-password']);
+        DB::table('memberships')->insert(['organization_id' => $org->id, 'user_id' => $operator->id, 'status' => 'active']);
+        PilotRoles::grant($org->id, $operator->id, 'finance-approver');
+        $approvers[] = $operator;
+    }
+    $refund = $this->actingAs($approvers[0])->postJson("/api/payments/$expired->id/late-refund", ['reason' => 'Donation callback arrived after expiry.'])
+        ->assertCreated()->json('id');
+    $this->actingAs($approvers[1])->postJson("/api/refunds/$refund/decision", ['decision' => 'approved'])->assertOk();
+    expect($expired->fresh()->status)->toBe('compensated');
+    $this->assertDatabaseHas('contributions', ['id' => $expired->contribution_id, 'status' => 'compensated']);
+    expect(DB::table('ledger_transactions')->where('organization_id', $org->id)->count())->toBe(2);
+    $this->artisan('unipass:payments-verify', ['organization' => $org->slug])->assertSuccessful();
 });

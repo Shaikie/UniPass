@@ -64,9 +64,15 @@ class WorkspaceController extends Controller
                 ->get(['student_verifications.id', 'student_verifications.student_number', 'users.name']) : [],
             'campaigns' => $abilities['campaigns'] ? Campaign::query()->where('organization_id', $id)->latest()->limit(50)->get() : [],
             'expenses' => $abilities['finance'] ? Expense::query()->where('organization_id', $id)->latest()->limit(30)->get() : [],
-            'refunds' => $abilities['refund'] ? DB::table('refunds')->where('organization_id', $id)
-                ->where('status', 'requested')->where('requested_by', '!=', $user->id)->oldest()
-                ->limit(50)->get(['id', 'amount_minor', 'currency', 'created_at']) : [],
+            'latePayments' => $abilities['finance'] && app()->environment(['local', 'testing']) && config('unipass.payment_mode') === 'sandbox'
+                ? DB::table('payment_intents as p')->where('p.organization_id', $id)->where('p.provider', 'sandbox')->where('p.status', 'review_required')
+                    ->whereNotExists(fn ($q) => $q->selectRaw('1')->from('refunds as r')->whereColumn('r.organization_id', 'p.organization_id')
+                        ->whereColumn('r.payment_intent_id', 'p.id')->whereIn('r.status', ['requested', 'completed']))
+                    ->orderBy('p.id')->limit(30)->get(['p.id', 'p.amount_minor', 'p.currency']) : [],
+            'refunds' => $abilities['refund'] ? DB::table('refunds as r')->where('r.organization_id', $id)
+                ->join('payment_intents as p', fn ($q) => $q->on('p.id', '=', 'r.payment_intent_id')->on('p.organization_id', '=', 'r.organization_id'))
+                ->where('r.status', 'requested')->where('r.requested_by', '!=', $user->id)->oldest('r.created_at')
+                ->limit(50)->get(['r.id', 'r.amount_minor', 'r.currency', 'r.created_at', 'p.status as payment_status']) : [],
             'ledger' => $ledger,
             'handovers' => $handover->latest()->limit(20)->get(),
             'successors' => $abilities['handover'] ? DB::table('memberships')->join('users', 'users.id', '=', 'memberships.user_id')

@@ -43,7 +43,7 @@ final class SandboxTicketEvents
 
                 return 'duplicate';
             }
-            if (in_array($payment->status, ['confirmed', 'refunded', 'review_required'], true)) {
+            if (in_array($payment->status, ['confirmed', 'refunded', 'review_required', 'compensated'], true)) {
                 return 'recorded_without_change';
             }
             if ($data['type'] === 'payment.failed') {

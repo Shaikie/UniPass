@@ -61,7 +61,7 @@ export default function Wallet({user, tickets, holds, payments, checkoutStatuses
     <p className="mb-6 mt-2 text-slate-600">Find your current tickets and unfinished reservations here.</p>
     {checkoutStatuses.length > 0 && <section className={`mb-8 ${panel}`}><h2 className="mb-3 text-xl font-bold">Pending and unresolved checkouts</h2>
       <ul className="divide-y divide-slate-200">{checkoutStatuses.map(order => <li className="py-2 text-sm" key={order.public_id}>
-        <strong>{order.title}</strong> · {order.status === 'review_required' ? 'Needs payment review' : order.status === 'pending' ? `Awaiting confirmation until ${dateInDar(order.expires_at)}` : order.status}
+        <strong>{order.title}</strong> · {order.status === 'compensated' ? 'Sandbox payment refunded' : order.status === 'review_required' ? 'Needs payment review' : order.status === 'pending' ? `Awaiting confirmation until ${dateInDar(order.expires_at)}` : order.status}
       </li>)}</ul>
       <button className={`mt-3 ${button}`} type="button" onClick={() => router.reload()}>Refresh wallet</button>
     </section>}

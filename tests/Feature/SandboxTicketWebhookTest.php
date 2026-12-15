@@ -1,5 +1,6 @@
 <?php
 
+use App\Domain\Organizations\PilotRoles;
 use App\Models\Event;
 use App\Models\Organization;
 use App\Models\PaymentIntent;
@@ -60,6 +61,37 @@ it('holds stock until a signed ticket callback and never issues twice or fulfill
     $this->assertDatabaseHas('orders', ['id' => $third['id'], 'status' => 'review_required']);
     $this->assertDatabaseHas('orders', ['id' => $fourth['id'], 'status' => 'pending']);
     expect($category->fresh()->sold)->toBe(1);
+    $this->assertDatabaseCount('tickets', 1);
+    $this->assertDatabaseCount('ledger_transactions', 2);
+
+    $staff = function (string $name, int $organization) {
+        $staff = User::create(['name' => $name, 'email' => $name.'@example.test', 'password' => 'synthetic-only-password', 'email_verified_at' => now()]);
+        DB::table('memberships')->insert(['organization_id' => $organization, 'user_id' => $staff->id, 'status' => 'active']);
+        PilotRoles::grant($organization, $staff->id, 'finance-approver');
+
+        return $staff;
+    };
+    $other = Organization::create(['name' => 'Other tenant', 'slug' => 'other-ticket-test', 'type' => 'college']);
+    $foreign = $staff('foreign-finance', $other->id);
+    $operator = $staff('finance-requester', $org->id);
+    $approver = $staff('finance-approver', $org->id);
+    $path = "/api/payments/$thirdPayment->id/late-refund";
+    $reason = ['reason' => 'Verified callback arrived after ticket stock expired.'];
+    $this->actingAs($user)->postJson($path, $reason)->assertForbidden();
+    $this->actingAs($foreign)->postJson($path, $reason)->assertForbidden();
+    $this->actingAs($operator)->postJson("/api/payments/$first->id/late-refund", $reason)->assertConflict();
+    $refundId = $this->postJson($path, $reason)->assertCreated()->assertJsonPath('status', 'requested')->json('id');
+    $this->postJson($path, $reason)->assertCreated()->assertJsonPath('id', $refundId);
+    $decision = "/api/refunds/$refundId/decision";
+    $approve = ['decision' => 'approved'];
+    $this->postJson($decision, $approve)->assertForbidden();
+    $this->actingAs($foreign)->postJson($decision, $approve)->assertForbidden();
+    $this->actingAs($approver)->postJson($decision, $approve)->assertOk()->assertJsonPath('status', 'completed');
+    $this->postJson($decision, $approve)->assertOk();
+    $send($thirdPayment, 'late-third-again')->assertOk()->assertJsonPath('result', 'recorded_without_change');
+    $this->assertDatabaseHas('orders', ['id' => $third['id'], 'status' => 'compensated']);
+    $this->assertDatabaseHas('audit_logs', ['action' => 'refund.late_compensated', 'entity_id' => (string) $refundId]);
+    $this->assertDatabaseHas('orders', ['id' => $fourth['id'], 'status' => 'pending']);
     $this->assertDatabaseCount('tickets', 1);
     $this->assertDatabaseCount('ledger_transactions', 2);
 });

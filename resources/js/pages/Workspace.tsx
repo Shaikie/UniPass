@@ -8,10 +8,10 @@ type Tenant = { id:number; name:string };
 type Event = { id:number; title:string; description?:string; venue?:string; status:string; starts_at?:string; ends_at?:string; visibility?:string; capacity?:number; event_seats_count?:number; attendance_certificates?:boolean; ticket_categories?:{id:number; name:string; sold:number; inventory:number; price_minor:number; currency:string}[] };
 type Campaign = { id:number; title:string; status:string };
 type Expense = { id:number; description:string; status:string; created_by:number; amount_minor:number; currency:string };
-type Refund = { id: number; amount_minor: number; currency: string };
+type Refund = { id: number; amount_minor: number; currency: string; payment_status?:string };
 type Entry = { id:number; name:string; direction:string; amount_minor:number; currency:string; description:string; posted_at:string };
 type Handover = { id:number; from_user_id:number; to_user_id:number; status:string; payload?:{note?:string} };
-type Props = { user:{name:string;id:number}; organization:Tenant; marketplace:boolean; abilities:Record<string,boolean>; events:Event[]; campaigns:Campaign[]; expenses:Expense[]; refunds:Refund[]; ledger:Entry[]; handovers:Handover[]; successors:Tenant[]; verifications:{id:number; name:string; student_number:string}[] };
+type Props = { user:{name:string;id:number}; organization:Tenant; marketplace:boolean; abilities:Record<string,boolean>; events:Event[]; campaigns:Campaign[]; expenses:Expense[]; refunds:Refund[]; latePayments:Refund[]; ledger:Entry[]; handovers:Handover[]; successors:Tenant[]; verifications:{id:number; name:string; student_number:string}[] };
 const value = (data:FormData, key:string) => String(data.get(key) ?? '').trim();
 const number = (data:FormData, key:string) => Number(data.get(key));
 const optional = (data:FormData, key:string) => value(data,key) || null;
@@ -98,7 +98,7 @@ function Scanner({events}: {events:Event[]}) {
   </section>;
 }
 
-export default function Workspace({user, organization, marketplace, abilities, events, campaigns, expenses, refunds, ledger, handovers, successors, verifications}:Props) {
+export default function Workspace({user, organization, marketplace, abilities, events, campaigns, expenses, refunds, latePayments = [], ledger, handovers, successors, verifications}:Props) {
   const id = organization.id;
   return <PortalLayout name={user.name}><Head title={organization.name}/>
     <Link className="text-sm font-semibold text-teal-800" href="/dashboard">← My portal</Link>
@@ -129,12 +129,20 @@ export default function Workspace({user, organization, marketplace, abilities, e
         </TaskForm>}
         <div className="my-4 space-y-3">{expenses.length === 0 && <p className="text-sm text-slate-600">No expense requests.</p>}{expenses.map(expense => <div key={expense.id} className="rounded-lg border border-slate-200 p-3"><p className="font-medium">{expense.description} · {money(expense.amount_minor,expense.currency)}</p><p className="mb-2 text-sm">{expense.status}</p>
           {abilities.decide && expense.status === 'submitted' && user.id !== Number(expense.created_by) && <TaskForm label="Record decision" onSubmit={data => save(`/api/expenses/${expense.id}/decision`,{decision:value(data,'decision'),note:optional(data,'note')},'Decision recorded.')}><label className="block text-sm">Decision<select name="decision" className={field}><option value="approved">Approve</option><option value="rejected">Reject</option></select></label><Input label="Note (optional)" name="note" required={false}/></TaskForm>}</div>)}</div>
+        {latePayments.length > 0 && <div className="my-4"><h3 className="mb-2 font-semibold">Late sandbox payments</h3>
+          {latePayments.map(payment => <details className="mb-3 rounded-lg border border-slate-200 p-3" key={payment.id}>
+            <summary className="cursor-pointer">Payment #{payment.id} · {money(payment.amount_minor, payment.currency)}</summary>
+            <TaskForm label="Request sandbox compensation" onSubmit={data => save(`/api/payments/${payment.id}/late-refund`, {reason:value(data,'reason')}, 'Sent for independent approval.')}>
+              <Input name="reason" label="Reason for refund" />
+            </TaskForm>
+          </details>)}
+        </div>}
         {abilities.refund && <div className="my-4"><h3 className="mb-2 font-semibold">Refund decisions</h3>
           {!refunds.length && <p className="text-sm text-slate-600">No refund requests for you to review.</p>}
           {refunds.map(refund => <details key={refund.id} className="mb-3 rounded-lg border border-slate-200 p-3">
-            <summary className="cursor-pointer font-medium">Refund #{refund.id} · {money(refund.amount_minor, refund.currency)}</summary>
+            <summary className="cursor-pointer font-medium">{refund.payment_status === 'review_required' ? 'Late payment refund' : 'Refund'} #{refund.id} · {money(refund.amount_minor, refund.currency)}</summary>
             <div className="mt-2"><TaskForm label="Record refund decision" onSubmit={data => save(`/api/refunds/${refund.id}/decision`,{decision:value(data,'decision')},'Refund decision recorded.')}>
-              <label className="block text-sm">Refund decision<select name="decision" className={field}><option value="rejected">Reject</option><option value="approved">Approve and record reversal</option></select></label>
+              <label className="block text-sm">Refund decision<select name="decision" className={field}><option value="rejected">Reject</option><option value="approved">{refund.payment_status === 'review_required' ? 'Approve without ledger reversal' : 'Approve and record reversal'}</option></select></label>
             </TaskForm></div>
           </details>)}
         </div>}

@@ -204,6 +204,13 @@ class PlatformController extends Controller
         return response()->json($refund->request((int) Auth::id(), $payment, $data['amount_minor'] ?? null), 201);
     }
 
+    public function refundLate(Request $request, PaymentIntent $payment, RefundPayment $refund)
+    {
+        $data = $request->validate(['reason' => 'required|string|min:5|max:300']);
+
+        return response()->json($refund->requestLate((int) $request->user()->id, $payment, $data['reason']), 201);
+    }
+
     public function decideRefund(Request $request, Refund $refund, RefundPayment $action)
     {
         $data = $request->validate(['decision' => 'required|in:approved,rejected']);
@@ -372,7 +379,7 @@ class PlatformController extends Controller
 
         $checkoutStatuses = DB::table('orders as o')->join('events as e', 'e.id', '=', 'o.event_id')
             ->where('o.user_id', $user->id)->whereNotNull('o.expires_at')
-            ->whereIn('o.status', ['pending', 'expired', 'failed', 'review_required'])
+            ->whereIn('o.status', ['pending', 'expired', 'failed', 'review_required', 'compensated'])
             ->orderByDesc('o.id')->limit(20)->get(['o.public_id', 'o.status', 'o.expires_at', 'e.title']);
 
         return Inertia::render('Wallet', ['user' => $user->only('name'), 'tickets' => $tickets, 'holds' => $holds, 'payments' => $payables, 'checkoutStatuses' => $checkoutStatuses]);
