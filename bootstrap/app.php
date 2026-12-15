@@ -4,6 +4,7 @@ use App\Http\Controllers\RuntimeReadinessController;
 use App\Http\Middleware\BrowserSecurityHeaders;
 use App\Http\Middleware\HandleInertiaRequests;
 use App\Http\Middleware\RequireMfaSession;
+use App\Http\Middleware\SetRequestLocale;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
@@ -16,7 +17,8 @@ return Application::configure(basePath: dirname(__DIR__))
     ->withMiddleware(function (Middleware $middleware): void {
         $middleware->append(BrowserSecurityHeaders::class);
         $middleware->validateCsrfTokens(except: ['api/sandbox/webhooks/contributions', 'api/sandbox/webhooks/tickets']);
-        $middleware->web(append: [RequireMfaSession::class, HandleInertiaRequests::class]);
+        $middleware->encryptCookies(except: ['unipass_language']);
+        $middleware->web(prepend: [SetRequestLocale::class], append: [RequireMfaSession::class, HandleInertiaRequests::class]);
     })
     ->withExceptions(function (Exceptions $exceptions): void {})
     ->create();

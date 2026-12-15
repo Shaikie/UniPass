@@ -30,7 +30,7 @@ class ReportsController extends Controller
         $first = CarbonImmutable::parse($values['from'] ?? $today->subDays(29)->toDateString(), $today->timezone);
         $last = CarbonImmutable::parse($values['to'] ?? $today->toDateString(), $today->timezone);
         if ($last->lt($first) || $last->gt($first->addDays(365)) || $first->year < 2000 || $last->year > 2037) {
-            throw ValidationException::withMessages(['to' => 'Choose dates in chronological order, up to 366 days apart and before 2038.']);
+            throw ValidationException::withMessages(['to' => __('reports.range')]);
         }
         $period = [$first->utc(), $last->addDay()->utc()];
         $window = static fn (Builder $query, string|Expression $column): Builder => $query->where($column, '>=', $period[0])->where($column, '<', $period[1]);
@@ -65,22 +65,22 @@ class ReportsController extends Controller
 
         if (isset($values['format'])) {
             $rows = static function () use ($events, $metrics, $first, $last): \Generator {
-                yield ['From (EAT)', 'To (EAT)', 'Mode'];
-                yield [$first->toDateString(), $last->toDateString(), 'Sandbox only'];
+                yield [__('reports.from'), __('reports.to'), __('reports.mode')];
+                yield [$first->toDateString(), $last->toDateString(), __('reports.sandbox')];
                 if ($metrics !== null) {
-                    yield ['Metric', 'TZS'];
+                    yield [__('reports.metric'), 'TZS'];
                     foreach ($metrics as $label => $amount) {
-                        yield [$label, $amount];
+                        yield [__('reports.labels.'.$label), $amount];
                     }
                 }
-                yield ['Event', 'Tickets issued', 'Valid check-ins'];
+                yield [__('reports.event'), __('reports.issued'), __('reports.attended')];
                 foreach ($events->cursor() as $event) {
                     yield [$event->title, (int) $event->issued, (int) $event->attended];
                 }
             };
             $format = $values['format'];
 
-            return $download->render($format, 'unipass-report-'.$first->toDateString().'-'.$last->toDateString().'.'.$format, $rows());
+            return $download->render($format, 'unipass-report-'.$first->toDateString().'-'.$last->toDateString().'.'.$format, $rows(), __('reports.title'));
         }
 
         $response = Inertia::render('Reports', [

@@ -20,3 +20,4 @@ parameters:
         - app/Http/Controllers/StaffController.php
         - app/Http/Controllers/EventOperationsController.php
         - app/Http/Controllers/EventLifecycleController.php
+        - app/Http/Middleware/SetRequestLocale.php

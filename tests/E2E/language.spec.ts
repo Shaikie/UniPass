@@ -50,6 +50,10 @@ test('Kiswahili carries into staff access and reporting without changing form va
         await expect(page.getByRole('heading',{name:'Ripoti za jumuiya'})).toBeVisible();
         await expect(page.getByRole('heading',{name:'Fedha za majaribio'})).toBeVisible();
         await expect(page.getByRole('link',{name:'Pakua PDF'})).toBeVisible();
+        const csv = await page.getByRole('link',{name:'Pakua CSV'}).getAttribute('href');
+        const exportResponse = await page.request.get(csv!);
+        expect(exportResponse.status()).toBe(200);
+        expect(await exportResponse.text()).toContain('Malipo ya tiketi');
         await expect(page.getByLabel('Kuanzia',{exact:true})).toHaveAttribute('type','date');
       }
       await page.reload();

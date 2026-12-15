@@ -88,3 +88,22 @@ it('filters reporting by tenant and EAT dates and restricts financial totals to 
     $this->getJson("$export&format=html")->assertUnprocessable();
     $this->getJson("$base?from=2026-12-16&to=2026-12-15")->assertUnprocessable();
 });
+
+it('uses an allowlisted language for report validation and export labels without changing access', function () {
+    config(['unipass.demo_seed' => true, 'unipass.payment_mode' => 'sandbox']);
+    $this->seed(DatabaseSeeder::class);
+    $org = Organization::where('slug', 'coict')->firstOrFail();
+    $finance = User::where('email', 'finance@unipass.test')->firstOrFail();
+    $student = User::where('email', 'demo@unipass.test')->firstOrFail();
+    $base = "/workspaces/$org->id/reports";
+    $localized = $this->withCredentials()->withUnencryptedCookie('unipass_language', 'sw');
+    $localized->actingAs($student)->getJson("$base?format=csv")->assertForbidden();
+    $localized->actingAs($finance)->getJson("$base?from=invalid")->assertUnprocessable()
+        ->assertJsonPath('errors.from.0', 'Andika tarehe ya kuanzia kwa muundo wa Y-m-d.');
+    $localized->getJson("$base?from=2026-12-16&to=2026-12-15")->assertUnprocessable()
+        ->assertJsonPath('errors.to.0', 'Panga tarehe kwa mpangilio, zisitofautiane kwa zaidi ya siku 366, na ziwe kabla ya mwaka 2038.');
+    $csv = $localized->get("$base?format=csv")->assertOk()->streamedContent();
+    expect($csv)->toContain('Kuanzia (EAT)', 'Majaribio pekee', 'Malipo ya tiketi')->not->toContain('Ticket payments');
+    $this->withUnencryptedCookie('unipass_language', 'en-US')->getJson("$base?from=invalid")->assertUnprocessable()
+        ->assertJsonPath('errors.from.0', 'The from field must match the format Y-m-d.');
+});

@@ -5,20 +5,28 @@ type Language = 'en' | 'sw';
 type Params = Record<string, string | number>;
 const preference = 'unipass.language';
 export function preferredLanguage(): Language {
-  try { return localStorage.getItem(preference) === 'sw' ? 'sw' : 'en'; }
-  catch { return 'en'; }
+  try {
+    const selected = localStorage.getItem(preference);
+    if (selected === 'en' || selected === 'sw') return selected;
+  } catch { /* use same-site display preference */ }
+  return document.cookie.split('; ').includes('unipass_language=sw') ? 'sw' : 'en';
+}
+function persistLanguage(language: Language) {
+  try { localStorage.setItem(preference, language); } catch { /* use current tab state */ }
+  const secure = location.protocol === 'https:' ? '; Secure' : '';
+  document.cookie = `unipass_language=${language}; Path=/; Max-Age=31536000; SameSite=Lax${secure}`;
 }
 type Locale = {language: Language; setLanguage:(value: Language)=>void};
 const LocaleContext = createContext<Locale>({language:'en',setLanguage:()=>{}});
 export function LanguageProvider({children}: {children:ReactNode}) {
   const [language,setSelectedLanguage] = useState<Language>(preferredLanguage);
   function setLanguage(value:Language) {
-    try { localStorage.setItem(preference,value); } catch { /* use current tab state */ }
+    persistLanguage(value);
     setSelectedLanguage(value);
   }
   useEffect(() => {
     document.documentElement.lang = language;
-    try { localStorage.setItem(preference,language); } catch { /* use current tab state */ }
+    persistLanguage(language);
   }, [language]);
   return <LocaleContext.Provider value={{language,setLanguage}}>{children}</LocaleContext.Provider>;
 }

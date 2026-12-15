@@ -13,7 +13,7 @@ This branch is a **sandbox release candidate**. Real-provider credentials alone 
 | Institution lifecycle and expansion | Parent/child provisioning, seat entitlements, reviewed onboarding, sandbox plan invoices, position-based succession, partner public feed and signed outbound webhook outbox, sandbox marketplace checkout and independent refunds | Vendor settlement, live recurring billing, and partner activation/verification |
 | Launch | Explicitly disabled live payments, no external secrets committed, secure response defaults, account data export and reversible erasure review | Provider choice/contract and test keys, SMTP and approved sender, any identity/SMS/push credentials, institutional approval, TLS/production deploy, backup drills and live operational sign-off |
 
-The English/Kiswahili switch covers public and student flows, the offline scanner, staff access and leadership term administration, and the organization reporting page. Full organizer and platform UI coverage, server validation translations, and localized downloadable reports remain open.
+The English/Kiswahili switch covers public and student flows, the offline scanner, staff access and leadership term administration, and the organization reporting page. Organization report downloads and common server validation messages also follow the selection. Full organizer and platform UI coverage and remaining domain-specific server messages still need translations.
 
 ### Verification evidence
 
@@ -30,7 +30,7 @@ The [combined parallel release run](https://github.com/Shaikie/UniPass/actions/r
 
 The [assigned-seat race](https://github.com/Shaikie/UniPass/actions/runs/49518438080) passed: two authenticated buyers selected the same seat, only one received a ticket, and the other seat stayed available. [Sales-window CI](https://github.com/Shaikie/UniPass/actions/runs/49518957497) also passed on MySQL and Chromium, including the EAT settings and student availability journey.
 
-The HTTP capacity smoke test is separate from the direct domain benchmark. It uses 200 distinct authenticated clients, a localhost-only disposable MySQL service, Redis, and 50 tickets. The gate requires exact totals, 150 sold-out responses, no unexpected statuses, and p95 below 5 seconds on the CI runner. Passing it does not establish production throughput; verify the real deployment and network separately.
+The HTTP capacity smoke test is separate from the direct domain benchmark. It uses 200 distinct authenticated clients, a localhost-only disposable MySQL service, Redis, and 50 tickets. The gate requires exact totals, 150 sold-out responses, no unexpected statuses, and p95 below 5 seconds on the CI runner. The [verified CI run](https://github.com/Shaikie/UniPass/actions/runs/49539801215) yielded 50 successful purchases and 150 sold-out responses, with exactly 50 tickets and 50 confirmed payments at 1,099 ms p95 HTTP response time. Passing it does not establish production throughput; verify the real deployment and network separately.
 
 ## Keyless code merge versus live operation
 
