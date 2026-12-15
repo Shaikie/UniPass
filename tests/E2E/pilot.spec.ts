@@ -44,20 +44,25 @@ test('mobile student buys and opens a QR ticket; a scanner admits it once', asyn
   }
 });
 
-test('staff reporting buttons respect role and the finance CSV downloads', async ({ page, browser }) => {
+test('staff reporting buttons respect role and finance exports download', async ({ page, browser }) => {
   await signIn(page,'finance');
   await page.getByRole('link', {name:'CoICT', exact:true}).click();
-  await page.getByRole('link', {name:'View reports and export CSV'}).click();
+  await page.getByRole('link', {name:'View reports and exports'}).click();
   await expect(page.getByRole('heading',{name:'Sandbox finance'})).toBeVisible();
-  const file = page.waitForEvent('download');
-  await page.getByRole('link', {name:'Download CSV'}).click();
-  await expect((await file).suggestedFilename()).toMatch(/^unipass-report-.*\.csv$/);
+  for (const format of ['csv','pdf','xlsx']) {
+    const file = page.waitForEvent('download');
+    await page.getByRole('link', {name:`Download ${format.toUpperCase()}`}).click();
+    const download = await file;
+    expect(download.suggestedFilename().startsWith('unipass-report-')).toBeTruthy();
+    expect(download.suggestedFilename().endsWith('.'+format)).toBeTruthy();
+    expect(await download.failure()).toBeNull();
+  }
 
   const organizer = await browser.newPage({ baseURL });
   try {
     await signIn(organizer,'organizer');
     await organizer.getByRole('link', {name:'CoICT', exact:true}).click();
-    await organizer.getByRole('link', {name:'View reports and export CSV'}).click();
+    await organizer.getByRole('link', {name:'View reports and exports'}).click();
     await expect(organizer.getByRole('heading', {name:'Organization reports'})).toBeVisible();
     await expect(organizer.getByRole('heading', {name:'Sandbox finance'})).toHaveCount(0);
   } finally {
