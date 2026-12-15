@@ -24,7 +24,7 @@ The [gateway and integrity CI run](https://github.com/Shaikie/UniPass/actions/ru
 
 The [Google/MFA candidate run](https://github.com/Shaikie/UniPass/actions/runs/49376882307) passed 37 Pest tests and 3 Chromium tests. The load step recorded 200 buyers across 16 workers, 50 sales, 150 sold-out responses, and matching totals of 50 tickets and payments (355 ms p95 in the checkout domain, excluding network). It does not replace a production HTTP load and monitoring drill.
 
-Parallel additions are candidates until their exact combined commit passes MySQL and browser tests.
+The [combined parallel release run](https://github.com/Shaikie/UniPass/actions/runs/49515432793) passed MySQL 8 and Chromium at `10ae911`, including browser acceptance for the encrypted offline scanner and report downloads, the synthetic upgrade and restore drills, and the Redis runtime rehearsal.
 
 ## Keyless code merge versus live operation
 

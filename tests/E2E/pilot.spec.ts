@@ -121,6 +121,52 @@ test('MySQL prevents overselling the last ticket and double admission under conc
   }
 });
 
+test('MySQL issues only one ticket when two buyers choose the same assigned seat', async ({ page, browser }) => {
+  test.skip(process.env.DB_CONNECTION !== 'mysql', 'Concurrent seat checkout requires MySQL.');
+  await signIn(page, 'organizer');
+  const workspace = await page.getByRole('link', {name:'CoICT', exact:true}).getAttribute('href');
+  const organization_id = Number(workspace?.split('/').pop());
+  expect(organization_id).toBeGreaterThan(0);
+  const slug = 'assigned-seat-race-' + Date.now();
+  const title = 'Assigned seat acceptance ' + slug;
+  const event = await postJson(page, '/api/events', {
+    organization_id, title, slug,
+    starts_at:new Date(Date.now()+86_400_000).toISOString(),
+    ends_at:new Date(Date.now()+172_800_000).toISOString(), capacity:2,
+  });
+  expect(event.status).toBe(201);
+  const eventPath = '/api/events/' + event.data.id;
+  const category = await postJson(page, eventPath + '/ticket-categories', {
+    name:'Reserved', price_minor:1000, inventory:2, per_order_limit:1,
+  });
+  expect(category.status).toBe(201);
+  expect((await postJson(page, eventPath + '/seating', {count:2})).status).toBe(201);
+  expect((await postJson(page, eventPath + '/publish', {})).status).toBe(200);
+  const buyerPages = await Promise.all([browser.newPage({baseURL}), browser.newPage({baseURL})]);
+  try {
+    await Promise.all([signIn(buyerPages[0], 'demo'), signIn(buyerPages[1], 'scanner')]);
+    const seatMap = await (await buyerPages[0].request.get(eventPath + '/seats')).json();
+    expect(seatMap.seats).toHaveLength(2);
+    const seat_id = seatMap.seats[0].id;
+    const holds = await Promise.all(buyerPages.map(buyer => postJson(buyer, eventPath + '/seat-holds', {seat_id})));
+    expect(holds.map(hold => hold.status).sort()).toEqual([201, 409]);
+    const winner = holds.findIndex(hold => hold.status === 201);
+    const purchase = await postJson(buyerPages[winner], '/api/ticket-categories/' + category.data.id + '/purchase',
+      {quantity:1, seat_hold_key:holds[winner].data.hold_key}, slug);
+    expect(purchase.status).toBe(201);
+    expect(purchase.data.tickets).toHaveLength(1);
+    const loser = buyerPages[1-winner];
+    const after = await (await loser.request.get(eventPath + '/seats')).json();
+    expect(after.seats.some((seat: {id: number}) => seat.id === seat_id)).toBe(false);
+    expect(after.seats.some((seat: {id: number}) => seat.id === seatMap.seats[1].id)).toBe(true);
+    await Promise.all(buyerPages.map(buyer => buyer.goto('/wallet')));
+    await expect(buyerPages[winner].getByRole('article').filter({hasText:title})).toHaveCount(1);
+    await expect(loser.getByRole('article').filter({hasText:title})).toHaveCount(0);
+  } finally {
+    await Promise.all(buyerPages.map(buyer => buyer.close()));
+  }
+});
+
 test('authorized gate synchronizes a real ticket from the encrypted offline scanner', async ({ page, browser }) => {
   await signIn(page, 'demo');
   await page.getByRole('link', {name:'Explore campus'}).click();
