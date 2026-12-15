@@ -1,3 +1,4 @@
+import {useText} from '../i18n';
 import { useRef, useState } from 'react';
 import { Head, Link, router } from '@inertiajs/react';
 import QRCode from 'qrcode';
@@ -14,6 +15,7 @@ type CheckoutStatus = { public_id:string; title:string; status:string; expires_a
 type Page = { data:Ticket[]; prev_page_url:string|null; next_page_url:string|null };
 
 function TicketCard({ ticket }: {ticket:Ticket}) {
+  const {t,status} = useText();
   const [qr, setQr] = useState<{ image:string; code:string }>();
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -22,71 +24,73 @@ function TicketCard({ ticket }: {ticket:Ticket}) {
     try {
       const response = await fetch(`/wallet/${ticket.public_id}/code`, { headers:{Accept:'application/json'}, cache:'no-store' });
       const body = await response.json();
-      if (!response.ok) throw new Error(body.message || 'Code is unavailable.');
+      if (!response.ok) throw new Error(body.message || t('Code is unavailable.'));
       const image = await QRCode.toDataURL(body.code, {width:260, margin:3});
       setQr({ image, code:body.code });
-    } catch(error) { setError(error instanceof Error ? error.message : 'Code is unavailable.'); }
+    } catch(error) { setError(error instanceof Error ? error.message : t('Code is unavailable.')); }
     finally { setBusy(false); }
   }
   return <article className={panel}>
-    <p className="text-xs font-semibold uppercase tracking-widest text-teal-800">{ticket.status}</p>
+    <p className="text-xs font-semibold uppercase tracking-widest text-teal-800">{status(ticket.status)}</p>
     <h2 className="mt-2 text-xl font-bold">{ticket.title}</h2>
-    <p className="mt-2 text-sm text-slate-600">{ticket.venue || 'Campus'} · {dateInDar(ticket.starts_at)}{ticket.seat_label && ` · ${ticket.seat_label}`}</p>
-    {ticket.status === 'valid' && <button type="button" onClick={() => qr ? setQr(undefined) : void show()} disabled={busy} className={`mt-4 ${button}`}>{qr ? 'Hide code' : busy ? 'Loading…' : 'Show ticket code'}</button>}
+    <p className="mt-2 text-sm text-slate-600">{ticket.venue || t('Campus')} · {dateInDar(ticket.starts_at)}{ticket.seat_label && ` · ${ticket.seat_label}`}</p>
+    {ticket.status === 'valid' && <button type="button" onClick={() => qr ? setQr(undefined) : void show()} disabled={busy} className={`mt-4 ${button}`}>{qr ? t('Hide code') : busy ? t('Loading…') : t('Show ticket code')}</button>}
     {ticket.status === 'used' && ticket.event_status === 'completed' && !!Number(ticket.attendance_certificates) &&
       <form className="mt-4" method="post" action={`/wallet/attendance/${ticket.event_id}`}>
         <input type="hidden" name="_token" value={document.querySelector<HTMLMetaElement>('meta[name=csrf-token]')?.content ?? ''}/>
-        <button type="submit" className={button}>Open attendance certificate</button>
+        <button type="submit" className={button}>{t('Open attendance certificate')}</button>
       </form>}
-    {ticket.status === 'valid' && <details className="mt-4"><summary>Transfer this ticket</summary>
+    {ticket.status === 'valid' && <details className="mt-4"><summary>{t('Transfer this ticket')}</summary>
       <TaskForm label="Send transfer offer" onSubmit={async data => {
         await write(`/api/tickets/${ticket.public_id}/transfers`, {email:String(data.get('email') ?? '').trim()});
-        return 'Transfer offered. The ticket stays in your wallet until accepted.';
+        return t('Transfer offered. The ticket stays in your wallet until accepted.');
       }}><Input label="Verified member email" name="email" type="email" /></TaskForm></details>}
     {error && <p role="alert" className="mt-2 text-sm text-red-700">{error}</p>}
-    {qr && <div className="mt-4"><img src={qr.image} width="260" height="260" alt="UniPass QR admission ticket" /><p className="my-2 text-sm">Show this to a gate attendant. Anyone with the code can use the ticket.</p><code className="block select-all break-all rounded bg-slate-100 p-2 text-xs">{qr.code}</code></div>}
+    {qr && <div className="mt-4"><img src={qr.image} width="260" height="260" alt={t('UniPass QR admission ticket')} /><p className="my-2 text-sm">{t('Show this to a gate attendant. Anyone with the code can use the ticket.')}</p><code className="block select-all break-all rounded bg-slate-100 p-2 text-xs">{qr.code}</code></div>}
   </article>;
 }
 
 function HeldTicket({ hold }: {hold:Hold}) {
+  const {t} = useText();
   const key = useRef<string | undefined>(undefined);
   const [promo, setPromo] = useState<PromoPreview>();
-  return <div className={panel}><h3 className="font-bold">{hold.title} · {hold.name}</h3><p className="my-2 text-sm">{hold.quantity} ticket(s). Expires {dateInDar(hold.expires_at)}.</p>{!promo && <QuoteSummary quote={hold.quote} currency={hold.currency}/>}
+  return <div className={panel}><h3 className="font-bold">{hold.title} · {hold.name}</h3><p className="my-2 text-sm">{t('hold.expires','{quantity} ticket(s). Expires {when}.',{quantity:hold.quantity,when:dateInDar(hold.expires_at)})}</p>{!promo && <QuoteSummary quote={hold.quote} currency={hold.currency}/>}
     <PromoForm categoryId={hold.ticket_category_id} quantity={hold.quantity} onChange={value => {setPromo(value); key.current = undefined;}}/>
     {promo && <p>Promo total: {money(promo.total_minor, promo.currency)}</p>}
-    <TaskForm label="Complete sandbox checkout" onSubmit={async () => {
+    <TaskForm label={t('Complete sandbox checkout')} onSubmit={async () => {
       key.current ??= newKey();
       const order = await write<{status:string}>(`/api/ticket-categories/${hold.ticket_category_id}/purchase`, { quantity:hold.quantity, hold_key:hold.hold_key, expected_total_minor:promo?.total_minor ?? hold.quote.total_minor, ...(promo ? {promo_code:promo.code} : {}) }, 'POST', key.current);
       router.reload();
-      return order.status === 'pending' ? 'Payment pending. Refresh your wallet for updates.' : 'Ticket ready in your wallet.';
+      return order.status === 'pending' ? t('Payment pending. Refresh your wallet for updates.') : t('Ticket ready in your wallet.');
     }} />
   </div>;
 }
 
 export default function Wallet({user, tickets, holds, payments, checkoutStatuses = []}: {user:{name:string}; tickets:Page; holds:Hold[]; payments:Payment[]; checkoutStatuses?:CheckoutStatus[]}) {
-  return <PortalLayout name={user.name}><Head title="Ticket wallet" />
-    <h1 className="text-3xl font-bold">Ticket wallet</h1>
-    <p className="mb-6 mt-2 text-slate-600">Find your current tickets and unfinished reservations here. <Link href="/wallet/transfers" className="font-semibold underline">Manage ticket transfers</Link></p>
-    {checkoutStatuses.length > 0 && <section className={`mb-8 ${panel}`}><h2 className="mb-3 text-xl font-bold">Pending and unresolved checkouts</h2>
+  const {t,status} = useText();
+  return <PortalLayout name={user.name}><Head title={t('Ticket wallet')} />
+    <h1 className="text-3xl font-bold">{t('Ticket wallet')}</h1>
+    <p className="mb-6 mt-2 text-slate-600">{t('Find your current tickets and unfinished reservations here.')} <Link href="/wallet/transfers" className="font-semibold underline">{t('Manage ticket transfers')}</Link></p>
+    {checkoutStatuses.length > 0 && <section className={`mb-8 ${panel}`}><h2 className="mb-3 text-xl font-bold">{t('Pending and unresolved checkouts')}</h2>
       <ul className="divide-y divide-slate-200">{checkoutStatuses.map(order => <li className="py-2 text-sm" key={order.public_id}>
-        <strong>{order.title}</strong> · {order.status === 'compensated' ? 'Sandbox payment refunded' : order.status === 'review_required' ? 'Needs payment review' : order.status === 'pending' ? `Awaiting confirmation until ${dateInDar(order.expires_at)}` : order.status}
+        <strong>{order.title}</strong> · {order.status === 'compensated' ? t('Sandbox payment refunded') : order.status === 'review_required' ? t('Needs payment review') : order.status === 'pending' ? t('payment.awaiting','Awaiting confirmation until {when}',{when:dateInDar(order.expires_at)}) : status(order.status)}
       </li>)}</ul>
-      <button className={`mt-3 ${button}`} type="button" onClick={() => router.reload()}>Refresh wallet</button>
+      <button className={`mt-3 ${button}`} type="button" onClick={() => router.reload()}>{t('Refresh wallet')}</button>
     </section>}
-    {holds.length > 0 && <section className="mb-8 space-y-3"><h2 className="text-xl font-bold">Reserved tickets</h2>{holds.map(hold => <HeldTicket key={hold.hold_key} hold={hold} />)}</section>}
-    {!tickets.data.length && <div className={panel}>No tickets on this page. <Link href="/#events" className="font-semibold text-teal-800 underline">Explore events</Link>.</div>}
+    {holds.length > 0 && <section className="mb-8 space-y-3"><h2 className="text-xl font-bold">{t('Reserved tickets')}</h2>{holds.map(hold => <HeldTicket key={hold.hold_key} hold={hold} />)}</section>}
+    {!tickets.data.length && <div className={panel}>{t('No tickets on this page.')} <Link href="/#events" className="font-semibold text-teal-800 underline">{t('Explore events')}</Link>.</div>}
     <div className="grid gap-4 md:grid-cols-2">{tickets.data.map(ticket => <TicketCard key={ticket.public_id} ticket={ticket} />)}</div>
-    {payments.length > 0 && <section className={`mt-8 ${panel}`}><h2 className="mb-3 text-xl font-bold">Sandbox payments and refunds</h2>
+    {payments.length > 0 && <section className={`mt-8 ${panel}`}><h2 className="mb-3 text-xl font-bold">{t('Sandbox payments and refunds')}</h2>
       <ul className="divide-y divide-slate-200">{payments.map(payment => <li className="py-3" key={payment.id}>
-        <p className="font-semibold">{payment.title ?? 'Sandbox payment'} · {money(payment.amount_minor, payment.currency)}</p>
-        <a href={`/wallet/payments/${payment.id}/receipt`} className="text-sm font-medium text-teal-800 underline">Download sandbox receipt</a>
-        {payment.refund_status ? <p className="text-sm">Refund status: {payment.refund_status}</p> :
-          <details className="text-sm"><summary className="cursor-pointer font-medium text-teal-800">Request a refund</summary>
-            <p className="my-2">A separate finance approver must review this. This only affects the sandbox.</p>
-            <TaskForm label="Submit refund request" onSubmit={async () => { await write(`/api/payments/${payment.id}/refund`); router.reload(); return 'Refund requested.'; }}/>
+        <p className="font-semibold">{payment.title ?? t('Sandbox payment')} · {money(payment.amount_minor, payment.currency)}</p>
+        <a href={`/wallet/payments/${payment.id}/receipt`} className="text-sm font-medium text-teal-800 underline">{t('Download sandbox receipt')}</a>
+        {payment.refund_status ? <p className="text-sm">{t('Refund status:')} {status(payment.refund_status)}</p> :
+          <details className="text-sm"><summary className="cursor-pointer font-medium text-teal-800">{t('Request a refund')}</summary>
+            <p className="my-2">{t('A separate finance approver must review this. This only affects the sandbox.')}</p>
+            <TaskForm label={t('Submit refund request')} onSubmit={async () => { await write(`/api/payments/${payment.id}/refund`); router.reload(); return t('Refund requested.'); }}/>
           </details>}
       </li>)}</ul>
     </section>}
-    <nav className="mt-5 flex gap-4" aria-label="Ticket pages">{tickets.prev_page_url && <Link href={tickets.prev_page_url}>Previous</Link>}{tickets.next_page_url && <Link href={tickets.next_page_url}>Next</Link>}</nav>
+    <nav className="mt-5 flex gap-4" aria-label={t('Ticket pages')}>{tickets.prev_page_url && <Link href={tickets.prev_page_url}>{t('Previous')}</Link>}{tickets.next_page_url && <Link href={tickets.next_page_url}>{t('Next')}</Link>}</nav>
   </PortalLayout>;
 }

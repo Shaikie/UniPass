@@ -1,3 +1,4 @@
+import { preferredLanguage } from './i18n';
 export async function write<T>(url: string, data: Record<string, unknown> = {}, method = 'POST', key?: string): Promise<T> {
   const csrf = document.querySelector<HTMLMetaElement>('meta[name=csrf-token]')?.content ?? '';
   const cookie = document.cookie.split('; ').find(value => value.startsWith('XSRF-TOKEN='));
@@ -21,9 +22,9 @@ export function newKey(): string {
 }
 
 export function money(amount: number | null | undefined, currency = 'TZS'): string {
-  return `${currency} ${Number(amount ?? 0).toLocaleString('en-TZ')}`;
+  return `${currency} ${Number(amount ?? 0).toLocaleString(preferredLanguage() === 'sw' ? 'sw-TZ' : 'en-TZ')}`;
 }
 
 export function dateInDar(value: string): string {
-  return new Date(value).toLocaleString('en-TZ', { timeZone: 'Africa/Dar_es_Salaam', dateStyle: 'medium', timeStyle: 'short' });
+  return new Date(value).toLocaleString(preferredLanguage() === 'sw' ? 'sw-TZ' : 'en-TZ', { timeZone: 'Africa/Dar_es_Salaam', dateStyle: 'medium', timeStyle: 'short' });
 }

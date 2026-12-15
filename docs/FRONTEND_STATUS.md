@@ -26,3 +26,15 @@ browser implements BarcodeDetector. It requires 30-minute renewals to admit
 provisionally; reconciliation remains possible for up to eight hours in the
 same session. The in-workspace scanner also has a volatile mode that requires
 keeping its tab open.
+
+### Language choice
+English is the default. The English/Kiswahili selector is available on the
+public site, sign-in and registration flows, and shared portal navigation.
+It persists in browser storage, carries across navigation and reload, updates
+the document language, and localizes East African date and amount display.
+The student dashboard, wallet, sandbox checkout, fundraising checkout, and
+ticket-transfer screens use the shared Kiswahili dictionary. Event names,
+campus announcements, and other user-entered content are displayed as written.
+The choice is local to the browser, not synced to the account. Staff workspace
+forms, reports, notifications and emails, scanner PWA, saved PDFs, and generic
+server validation/errors are not comprehensively translated.
