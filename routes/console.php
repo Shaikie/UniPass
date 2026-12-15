@@ -1,5 +1,6 @@
 <?php
 
+use App\Domain\Audit\AuditRecorder;
 use App\Domain\Fees\CheckoutFees;
 use App\Domain\Ledger\VerifyLedger;
 use App\Domain\Organizations\ManageInstitutions;
@@ -271,3 +272,36 @@ if (config('unipass.runtime_heartbeat') && config('queue.default') !== 'sync' &&
         dispatch(new RecordWorkerHeartbeat);
     })->name('unipass-runtime-heartbeat')->everyMinute()->withoutOverlapping()->onOneServer();
 }
+Artisan::command('unipass:platform-finance {user_id} {action}', function () {
+    $user = User::query()->find($this->argument('user_id'));
+    $action = $this->argument('action');
+    if (! $user || ! in_array($action, ['grant', 'revoke'], true) || ($action === 'grant' && (! $user->hasVerifiedEmail() || ! $user->mfa_enabled_at))) {
+        $this->error('Use an existing user ID and grant or revoke. Grants require verified email and two-step verification.');
+
+        return 1;
+    }
+    $changed = DB::transaction(function () use ($user, $action) {
+        $locked = User::query()->whereKey($user->id)->lockForUpdate()->firstOrFail();
+        if ($action === 'grant' && (! $locked->hasVerifiedEmail() || ! $locked->mfa_enabled_at)) {
+            return false;
+        }
+        $before = DB::table('platform_finance_access')->where('user_id', $locked->id)->exists();
+        if ($action === 'grant' && ! $before) {
+            DB::table('platform_finance_access')->insert(['user_id' => $locked->id, 'created_at' => now(), 'updated_at' => now()]);
+        } elseif ($action === 'revoke') {
+            DB::table('platform_finance_access')->where('user_id', $locked->id)->delete();
+        }
+        app(AuditRecorder::class)->record('platform.finance.'.$action, 'platform_finance_access', $locked->id,
+            ['allowed' => $before], ['allowed' => $action === 'grant']);
+
+        return true;
+    });
+    if (! $changed) {
+        $this->error('Account is no longer eligible.');
+
+        return 1;
+    }
+    $this->info('Platform finance grant updated.');
+
+    return 0;
+})->purpose('Grant or revoke a verified user’s read-only platform finance access');

@@ -14,6 +14,7 @@ use App\Http\Controllers\PartnerEventsController;
 use App\Http\Controllers\PaymentReceiptController;
 use App\Http\Controllers\PlatformController;
 use App\Http\Controllers\ReportsController;
+use App\Http\Controllers\RevenueAnalyticsController;
 use App\Http\Controllers\SandboxWebhookController;
 use App\Http\Controllers\StaffController;
 use App\Http\Controllers\TicketPromotionController;
@@ -152,3 +153,5 @@ Route::post('/api/events/{event}/promotions', [TicketPromotionController::class,
 Route::post('/api/events/{event}/lifecycle', [EventLifecycleController::class, 'transition'])->middleware(['auth', 'throttle:checkout']);
 Route::post('/api/events/{event}/cover', [EventLifecycleController::class, 'upload'])->middleware(['auth', 'throttle:checkout']);
 Route::get('/events/{event}/cover', [EventLifecycleController::class, 'cover'])->middleware('throttle:120,1');
+Route::get('/platform/revenue', [RevenueAnalyticsController::class, 'platform'])->middleware(['auth', 'throttle:checkout']);
+Route::get('/workspaces/{organization}/analytics', [RevenueAnalyticsController::class, 'tenant'])->middleware(['auth', 'throttle:checkout']);
