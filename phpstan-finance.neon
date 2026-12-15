@@ -6,3 +6,11 @@ parameters:
     paths:
         - app/Domain/Fees
         - app/Domain/Ledger
+        - app/Domain/Events
+        - app/Domain/Handover
+        - app/Domain/Identity
+        - app/Domain/Notifications
+        - app/Domain/Reporting
+        - app/Domain/Seating
+        - app/Domain/Ticketing
+        - app/Http/Controllers/ReportsController.php
