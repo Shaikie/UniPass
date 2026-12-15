@@ -37,7 +37,8 @@ final class SandboxTicketEvents
                 'payload' => json_encode($data, JSON_THROW_ON_ERROR), 'received_at' => now(), 'created_at' => now(), 'updated_at' => now(),
             ]);
             if (! $added) {
-                $prior = DB::table('payment_events')->where('event_key', $eventKey)->first();
+                // A concurrent delivery may have committed after our first read.
+                $prior = DB::table('payment_events')->where('event_key', $eventKey)->lockForUpdate()->first();
                 abort_unless($prior && (int) $prior->payment_intent_id === (int) $payment->id && $prior->event_type === $data['type'], 409, 'This event ID is already in use.');
 
                 return 'duplicate';

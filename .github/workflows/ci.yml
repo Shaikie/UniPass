@@ -47,6 +47,7 @@ jobs:
       - run: php artisan migrate --seed --force
       - run: SESSION_DRIVER=array vendor/bin/pest
       - run: php tests/Acceptance/checkout-load.php
+      - run: php tests/Acceptance/async-ticket-concurrency.php
       - run: vendor/bin/phpstan analyse app --no-progress --memory-limit=512M
       - run: vendor/bin/pint --test
       - run: npm ci
