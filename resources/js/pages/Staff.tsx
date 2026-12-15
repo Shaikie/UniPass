@@ -1,4 +1,5 @@
 import { Head, Link, router } from '@inertiajs/react';
+import { useState } from 'react';
 import PortalLayout from '../components/PortalLayout';
 import { Input, TaskForm, field, panel } from '../components/TaskForm';
 import { dateInDar, write } from '../http';
@@ -6,7 +7,8 @@ import { dateInDar, write } from '../http';
 type Term = { id: number; name: string; starts_at: string; expires_at: string };
 type Assignment = { id: number; user_id: number; name: string; role: string; starts_at: string; expires_at: string|null; revoked_at: string|null };
 type Page<T> = { data: T[]; prev_page_url: string|null; next_page_url: string|null; current_page: number };
-type Props = { user: { id: number; name: string }; organization: { id: number; name: string }; terms: Page<Term>; upcomingTerms: Pick<Term, 'id'|'name'>[]; roles: string[]; assignments: Page<Assignment> };
+type Invitation = { id:number; email:string; expires_at:string };
+type Props = { user: { id: number; name: string }; organization: { id: number; name: string }; terms: Page<Term>; upcomingTerms: Pick<Term, 'id'|'name'>[]; roles: string[]; assignments: Page<Assignment>; invitations: Invitation[] };
 
 const read = (form: FormData, field: string) => String(form.get(field) ?? '').trim();
 const asDarTime = (form: FormData, field: string) => `${read(form, field)}:00+03:00`;
@@ -21,7 +23,8 @@ function Pagination({page, label}: {page: Page<unknown>; label: string}) {
   }</nav>;
 }
 
-export default function Staff({ user, organization, terms, upcomingTerms, roles, assignments }: Props) {
+export default function Staff({ user, organization, terms, upcomingTerms, roles, assignments, invitations = [] }: Props) {
+  const [invitationUrl, setInvitationUrl] = useState('');
   const url = `/workspaces/${organization.id}/staff`;
   async function save(path: string, body: Record<string, unknown>, message: string, method = 'POST') {
     await write(url + path, body, method);
@@ -34,6 +37,34 @@ export default function Staff({ user, organization, terms, upcomingTerms, roles,
     <Link className="text-sm font-semibold text-teal-800" href={`/workspaces/${organization.id}`}>← {organization.name}</Link>
     <h1 className="my-4 text-3xl font-bold">Staff access and leadership terms</h1>
     <p className="mb-6 text-slate-600">Give verified members access for a set term. Access ends automatically, while their ordinary membership remains.</p>
+    <section className={`${panel} mb-6`}>
+      <h2 className="mb-3 text-xl font-bold">Invite a member</h2>
+      <p className="mb-3 text-sm">Share the seven-day link privately. Only the verified email you enter can use it. An invitation does not grant a staff role.</p>
+      <TaskForm label="Create invitation" onSubmit={async form => {
+        const result = await write<{url:string}>(url + '/invitations', {email:read(form, 'email')});
+        setInvitationUrl(result.url);
+        router.reload({only:['invitations']});
+        return 'Invitation created. Share the link below.';
+      }}><Input label="Invitee email address" name="email" type="email"/></TaskForm>
+      {invitationUrl && <label className="mt-3 block text-sm font-semibold">Copy invitation link
+        <input className={field} value={invitationUrl} readOnly onFocus={event => event.currentTarget.select()}/>
+      </label>}
+      <ul>{invitations.map(invite => <li key={invite.id} className="mt-3 border-t py-2">
+        <p>{invite.email} · expires {date(invite.expires_at)}</p>
+        <TaskForm label="Revoke invitation" onSubmit={() => {
+          setInvitationUrl('');
+          return save(`/invitations/${invite.id}`, {}, 'Invitation revoked.', 'DELETE');
+        }}/>
+      </li>)}</ul>
+    </section>
+    <section className={`${panel} mb-6`}>
+      <h2 className="mb-3 text-xl font-bold">Manage membership</h2>
+      <p className="mb-3 text-sm">Suspension applies only in this organization and revokes staff access. Reactivation restores membership, not staff roles.</p>
+      <TaskForm label="Update membership" onSubmit={form => save('/memberships', {email:read(form,'email'), status:read(form,'status')}, 'Membership updated.', 'PATCH')}>
+        <Input label="Member email address" name="email" type="email"/>
+        <label className="block text-sm font-medium">New status<select name="status" className={field}><option value="suspended">Suspend</option><option value="active">Reactivate</option></select></label>
+      </TaskForm>
+    </section>
     <div className="grid gap-6 lg:grid-cols-2">
       <section className={panel}>
         <h2 className="mb-3 text-xl font-bold">Create a leadership term</h2>

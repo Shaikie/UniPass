@@ -62,7 +62,47 @@ class StaffController extends Controller
             'upcomingTerms' => DB::table('leadership_terms')->where('organization_id', $org)
                 ->where('expires_at', '>', now())->orderBy('starts_at')->limit(50)->get(['id', 'name']),
             'roles' => self::WEB_ROLES,
+            'invitations' => DB::table('membership_invitations')->where('organization_id', $org)
+                ->whereNull('accepted_at')->whereNull('revoked_at')->where('expires_at', '>', now())
+                ->latest('id')->limit(50)->get(['id', 'email', 'expires_at']),
         ]);
+    }
+
+    public function updateMembership(Request $request, Organization $organization)
+    {
+        $data = $request->validate(['email' => 'required|email|max:255', 'status' => 'required|in:active,suspended']);
+
+        return $this->change($request, $organization, function (int $org) use ($request, $data) {
+            $membership = DB::table('memberships as m')->join('users as u', 'u.id', '=', 'm.user_id')
+                ->where('m.organization_id', $org)->where('u.email', mb_strtolower(trim($data['email'])))
+                ->whereIn('m.status', ['active', 'suspended'])->first(['m.id', 'm.user_id', 'm.status']);
+            abort_unless($membership, 404);
+            abort_if((int) $membership->user_id === (int) $request->user()->id ||
+                DB::table('role_assignments as a')->join('roles as r', 'r.id', '=', 'a.role_id')
+                    ->where(['a.organization_id' => $org, 'a.user_id' => $membership->user_id, 'r.organization_id' => $org, 'r.name' => 'organization-admin'])
+                    ->whereNull('a.revoked_at')->where(fn ($q) => $q->whereNull('a.expires_at')->orWhere('a.expires_at', '>', now()))->exists(),
+                403, 'An administrator membership cannot be changed here.');
+            if ($membership->status === $data['status']) {
+                return response()->noContent();
+            }
+            if ($data['status'] === 'suspended') {
+                $assignments = DB::table('role_assignments')->where(['organization_id' => $org, 'user_id' => $membership->user_id])
+                    ->whereNull('revoked_at')->where(fn ($q) => $q->whereNull('expires_at')->orWhere('expires_at', '>', now()))->pluck('id');
+                if ($assignments->isNotEmpty()) {
+                    DB::table('role_assignments')->where('organization_id', $org)->whereIn('id', $assignments)
+                        ->update(['revoked_at' => now(), 'updated_at' => now()]);
+                    foreach ($assignments as $assignment) {
+                        $this->audit->record('staff.revoked', 'role_assignment', $assignment, null, ['reason' => 'membership_suspended'], $org);
+                    }
+                }
+            }
+            DB::table('memberships')->where(['organization_id' => $org, 'id' => $membership->id])
+                ->update(['status' => $data['status'], 'updated_at' => now()]);
+            $this->audit->record('membership.status_changed', 'membership', $membership->id,
+                ['status' => $membership->status], ['status' => $data['status']], $org);
+
+            return response()->noContent();
+        });
     }
 
     public function createTerm(Request $request, Organization $organization)

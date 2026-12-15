@@ -4,6 +4,7 @@ use App\Http\Controllers\AccountAccessController;
 use App\Http\Controllers\CertificatesController;
 use App\Http\Controllers\GoogleAccessController;
 use App\Http\Controllers\MarketplaceController;
+use App\Http\Controllers\MembershipInvitationController;
 use App\Http\Controllers\MfaController;
 use App\Http\Controllers\PartnerEventsController;
 use App\Http\Controllers\PlatformController;
@@ -71,10 +72,16 @@ Route::prefix('/workspaces/{organization}/staff')->middleware('auth')->controlle
     Route::get('/', 'show');
     Route::middleware('throttle:checkout')->group(function () {
         Route::post('/terms', 'createTerm');
+        Route::patch('/memberships', 'updateMembership');
         Route::post('/assignments', 'assign');
         Route::delete('/assignments/{assignment}', 'revoke')->whereNumber('assignment');
     });
 });
+
+Route::post('/workspaces/{organization}/staff/invitations', [MembershipInvitationController::class, 'create'])->middleware(['auth', 'throttle:checkout']);
+Route::delete('/workspaces/{organization}/staff/invitations/{invitation}', [MembershipInvitationController::class, 'revoke'])->whereNumber('invitation')->middleware(['auth', 'throttle:checkout']);
+Route::get('/membership-invitations/{token}', [MembershipInvitationController::class, 'show'])->where('token', '[a-f0-9]{64}')->middleware(['auth', 'throttle:checkout'])->name('membership-invitation.show');
+Route::post('/membership-invitations/{token}', [MembershipInvitationController::class, 'accept'])->where('token', '[a-f0-9]{64}')->middleware(['auth', 'throttle:checkout'])->name('membership-invitation.accept');
 
 Route::get('/workspaces/{organization}/reports', ReportsController::class)->middleware(['auth', 'throttle:checkout']);
 

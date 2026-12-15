@@ -73,3 +73,60 @@ it('activates a staff role only during its term and records idempotent grants an
     expect(DB::table('audit_logs')->where('entity_type', 'role_assignment')->where('entity_id', $id)->count())->toBe(2);
     $this->assertDatabaseHas('memberships', ['organization_id' => $home->id, 'user_id' => $member->id, 'status' => 'active']);
 });
+
+it('accepts only a valid verified tenant invitation once without granting staff rights', function () {
+    [$home, $away, $admin, $member, $outsider] = staffFixture();
+    $url = "/workspaces/$home->id/staff/invitations";
+    $params = ['email' => $outsider->email];
+    $this->actingAs($member)->postJson($url, $params)->assertForbidden();
+    $this->actingAs($admin)->postJson("/workspaces/$away->id/staff/invitations", $params)->assertForbidden();
+    $first = $this->postJson($url, $params)->assertCreated()->json();
+    $second = $this->postJson($url, $params)->assertCreated()->json();
+    $path = fn (array $invite) => parse_url($invite['url'], PHP_URL_PATH);
+    $this->actingAs($member)->postJson($path($second))->assertNotFound();
+    $this->actingAs($outsider)->postJson($path($first))->assertGone();
+    $this->withoutVite()->get($path($second))->assertInertia(fn (AssertableInertia $p) => $p->component('AcceptInvitation'));
+    $this->assertDatabaseMissing('memberships', ['organization_id' => $home->id, 'user_id' => $outsider->id]);
+    $this->postJson($path($second))->assertOk()->assertJsonPath('workspace', "/workspaces/$home->id");
+    $this->postJson($path($second))->assertGone();
+    $this->assertDatabaseHas('memberships', ['organization_id' => $home->id, 'user_id' => $outsider->id, 'status' => 'active']);
+    $this->assertDatabaseHas('memberships', ['organization_id' => $away->id, 'user_id' => $outsider->id, 'status' => 'active']);
+    expect(app(OrganizationAuthorization::class)->forOrganization($home->id, $outsider->id, 'staff.manage'))->toBeFalse();
+    expect(DB::table('membership_invitations')->where('id', $second['id'])->value('token_hash'))
+        ->toBe(hash('sha256', basename($path($second))));
+});
+
+it('rejects unverified, revoked, and expired membership invitations', function () {
+    [$home, , $admin] = staffFixture();
+    $url = "/workspaces/$home->id/staff/invitations";
+    $guest = User::create(['name' => 'Invitee', 'email' => 'invited@example.test', 'password' => 'local-test-only-password']);
+    $params = ['email' => $guest->email];
+    $first = $this->actingAs($admin)->postJson($url, $params)->assertCreated()->json();
+    $this->actingAs($guest)->postJson(parse_url($first['url'], PHP_URL_PATH))->assertForbidden();
+    $guest->markEmailAsVerified();
+    $this->actingAs($admin)->deleteJson("$url/{$first['id']}")->assertNoContent();
+    $this->actingAs($guest)->postJson(parse_url($first['url'], PHP_URL_PATH))->assertGone();
+    $second = $this->actingAs($admin)->postJson($url, $params)->assertCreated()->json();
+    $this->travel(8)->days();
+    $this->actingAs($guest)->postJson(parse_url($second['url'], PHP_URL_PATH))->assertGone();
+    $this->assertDatabaseMissing('memberships', ['organization_id' => $home->id, 'user_id' => $guest->id]);
+});
+
+it('suspends tenant membership and separately revokes staff access without automatically restoring it', function () {
+    [$home, $away, $admin, $member] = staffFixture();
+    $base = "/workspaces/$home->id/staff/memberships";
+    DB::table('memberships')->insert(['organization_id' => $away->id, 'user_id' => $member->id, 'status' => 'active']);
+    PilotRoles::grant($home->id, $member->id, 'scanner');
+    $canScan = fn () => app(OrganizationAuthorization::class)->forOrganization($home->id, $member->id, 'tickets.scan');
+    expect($canScan())->toBeTrue();
+    $this->actingAs($admin)->patchJson($base, ['status' => 'suspended', 'email' => $admin->email])->assertForbidden();
+    $this->patchJson($base, ['status' => 'suspended', 'email' => $member->email])->assertNoContent();
+    $this->patchJson($base, ['status' => 'suspended', 'email' => $member->email])->assertNoContent();
+    expect($canScan())->toBeFalse();
+    $this->assertDatabaseHas('memberships', ['organization_id' => $home->id, 'user_id' => $member->id, 'status' => 'suspended']);
+    $this->assertDatabaseHas('memberships', ['organization_id' => $away->id, 'user_id' => $member->id, 'status' => 'active']);
+    $this->patchJson($base, ['status' => 'active', 'email' => $member->email])->assertNoContent();
+    $this->assertDatabaseHas('memberships', ['organization_id' => $home->id, 'user_id' => $member->id, 'status' => 'active']);
+    expect($canScan())->toBeFalse();
+    expect(DB::table('audit_logs')->where('organization_id', $home->id)->where('action', 'membership.status_changed')->count())->toBe(2);
+});
