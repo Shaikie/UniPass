@@ -5,6 +5,7 @@ use App\Http\Controllers\CertificatesController;
 use App\Http\Controllers\ContributionScheduleController;
 use App\Http\Controllers\EventLifecycleController;
 use App\Http\Controllers\EventOperationsController;
+use App\Http\Controllers\FormalLeadershipController;
 use App\Http\Controllers\GoogleAccessController;
 use App\Http\Controllers\InstitutionAccessController;
 use App\Http\Controllers\MarketplaceController;
@@ -162,3 +163,7 @@ Route::post('/api/events/{event}/cover', [EventLifecycleController::class, 'uplo
 Route::get('/events/{event}/cover', [EventLifecycleController::class, 'cover'])->middleware('throttle:120,1');
 Route::get('/platform/revenue', [RevenueAnalyticsController::class, 'platform'])->middleware(['auth', 'throttle:checkout']);
 Route::get('/workspaces/{organization}/analytics', [RevenueAnalyticsController::class, 'tenant'])->middleware(['auth', 'throttle:checkout']);
+Route::get('/workspaces/{organization}/leadership', [FormalLeadershipController::class, 'show'])->middleware('auth');
+Route::post('/api/workspaces/{organization}/leadership/positions', [FormalLeadershipController::class, 'position'])->middleware(['auth', 'throttle:checkout']);
+Route::post('/api/workspaces/{organization}/leadership/handovers', [FormalLeadershipController::class, 'submit'])->middleware(['auth', 'throttle:checkout']);
+Route::post('/api/workspaces/{organization}/leadership/handovers/{handover}', [FormalLeadershipController::class, 'decide'])->whereNumber('handover')->middleware(['auth', 'throttle:checkout']);

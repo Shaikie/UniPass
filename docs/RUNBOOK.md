@@ -175,3 +175,15 @@ and deduplicate on the stable `X-UniPass-Event-Id`. A 2xx status acknowledges
 delivery. Due work is retried up to five times with backoff; terminal status and
 the last HTTP status are stored without response bodies or secrets. With
 delivery disabled, outbox entries may queue but no traffic is sent.
+### Formal leadership handover
+
+In the organization workspace select **Formal leadership handovers**. An
+administrator records the position, verified holder, and current leadership
+term. The holder records unfinished work and confirms the checklist before
+sending the record to another active, verified member. The recipient may
+accept after acknowledging the briefing, or decline. A different organization
+administrator approves or rejects the accepted request. After approval, only
+the recorded position holder changes; role assignments and system access do
+not transfer. Grant or revoke those separately under the existing term-bound
+staff workflow. Do not include passwords, personal details, or payment
+credentials in the transition summary.
