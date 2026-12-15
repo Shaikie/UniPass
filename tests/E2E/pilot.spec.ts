@@ -156,7 +156,7 @@ test('authorized gate synchronizes a real ticket from the encrypted offline scan
     await expect(gate.getByText('Server accepted 1 of 1.')).toBeVisible();
 
     await page.reload();
-    await expect(page.getByRole('article').filter({hasText:'CoICT Innovation Week'}).first().getByText('Used', {exact:true})).toBeVisible();
+    await expect(page.getByRole('article').filter({hasText:'CoICT Innovation Week'}).first().getByText(/^used$/i)).toBeVisible();
   } finally {
     await gateContext.close();
   }
