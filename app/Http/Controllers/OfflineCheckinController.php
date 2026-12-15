@@ -19,13 +19,14 @@ final class OfflineCheckinController extends Controller
             ->orderBy('id')->limit(10001)->pluck('secret_hash')->all();
         abort_if(count($fingerprints) > 10000, 409, 'This event is too large for offline mode.');
         $expires = now()->addMinutes(30)->getTimestamp();
+        $reconcileUntil = now()->addHours(8)->getTimestamp();
 
         return response()->json([
-            'fingerprints' => $fingerprints, 'expires' => $expires,
+            'fingerprints' => $fingerprints, 'expires' => $expires, 'reconcile_until' => $reconcileUntil,
             'grant' => Crypt::encryptString(json_encode([
                 'actor' => (int) $request->user()->id, 'event' => (int) $event->id, 'tenant' => (int) $event->organization_id,
                 'session' => hash('sha256', $request->session()->getId()), 'scan_until' => $expires, 'issued_at' => now()->getTimestamp(),
-                'reconcile_until' => now()->addHours(8)->getTimestamp(),
+                'reconcile_until' => $reconcileUntil,
             ], JSON_THROW_ON_ERROR)),
         ])->header('Cache-Control', 'private, no-store');
     }

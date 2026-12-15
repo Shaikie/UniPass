@@ -136,6 +136,7 @@ function Scanner({events}: {events:Event[]}) {
   }
   return <section className={panel}><h2 className="mb-3 text-xl font-bold">Gate check-in</h2>
     <p className="mb-3 text-sm text-slate-600">Use the full code from the attendee’s ticket. An offline result is provisional until synced; a ticket could already have been used at another gate.</p>
+    {events.length > 0 && <p className="mb-3 text-sm"><a className="underline" href={`/scanner/index.html?event=${events[0].id}`}>Open installable offline scanner</a>. Choose another event by ID if needed: {events.map(event=>`${event.title} (#${event.id})`).join(', ')}.</p>}
     {!events.length ? <p>No events ready for check-in.</p> : <TaskForm label="Validate ticket" reset={false} onSubmit={async data => {
       const event = number(data,'event');
       if (offlineBusy) throw new Error('Wait for the sync to finish.');

@@ -1,0 +1,1 @@
+{"id":"/scanner/","name":"UniPass Gate Scanner","short_name":"UniPass Scan","start_url":"/scanner/index.html","scope":"/scanner/","display":"standalone","background_color":"#f0fdfa","theme_color":"#134e4a","icons":[{"src":"/scanner/icon-192.png","sizes":"192x192","type":"image/png"},{"src":"/scanner/icon-512.png","sizes":"512x512","type":"image/png"}]}
