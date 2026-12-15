@@ -10,6 +10,7 @@ use App\Http\Controllers\PlatformController;
 use App\Http\Controllers\ReportsController;
 use App\Http\Controllers\SandboxWebhookController;
 use App\Http\Controllers\StaffController;
+use App\Http\Controllers\TicketTransferController;
 use App\Http\Controllers\WorkspaceController;
 use Illuminate\Support\Facades\Route;
 
@@ -114,3 +115,7 @@ Route::controller(GoogleAccessController::class)->group(function () {
 });
 
 Route::post('/api/sandbox/webhooks/tickets', [SandboxWebhookController::class, 'tickets'])->middleware('throttle:120,1');
+
+Route::get('/wallet/transfers', [TicketTransferController::class, 'index'])->middleware('auth');
+Route::post('/api/tickets/{ticket}/transfers', [TicketTransferController::class, 'store'])->middleware(['auth', 'throttle:checkout']);
+Route::post('/api/ticket-transfers/{transfer}/decision', [TicketTransferController::class, 'update'])->middleware(['auth', 'throttle:checkout']);

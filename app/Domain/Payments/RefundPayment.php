@@ -37,6 +37,8 @@ final class RefundPayment
             }
             $this->checkPayment($payment);
             if ($order) {
+                abort_if(DB::table('ticket_transfers as x')->join('tickets as t', 't.id', '=', 'x.ticket_id')->where('t.order_id', $order->id)
+                    ->where('x.organization_id', $order->organization_id)->where('x.status', 'accepted')->exists(), 409, 'An order with transferred tickets cannot use self-service refunds.');
                 abort_if(Ticket::query()->where('organization_id', $payment->organization_id)->where('order_id', $order->id)->where('status', 'used')->exists(), 409, 'A checked-in ticket cannot be refunded.');
             }
             $refund = Refund::create([

@@ -4,7 +4,7 @@ import QRCode from 'qrcode';
 import { QuoteSummary } from '../components/Checkout';
 import type { CheckoutQuote } from '../fees';
 import PortalLayout from '../components/PortalLayout';
-import { TaskForm, button, panel } from '../components/TaskForm';
+import { Input, TaskForm, button, panel } from '../components/TaskForm';
 import { dateInDar, money, newKey, write } from '../http';
 
 type Ticket = { public_id:string; event_id:number; event_status:string; attendance_certificates:boolean|number; title:string; status:string; seat_label?:string; venue:string; starts_at:string };
@@ -38,6 +38,11 @@ function TicketCard({ ticket }: {ticket:Ticket}) {
         <input type="hidden" name="_token" value={document.querySelector<HTMLMetaElement>('meta[name=csrf-token]')?.content ?? ''}/>
         <button type="submit" className={button}>Open attendance certificate</button>
       </form>}
+    {ticket.status === 'valid' && <details className="mt-4"><summary>Transfer this ticket</summary>
+      <TaskForm label="Send transfer offer" onSubmit={async data => {
+        await write(`/api/tickets/${ticket.public_id}/transfers`, {email:String(data.get('email') ?? '').trim()});
+        return 'Transfer offered. The ticket stays in your wallet until accepted.';
+      }}><Input label="Verified member email" name="email" type="email" /></TaskForm></details>}
     {error && <p role="alert" className="mt-2 text-sm text-red-700">{error}</p>}
     {qr && <div className="mt-4"><img src={qr.image} width="260" height="260" alt="UniPass QR admission ticket" /><p className="my-2 text-sm">Show this to a gate attendant. Anyone with the code can use the ticket.</p><code className="block select-all break-all rounded bg-slate-100 p-2 text-xs">{qr.code}</code></div>}
   </article>;
@@ -58,7 +63,7 @@ function HeldTicket({ hold }: {hold:Hold}) {
 export default function Wallet({user, tickets, holds, payments, checkoutStatuses = []}: {user:{name:string}; tickets:Page; holds:Hold[]; payments:Payment[]; checkoutStatuses?:CheckoutStatus[]}) {
   return <PortalLayout name={user.name}><Head title="Ticket wallet" />
     <h1 className="text-3xl font-bold">Ticket wallet</h1>
-    <p className="mb-6 mt-2 text-slate-600">Find your current tickets and unfinished reservations here.</p>
+    <p className="mb-6 mt-2 text-slate-600">Find your current tickets and unfinished reservations here. <Link href="/wallet/transfers" className="font-semibold underline">Manage ticket transfers</Link></p>
     {checkoutStatuses.length > 0 && <section className={`mb-8 ${panel}`}><h2 className="mb-3 text-xl font-bold">Pending and unresolved checkouts</h2>
       <ul className="divide-y divide-slate-200">{checkoutStatuses.map(order => <li className="py-2 text-sm" key={order.public_id}>
         <strong>{order.title}</strong> · {order.status === 'compensated' ? 'Sandbox payment refunded' : order.status === 'review_required' ? 'Needs payment review' : order.status === 'pending' ? `Awaiting confirmation until ${dateInDar(order.expires_at)}` : order.status}
