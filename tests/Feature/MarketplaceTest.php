@@ -2,6 +2,8 @@
 
 use App\Domain\Organizations\ManageInstitutions;
 use App\Domain\Organizations\PilotRoles;
+use App\Domain\Payments\PaymentGateway;
+use App\Http\Controllers\MarketplaceController;
 use App\Models\Organization;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -53,4 +55,65 @@ it('allows moderated tenant listings and stock-safe pickup holds without collect
     $this->actingAs($vendor)->patchJson("$base/reservations/$pickup", ['action' => 'fulfill'])->assertNoContent();
     $this->assertDatabaseHas('market_reservations', ['public_code' => $pickup, 'status' => 'fulfilled']);
     $this->assertDatabaseCount('payment_intents', 0);
+});
+
+it('requires a valid buyer, confirmed amount and live hold for sandbox vendor ledger allocation', function () {
+    config(['unipass.payment_mode' => 'sandbox', 'unipass.market_sandbox_checkout' => true]);
+    $org = Organization::create(['slug' => 'checkout-campus', 'name' => 'Checkout campus', 'type' => 'campus']);
+    $away = Organization::create(['slug' => 'away-campus', 'name' => 'Away campus', 'type' => 'campus']);
+    foreach ([$org, $away] as $tenant) {
+        app(ManageInstitutions::class)->setPlan($tenant, 'campus', null);
+    }
+    $make = function (string $role) use ($org, $away): User {
+        $user = User::create(['name' => $role, 'email' => "$role@market.example.test", 'password' => 'sandbox-test-password']);
+        $user->markEmailAsVerified();
+        foreach ([$org, $away] as $tenant) {
+            DB::table('memberships')->insert(['user_id' => $user->id, 'organization_id' => $tenant->id, 'status' => 'active']);
+        }
+
+        return $user;
+    };
+    $vendor = $make('vendor');
+    $buyer = $make('buyer');
+    $outsider = $make('other-vendor');
+    $vendorId = DB::table('market_vendors')->insertGetId(['organization_id' => $org->id, 'user_id' => $vendor->id, 'name' => 'Verified seller', 'status' => 'approved']);
+    $offer = DB::table('market_offers')->insertGetId(['organization_id' => $org->id, 'vendor_id' => $vendorId,
+        'name' => 'Shirt', 'description' => 'Pick up from seller', 'unit_price' => 10000, 'stock' => 1, 'status' => 'approved']);
+    $old = ['Idempotency-Key' => 'market-checkout-expired'];
+    $next = ['Idempotency-Key' => 'market-checkout-newer'];
+    $different = ['Idempotency-Key' => 'market-checkout-other'];
+    $base = "/workspaces/$org->id/marketplace";
+    $this->actingAs($buyer);
+    $expired = $this->postJson("$base/offers/$offer/reserve", ['quantity' => 1], $old)->assertCreated()->json('code');
+    $this->travel(25)->hours();
+    $this->postJson("$base/reservations/$expired/checkout", ['expected_total_minor' => 10000], $old)->assertConflict();
+    $code = $this->postJson("$base/offers/$offer/reserve", ['quantity' => 1], $next)->assertCreated()->json('code');
+    $path = "$base/reservations/$code";
+    $this->postJson("/workspaces/$away->id/marketplace/reservations/$code/checkout", ['expected_total_minor' => 10000], $next)->assertNotFound();
+    $this->actingAs($outsider)->postJson("$path/checkout", ['expected_total_minor' => 10000], $next)->assertNotFound();
+    config(['unipass.market_sandbox_checkout' => false]);
+    $this->actingAs($buyer)->postJson("$path/checkout", ['expected_total_minor' => 10000], $next)->assertNotFound();
+    $this->actingAs($vendor)->patchJson($path, ['action' => 'fulfill'])->assertConflict();
+    config(['unipass.market_sandbox_checkout' => true]);
+    $this->actingAs($buyer)->postJson("$path/checkout", ['expected_total_minor' => 9999], $next)->assertConflict();
+    $gateway = $this->mock(PaymentGateway::class);
+    $gateway->shouldReceive('initiate')->once()->andReturn(['provider' => 'sandbox', 'reference' => 'unexpected']);
+    $gateway->shouldReceive('confirmed')->once()->andReturnFalse();
+    $this->postJson("$path/checkout", ['expected_total_minor' => 10000], $next)->assertStatus(503);
+    $this->assertDatabaseCount('market_payments', 0);
+    $this->assertDatabaseCount('ledger_entries', 0);
+    $this->app->forgetInstance(PaymentGateway::class);
+    $this->app->forgetInstance(MarketplaceController::class);
+    $this->postJson("$path/checkout", ['expected_total_minor' => 10000], $next)->assertOk()->assertJsonPath('status', 'paid');
+    $this->postJson("$path/checkout", ['expected_total_minor' => 10000], $next)->assertOk();
+    $this->postJson("$path/checkout", ['expected_total_minor' => 10000], $different)->assertConflict();
+    $this->patchJson($path, ['action' => 'cancel'])->assertConflict();
+    $this->travel(25)->hours();
+    $this->postJson("$base/offers/$offer/reserve", ['quantity' => 1], $different)->assertConflict();
+    $this->actingAs($outsider)->patchJson($path, ['action' => 'fulfill'])->assertForbidden();
+    $this->actingAs($vendor)->patchJson($path, ['action' => 'fulfill'])->assertNoContent();
+    $this->assertDatabaseCount('market_payments', 1);
+    $this->assertDatabaseCount('ledger_entries', 2);
+    $this->assertDatabaseHas('market_reservations', ['public_code' => $code, 'status' => 'fulfilled']);
+    $this->assertDatabaseHas('ledger_accounts', ['organization_id' => $org->id, 'code' => "MARKET_VENDOR_$vendorId", 'type' => 'liability']);
 });

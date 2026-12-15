@@ -5,9 +5,9 @@ import { Input, TaskForm, field, panel } from '../components/TaskForm';
 import { dateInDar, money, newKey, write } from '../http';
 
 type Item = {id:number; name:string; description:string; currency:string; unit_price:number; vendor_name:string; event_title?:string; own_listing:boolean};
-type Hold = {name:string; public_code:string; quantity:number; currency:string; quoted_unit_price:number; status?:string; expires_at:string};
+type Hold = {name:string; public_code:string; quantity:number; currency:string; quoted_unit_price:number; status?:string; expires_at:string; sandbox_checkout_required?:boolean|number};
 type Props = {
-  user:{id:number;name:string}; organization:{id:number;name:string}; enabled:boolean; canModerate:boolean;
+  user:{id:number;name:string}; organization:{id:number;name:string}; enabled:boolean; canModerate:boolean; sandboxCheckout?:boolean;
   vendor?:{name:string;status:string}; catalog?:{data:Item[];next_page_url:string|null;prev_page_url:string|null};
   mine:Hold[]; pickup:Hold[]; events:{id:number;title:string}[]; pendingVendors:{id:number;name:string}[]; pendingOffers:Item[];
 };
@@ -32,7 +32,8 @@ function Offer({ item, base, own }: {item:Item;base:string;own:boolean}) {
   </article>;
 }
 
-export default function Marketplace({ user, organization, enabled, canModerate, vendor, catalog, mine, pickup, events, pendingVendors, pendingOffers }: Props) {
+export default function Marketplace({ user, organization, enabled, canModerate, sandboxCheckout, vendor, catalog, mine, pickup, events, pendingVendors, pendingOffers }: Props) {
+  const checkoutKeys = useRef(new Map<string, string>());
   const base = '/workspaces/'+organization.id+'/marketplace';
   async function save(path:string, data:Record<string,unknown>, message:string, method='POST') {
     await write(base+path,data,method);
@@ -48,7 +49,7 @@ export default function Marketplace({ user, organization, enabled, canModerate, 
   return <PortalLayout name={user.name}><Head title="Campus marketplace"/>
     <Link className="text-sm font-semibold text-teal-800" href={'/workspaces/'+organization.id}>← {organization.name}</Link>
     <h1 className="my-3 text-3xl font-bold">Campus marketplace</h1>
-    <p className="mb-6 text-slate-600">Reserve approved campus goods and event add-ons for pickup. UniPass does not collect payment for these reservations.</p>
+    <p className="mb-6 text-slate-600">Reserve approved campus goods and event add-ons for pickup. No real payment is collected.{sandboxCheckout && ' Paid listings can be checked out in sandbox mode.'}</p>
     {catalog && <section className="mb-6">
       <h2 className="mb-3 text-xl font-bold">Approved listings</h2>
       {catalog.data.length ? <div className="grid gap-4 sm:grid-cols-2">{catalog.data.map(item => <Offer key={item.id} item={item} base={base} own={item.own_listing}/>)}</div> : <p>No approved listings yet.</p>}
@@ -61,10 +62,24 @@ export default function Marketplace({ user, organization, enabled, canModerate, 
         {!mine.length && <p>No reservations yet.</p>}
         <ul className="divide-y divide-slate-200">{mine.map(item => {
           const open = item.status === 'held' && Date.parse(expires(item.expires_at)) > Date.now();
+          const needsPayment = Boolean(Number(item.sandbox_checkout_required));
+          const ready = item.status === 'paid' || (open && !needsPayment);
+          async function checkout() {
+            let key = checkoutKeys.current.get(item.public_code);
+            if (!key) {
+              key = newKey();
+              checkoutKeys.current.set(item.public_code, key);
+            }
+            await write(base+'/reservations/'+item.public_code+'/checkout',
+              {expected_total_minor:Number(item.quoted_unit_price) * item.quantity}, 'POST', key);
+            router.reload();
+            return 'Sandbox payment confirmed. No money was charged.';
+          }
           return <li className="space-y-1 py-3" key={item.public_code}>
             <p className="font-semibold">{item.name} × {item.quantity} · {money(Number(item.quoted_unit_price)*item.quantity,item.currency)}</p>
-            <p className="text-sm">{open ? 'Pickup code: '+item.public_code : item.status === 'held' ? 'Expired' : item.status}</p>
+            <p className="text-sm">{ready ? 'Pickup code: '+item.public_code : open ? 'Awaiting sandbox payment' : item.status === 'held' ? 'Expired' : item.status}</p>
             {open && <><p className="text-sm">Expires {dateInDar(expires(item.expires_at))}</p>
+            {needsPayment && sandboxCheckout && <TaskForm label="Pay in sandbox" onSubmit={checkout}/>}
             <TaskForm label="Cancel reservation" onSubmit={() => save('/reservations/'+item.public_code,{action:'cancel'},'Reservation cancelled.','PATCH')}/></>}
           </li>;
         })}</ul>

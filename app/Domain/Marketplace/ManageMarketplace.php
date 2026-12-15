@@ -103,14 +103,14 @@ final class ManageMarketplace
             }
             abort_unless($offer->status === 'approved' && $offer->vendor_status === 'approved', 409, 'This listing is unavailable.');
             $encumbered = (int) DB::table('market_reservations')->where(['organization_id' => $org->id, 'offer_id' => $offerId])
-                ->where(fn ($q) => $q->where('status', 'fulfilled')->orWhere(fn ($hold) => $hold->where('status', 'held')->where('expires_at', '>', now())))
+                ->where(fn ($q) => $q->whereIn('status', ['paid', 'fulfilled'])->orWhere(fn ($hold) => $hold->where('status', 'held')->where('expires_at', '>', now())))
                 ->sum('quantity');
             abort_if($quantity + $encumbered > $offer->stock, 409, 'There is not enough stock.');
             $id = DB::table('market_reservations')->insertGetId([
                 'organization_id' => $org->id, 'offer_id' => $offerId, 'user_id' => $user->id,
                 'public_code' => (string) Str::ulid(), 'request_key' => $key, 'quantity' => $quantity,
                 'quoted_unit_price' => $offer->unit_price, 'currency' => $offer->currency,
-                'status' => 'held', 'expires_at' => $expires, 'created_at' => now(), 'updated_at' => now(),
+                'status' => 'held', 'sandbox_checkout_required' => PayMarketReservation::enabled() && (int) $offer->unit_price > 0, 'expires_at' => $expires, 'created_at' => now(), 'updated_at' => now(),
             ]);
             $this->audit->record('market.reserved', 'market_reservation', $id, null, null, (int) $org->id);
 
@@ -133,7 +133,13 @@ final class ManageMarketplace
             if ($reservation->status === $next) {
                 return;
             }
-            abort_unless($reservation->status === 'held' && (! $fulfill || now()->lt($reservation->expires_at)), 409, 'This reservation has expired or is already closed.');
+            if ($fulfill) {
+                $needsPayment = (bool) $reservation->sandbox_checkout_required;
+                abort_unless($reservation->status === 'paid' || (! $needsPayment && $reservation->status === 'held' && now()->lt($reservation->expires_at)),
+                    409, 'This reservation is not paid or is no longer open.');
+            } else {
+                abort_unless($reservation->status === 'held', 409, 'Paid or closed reservations cannot be cancelled here.');
+            }
             DB::table('market_reservations')->where(['organization_id' => $org->id, 'id' => $reservation->id])->update(['status' => $next, 'updated_at' => now()]);
             $this->audit->record('market.reservation.'.$next, 'market_reservation', $reservation->id, ['status' => 'held'], ['status' => $next], (int) $org->id);
         }, 3);

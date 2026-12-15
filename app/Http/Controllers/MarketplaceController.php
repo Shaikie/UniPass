@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Domain\Marketplace\ManageMarketplace;
 use App\Domain\Marketplace\MarketAccess;
+use App\Domain\Marketplace\PayMarketReservation;
 use App\Models\Organization;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -21,7 +22,7 @@ class MarketplaceController extends Controller
         $org = $organization->id;
         $mine = DB::table('market_reservations as r')->join('market_offers as p', fn ($join) => $join->on('p.id', '=', 'r.offer_id')->on('p.organization_id', '=', 'r.organization_id'))
             ->where('r.organization_id', $org)->where('r.user_id', $user->id)->orderByDesc('r.id')->limit(50)
-            ->get(['p.name', 'r.public_code', 'r.quantity', 'r.quoted_unit_price', 'r.currency', 'r.status', 'r.expires_at']);
+            ->get(['p.name', 'r.public_code', 'r.quantity', 'r.quoted_unit_price', 'r.currency', 'r.status', 'r.expires_at', 'r.sandbox_checkout_required']);
         abort_unless($canBrowse || $mine->isNotEmpty(), 403);
         $vendor = $canBrowse ? DB::table('market_vendors')->where(['organization_id' => $org, 'user_id' => $user->id])->first(['id', 'name', 'status']) : null;
         $offers = DB::table('market_offers as p')->join('market_vendors as v', fn ($join) => $join->on('v.id', '=', 'p.vendor_id')->on('v.organization_id', '=', 'p.organization_id'))
@@ -30,7 +31,9 @@ class MarketplaceController extends Controller
         $pickup = $vendor?->status === 'approved' ? DB::table('market_reservations as r')
             ->join('market_offers as p', fn ($join) => $join->on('p.id', '=', 'r.offer_id')->on('p.organization_id', '=', 'r.organization_id'))
             ->where('r.organization_id', $org)->where('p.vendor_id', $vendor->id)
-            ->where('r.status', 'held')->where('r.expires_at', '>', now())->orderBy('r.expires_at')->limit(50)
+            ->where(fn ($q) => $q->where('r.status', 'paid')->orWhere(fn ($held) => $held->where('r.status', 'held')
+                ->where('r.expires_at', '>', now())->where('r.sandbox_checkout_required', false)))
+            ->orderBy('r.expires_at')->limit(50)
             ->get(['p.name', 'r.public_code', 'r.quantity', 'r.quoted_unit_price', 'r.currency', 'r.expires_at']) : [];
         $catalog = $canBrowse ? (clone $offers)->where('p.status', 'approved')->where('v.status', 'approved')
             ->where(fn ($q) => $q->whereNull('p.event_id')->orWhere(fn ($q) => $q->whereIn('e.visibility', ['public', 'restricted'])
@@ -49,6 +52,7 @@ class MarketplaceController extends Controller
             'organization' => $organization->only(['id', 'name']),
             'enabled' => $canBrowse,
             'canModerate' => $moderator,
+            'sandboxCheckout' => $canBrowse && PayMarketReservation::enabled(),
             'vendor' => $vendor,
             'catalog' => $catalog,
             'mine' => $mine,
@@ -101,6 +105,15 @@ class MarketplaceController extends Controller
             'currency' => $result->currency, 'unit_price' => $result->quoted_unit_price,
             'status' => $result->status, 'expires_at' => $result->expires_at,
         ], 201);
+    }
+
+    public function checkout(Request $request, Organization $organization, string $code, PayMarketReservation $pay)
+    {
+        $data = $request->validate(['expected_total_minor' => 'required|integer|min:1|max:100000000']);
+        $key = $request->header('Idempotency-Key');
+        abort_unless(is_string($key) && preg_match('/^[a-zA-Z0-9_-]{12,100}$/D', $key), 422, 'Idempotency-Key is required.');
+
+        return response()->json($pay->execute($organization, $request->user(), $code, (int) $data['expected_total_minor'], $key));
     }
 
     public function updateReservation(Request $request, Organization $organization, string $code)
