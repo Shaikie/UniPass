@@ -3,7 +3,9 @@
 declare(strict_types=1);
 
 use App\Domain\Payments\SandboxTicketEvents;
+use App\Domain\Seating\HoldSeat;
 use App\Domain\Ticketing\PurchaseTicket;
+use App\Domain\Ticketing\TicketWaitlist;
 use App\Models\Order;
 use App\Models\PaymentIntent;
 use App\Models\TicketCategory;
@@ -11,6 +13,7 @@ use Illuminate\Contracts\Console\Kernel;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
+use Symfony\Component\HttpKernel\Exception\HttpException;
 
 require dirname(__DIR__, 2).'/vendor/autoload.php';
 $app = require dirname(__DIR__, 2).'/bootstrap/app.php';
@@ -155,3 +158,55 @@ if ($callbackResult === 'confirmed' && $expiredCount === 0) {
     throw new RuntimeException('Unexpected race outcome at allocation expiry.');
 }
 echo "MySQL async acceptance passed: one issue across eight concurrent deliveries; consistent cutoff winner ($callbackResult).\n";
+
+// Exactly one row of three seats. A second group and a direct buyer must
+// not take any part of the first group's row, regardless of lock order.
+$event = DB::table('events')->insertGetId([
+    'organization_id' => $org, 'title' => 'Synthetic adjacent seat race', 'slug' => $prefix.'-seats',
+    'status' => 'registration_open', 'visibility' => 'public', 'starts_at' => now()->subHour(), 'ends_at' => now()->addHour(),
+]);
+$layout = DB::table('venue_layouts')->insertGetId(['organization_id' => $org, 'name' => 'Fixture', 'venue' => 'Fixture', 'layout' => '[]']);
+$seats = [];
+for ($i = 1; $i <= 3; $i++) {
+    $seats[] = DB::table('seats')->insertGetId(['venue_layout_id' => $layout, 'label' => "A$i", 'row_code' => 'A', 'row_position' => $i]);
+    DB::table('event_seats')->insert(['event_id' => $event, 'seat_id' => end($seats)]);
+}
+$later = DB::table('users')->insertGetId(['name' => 'Synthetic later buyer', 'email' => $prefix.'-later@example.test', 'password' => Hash::make(bin2hex(random_bytes(32)))]);
+DB::table('memberships')->insert([
+    ['organization_id' => $org, 'user_id' => $buyer, 'status' => 'active'],
+    ['organization_id' => $org, 'user_id' => $later, 'status' => 'active'],
+]);
+$category = TicketCategory::create([
+    'event_id' => $event, 'name' => 'Adjacent queue', 'inventory' => 3, 'per_order_limit' => 3, 'price_minor' => 1000, 'currency' => 'TZS',
+])->refresh();
+app(TicketWaitlist::class)->execute($buyer, $category, 'join', 3);
+app(TicketWaitlist::class)->execute($later, $category, 'join', 2);
+$outcome = function (callable $task): string {
+    try {
+        $task();
+
+        return 'success';
+    } catch (HttpException $e) {
+        if ($e->getStatusCode() !== 409) {
+            throw $e;
+        }
+
+        return 'conflict';
+    }
+};
+$results = $race([
+    fn () => $outcome(fn () => app(TicketWaitlist::class)->execute($buyer, $category, 'claim')),
+    fn () => $outcome(fn () => app(TicketWaitlist::class)->execute($later, $category, 'claim')),
+    fn () => $outcome(fn () => app(HoldSeat::class)->execute($event, $seats[1], $later)),
+]);
+ksort($results);
+$allocation = DB::table('reservations')->where('event_id', $event)->sole();
+$holds = DB::table('seat_holds')->where('event_id', $event)->get();
+if ($results !== ['success', 'conflict', 'conflict'] || (int) $allocation->user_id !== $buyer || (int) $allocation->quantity !== 3
+    || $allocation->status !== 'held' || $holds->count() !== 3 || $holds->pluck('event_seat_id')->unique()->count() !== 3
+    || $holds->contains(fn ($hold) => $hold->status !== 'held'
+        || (int) $hold->user_id !== $buyer || (int) $hold->reservation_id !== (int) $allocation->id)
+    || DB::table('ticket_waitlist')->where(['ticket_category_id' => $category->id, 'user_id' => $later])->value('status') !== 'queued') {
+    throw new RuntimeException('The first group did not retain its entire row under contention.');
+}
+echo "MySQL adjacent-seat acceptance passed: one full FIFO group allocated, competing claim and direct hold rejected.\n";

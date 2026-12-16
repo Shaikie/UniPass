@@ -2,6 +2,12 @@
 
 declare(strict_types=1);
 
+use App\Domain\Payments\SandboxTicketEvents;
+use App\Domain\Seating\AdjacentSeats;
+use App\Domain\Seating\HoldSeat;
+use App\Domain\Ticketing\PurchaseTicket;
+use App\Models\PaymentIntent;
+use App\Models\TicketCategory;
 use Illuminate\Contracts\Console\Kernel;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
@@ -83,17 +89,70 @@ $snapshot = function () use ($legacyFields): array {
     return $rows;
 };
 $before = $snapshot();
-$migrate();
+$adjacentMigration = 'database/migrations/2026_12_16_090001_add_adjacent_seat_groups.php';
+$beforeAdjacent = array_values(array_filter(array_map(
+    fn (string $file) => 'database/migrations/'.basename($file),
+    glob(dirname(__DIR__, 2).'/database/migrations/*.php')
+), fn (string $file) => $file < $adjacentMigration));
+$migrate($beforeAdjacent);
 if ($snapshot() !== $before
     || DB::table('student_verifications')->whereNull('organization_id')->count() !== 1
     || DB::table('payment_intents')->where('status', 'confirmed')->whereNull('expires_at')->count() !== 1
     || ! Schema::hasTable('fee_rules')) {
     throw new RuntimeException('Upgrade changed historical records, mis-scoped a legacy verification or did not reach the release schema.');
 }
+// Create a checkout using the old single-seat storage shape before applying
+// the adjacent-seat migration. Keep the historical snapshot checks above separate.
+$secret = bin2hex(random_bytes(32));
+config(['unipass.payment_mode' => 'sandbox', 'unipass.sandbox_async_tickets' => true, 'unipass.sandbox_webhook_secret' => $secret]);
+$assignedEvent = DB::table('events')->insertGetId([
+    'organization_id' => $org, 'title' => 'Synthetic legacy seat checkout', 'slug' => 'legacy-seat',
+    'status' => 'registration_open', 'visibility' => 'public', 'starts_at' => now(), 'ends_at' => now()->addDay(),
+]);
+$assignedCategory = TicketCategory::create([
+    'event_id' => $assignedEvent, 'name' => 'Reserved seat', 'inventory' => 2, 'per_order_limit' => 2, 'price_minor' => 1500, 'currency' => 'TZS',
+])->refresh();
+$layout = DB::table('venue_layouts')->insertGetId(['organization_id' => $org, 'name' => 'Legacy room', 'venue' => 'Fixture', 'layout' => '[]']);
+foreach (['A1', 'A2'] as $label) {
+    $seat = DB::table('seats')->insertGetId(['venue_layout_id' => $layout, 'label' => $label]);
+    DB::table('event_seats')->insert(['event_id' => $assignedEvent, 'seat_id' => $seat]);
+}
+$hold = app(HoldSeat::class)->execute($assignedEvent, $seat, $user);
+$checkout = app(PurchaseTicket::class)->execute($user, $assignedCategory, 1, 'legacy-seat-checkout', seatKey: $hold->hold_key);
+$payment = PaymentIntent::query()->where('order_id', $checkout->id)->sole();
+$metadata = $payment->metadata;
+if ($checkout->status !== 'pending' || ($metadata['seat_hold_ids'] ?? []) !== [$hold->id]) {
+    throw new RuntimeException('Could not stage the legacy pending checkout.');
+}
+unset($metadata['seat_hold_ids']);
+$metadata['seat_hold_id'] = $hold->id;
+$payment->update(['metadata' => $metadata]);
+
+$migrate();
+if (DB::table('seats')->where('venue_layout_id', $layout)->whereNull('row_code')->whereNull('row_position')->count() !== 2
+    || app(AdjacentSeats::class)->find($assignedEvent, 2, false) !== []
+    || count(app(AdjacentSeats::class)->find($assignedEvent, 1, true)) !== 1
+    || $payment->refresh()->metadata !== $metadata) {
+    throw new RuntimeException('Migration changed the old layout or pending checkout metadata.');
+}
+$timestamp = now()->getTimestamp();
+$body = json_encode([
+    'id' => 'legacy-seat-confirmation', 'type' => 'payment.confirmed', 'reference' => $payment->provider_reference,
+    'amount_minor' => $payment->amount_minor, 'currency' => $payment->currency,
+], JSON_THROW_ON_ERROR);
+$signature = hash_hmac('sha256', $timestamp.'.'.$body, $secret);
+$gateway = app(SandboxTicketEvents::class);
+if ($gateway->receive($body, $signature, $timestamp) !== 'confirmed'
+    || $gateway->receive($body, $signature, $timestamp) !== 'duplicate'
+    || $checkout->refresh()->status !== 'paid' || $checkout->tickets()->count() !== 1
+    || DB::table('event_seats')->where('id', $hold->event_seat_id)->value('status') !== 'booked'
+    || $hold->refresh()->status !== 'consumed') {
+    throw new RuntimeException('Legacy pending payment did not book its original seat exactly once after upgrade.');
+}
 $migrationCount = DB::table('migrations')->count();
 $migrate();
-if (DB::table('migrations')->count() !== $migrationCount || $snapshot() !== $before) {
+if (DB::table('migrations')->count() !== $migrationCount || $checkout->tickets()->count() !== 1) {
     throw new RuntimeException('A repeated migration changed the upgraded database.');
 }
 
-echo "Verified legacy rows and relationships, no inferred student tenant, and a no-op repeat migration.\n";
+echo "Verified legacy relationships, unstructured layouts, scalar pending seat confirmation, and a no-op repeat migration.\n";
