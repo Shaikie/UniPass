@@ -187,3 +187,7 @@ the recorded position holder changes; role assignments and system access do
 not transfer. Grant or revoke those separately under the existing term-bound
 staff workflow. Do not include passwords, personal details, or payment
 credentials in the transition summary.
+
+### MySQL error 1419 during sandbox migrations
+
+The bundled Compose MySQL is for local testing with synthetic data. MySQL 8 enables binary logging by default, which can block the local app account from creating immutable audit and ledger triggers. This checkout sets `--skip-log-bin` only on the bundled sandbox service, not on production MySQL. If your existing **local sandbox** already started before that change, run `docker compose up -d --wait mysql redis`, then rerun `docker compose run --rm app php artisan migrate`. Compose reuses the named database volume. Keep your existing `.env` and application key; do not grant the app root privileges or delete the volume.

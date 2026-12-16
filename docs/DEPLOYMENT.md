@@ -1,6 +1,6 @@
 # Deployment
 
-The supported baseline is Docker Compose with app, nginx, MySQL, Redis, and a frontend tooling profile. Production should add dedicated queue and scheduler processes, Horizon, TLS termination, encrypted secret storage, object storage, backups, restore drills, monitoring, and an error-reporting DSN.
+The local sandbox uses Docker Compose with app, nginx, MySQL, Redis, and a frontend tooling profile. Do not deploy the bundled sandbox database service in production. Production should use separately managed MySQL and add dedicated queue and scheduler processes, Horizon, TLS termination, encrypted secret storage, object storage, backups, restore drills, monitoring, and an error-reporting DSN.
 
 Before production: run migrations, seed only non-sensitive reference data, disable demo credentials, configure session cookies and CSP, enable rate limits, configure approved mail and payment adapters, verify webhook signatures, test reconciliation, and record RPO/RTO targets. The `/up` endpoint is the minimum health check.
 
@@ -21,6 +21,9 @@ tenant for unscoped legacy verification rows; arrange operator review instead.
 If an upgrade fails, keep writes paused and restore the verified backup and
 matching application build. Do not rely on rolling back additive MySQL DDL to
 recover historical data.
+
+
+The local Compose MySQL disables binary logging only to let the non-root sandbox account run trigger migrations. In production, retain binary logging and point-in-time recovery. Have the DBA run the append-only trigger migrations with a dedicated authorized migration account; the runtime account must not receive server-admin or DDL privileges. Rehearse that procedure on the real production database configuration before launch. See the [MySQL binary logging and trigger rules](https://dev.mysql.com/doc/refman/8.0/en/stored-programs-logging.html).
 
 ## Sandbox-safe staging checks
 
