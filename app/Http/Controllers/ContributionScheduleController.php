@@ -8,18 +8,21 @@ use App\Domain\Contributions\RunSandboxRecurringContributions;
 use App\Domain\Fees\CheckoutFees;
 use App\Models\Campaign;
 use Carbon\CarbonImmutable;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Inertia\Inertia;
+use Inertia\Response as InertiaResponse;
+use Symfony\Component\HttpFoundation\Response;
 
 final class ContributionScheduleController extends Controller
 {
     public function __construct(private AuditRecorder $audit) {}
 
-    public function index(Request $request, CheckoutFees $fees)
+    public function index(Request $request, CheckoutFees $fees): InertiaResponse
     {
         $plans = DB::table('contribution_schedules as s')->join('campaigns as c', fn ($join) => $join->on('c.id', '=', 's.campaign_id')->on('c.organization_id', '=', 's.organization_id'))
-            ->where('s.user_id', $request->user()->id)->orderByDesc('s.id')
+            ->where('s.user_id', $this->authenticatedUser($request)->id)->orderByDesc('s.id')
             ->paginate(15, ['s.id', 's.kind', 's.organization_id', 's.cancelled_at', 's.sandbox_auto_limit_minor', 'c.title', 'c.fee_type']);
         $plans->through(function ($plan) use ($fees) {
             $settings = $fees->settings((int) $plan->organization_id, 'contribution', $plan->fee_type);
@@ -27,8 +30,8 @@ final class ContributionScheduleController extends Controller
                 'contribution_schedule_id' => $plan->id, 'organization_id' => $plan->organization_id,
             ])->orderBy('sequence')->get()->map(function ($item) use ($fees, $settings) {
                 $attempt = $this->latestAttempt($item);
-                $item->status = $attempt?->status ?? 'scheduled';
-                $item->refunded_principal_minor = (int) ($attempt?->refunded_principal_minor ?? 0);
+                $item->status = $attempt->status ?? 'scheduled';
+                $item->refunded_principal_minor = (int) ($attempt->refunded_principal_minor ?? 0);
                 $item->quote = $fees->quote((int) $item->amount_minor, $settings);
 
                 return $item;
@@ -37,25 +40,25 @@ final class ContributionScheduleController extends Controller
             return $plan;
         });
 
-        return Inertia::render('ContributionSchedules', ['user' => $request->user()->only('name'), 'plans' => $plans,
+        return Inertia::render('ContributionSchedules', ['user' => $this->authenticatedUser($request)->only('name'), 'plans' => $plans,
             'sandboxAutoEnabled' => RunSandboxRecurringContributions::enabled(),
             'today' => CarbonImmutable::today('Africa/Dar_es_Salaam')->toDateString()]);
     }
 
-    public function create(Request $request, Campaign $campaign)
+    public function create(Request $request, Campaign $campaign): JsonResponse
     {
         $data = $request->validate([
             'kind' => 'required|in:installments,monthly', 'amount_minor' => 'required|integer|min:1|max:100000000',
             'count' => 'required|integer|min:2|max:24', 'key' => 'required|string|max:120',
             'sandbox_auto_limit_minor' => 'sometimes|required|integer|min:1|max:200000000',
         ]);
-        $owner = (int) $request->user()->id;
+        $owner = (int) $this->authenticatedUser($request)->id;
         $key = hash('sha256', $data['key']);
         $limit = isset($data['sandbox_auto_limit_minor']) ? (int) $data['sandbox_auto_limit_minor'] : null;
         $fingerprint = hash('sha256', json_encode([(int) $campaign->id, $data['kind'], (int) $data['amount_minor'], (int) $data['count'],
             ...($limit === null ? [] : [$limit]),
         ], JSON_THROW_ON_ERROR));
-        abort_if($limit !== null && (! RunSandboxRecurringContributions::enabled() || ! $request->user()->hasVerifiedEmail()
+        abort_if($limit !== null && (! RunSandboxRecurringContributions::enabled() || ! $this->authenticatedUser($request)->hasVerifiedEmail()
             || $data['kind'] !== 'monthly' || $limit < (int) $data['amount_minor']), 422, 'Use a verified account and a valid monthly sandbox limit.');
 
         return DB::transaction(function () use ($campaign, $data, $owner, $key, $fingerprint, $limit) {
@@ -96,23 +99,23 @@ final class ContributionScheduleController extends Controller
         }, 3);
     }
 
-    public function pay(Request $request, int $schedule, int $installment, MakeContribution $contribute)
+    public function pay(Request $request, int $schedule, int $installment, MakeContribution $contribute): JsonResponse
     {
         $data = $request->validate(['expected_total_minor' => 'required|integer|min:1|max:200000000']);
 
         return DB::transaction(function () use ($request, $schedule, $installment, $contribute, $data) {
             $plan = $this->ownedPlan($request, $schedule);
             $item = DB::table('contribution_installments')->where(['id' => $installment, 'contribution_schedule_id' => $plan->id, 'organization_id' => $plan->organization_id])->first();
-            abort_unless($item, 404);
+            abort_unless($item !== null, 404);
             $latest = $this->latestAttempt($item);
             if ($latest && in_array($latest->status, ['confirmed', 'pending', 'review_required'], true)) {
                 return response()->json(['status' => $latest->status]);
             }
             abort_if($plan->cancelled_at !== null, 409, 'This schedule is cancelled.');
             abort_if($item->due_on > CarbonImmutable::today('Africa/Dar_es_Salaam')->toDateString(), 409, 'This installment is not due yet.');
-            $campaign = Campaign::query()->where('organization_id', $plan->organization_id)->findOrFail($plan->campaign_id);
+            $campaign = Campaign::query()->where('organization_id', $plan->organization_id)->where('id', $plan->campaign_id)->firstOrFail();
             $record = $contribute->execute($campaign, (int) $plan->user_id, (int) $item->amount_minor, false,
-                hash_hmac('sha256', 'schedule:'.$plan->id.':'.$item->id.':'.($latest?->attempt_id ?? 'first'), (string) config('app.key')), (int) $data['expected_total_minor']);
+                hash_hmac('sha256', 'schedule:'.$plan->id.':'.$item->id.':'.($latest->attempt_id ?? 'first'), (string) config('app.key')), (int) $data['expected_total_minor']);
             DB::table('contribution_installment_attempts')->insert(['organization_id' => $plan->organization_id,
                 'contribution_installment_id' => $item->id, 'contribution_id' => $record->id]);
 
@@ -120,7 +123,7 @@ final class ContributionScheduleController extends Controller
         }, 3);
     }
 
-    public function cancel(Request $request, int $schedule)
+    public function cancel(Request $request, int $schedule): Response
     {
         return DB::transaction(function () use ($request, $schedule) {
             $plan = $this->ownedPlan($request, $schedule);
@@ -134,15 +137,15 @@ final class ContributionScheduleController extends Controller
         }, 3);
     }
 
-    private function ownedPlan(Request $request, int $id): object
+    private function ownedPlan(Request $request, int $id): \stdClass
     {
-        $plan = DB::table('contribution_schedules')->where(['id' => $id, 'user_id' => $request->user()->id])->lockForUpdate()->first();
-        abort_unless($plan, 404);
+        $plan = DB::table('contribution_schedules')->where(['id' => $id, 'user_id' => $this->authenticatedUser($request)->id])->lockForUpdate()->first();
+        abort_unless($plan !== null, 404);
 
         return $plan;
     }
 
-    private function latestAttempt(object $item): ?object
+    private function latestAttempt(\stdClass $item): ?\stdClass
     {
         return DB::table('contribution_installment_attempts as a')
             ->join('contributions as c', fn ($join) => $join->on('c.id', '=', 'a.contribution_id')->on('c.organization_id', '=', 'a.organization_id'))

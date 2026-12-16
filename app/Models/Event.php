@@ -26,11 +26,13 @@ class Event extends Model
         return $this->hasMany(TicketCategory::class);
     }
 
+    /** @return HasMany<EventSeat, $this> */
     public function eventSeats(): HasMany
     {
         return $this->hasMany(EventSeat::class);
     }
 
+    /** @return HasMany<Ticket, $this> */
     public function tickets(): HasMany
     {
         return $this->hasMany(Ticket::class);

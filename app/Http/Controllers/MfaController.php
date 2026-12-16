@@ -5,6 +5,8 @@ namespace App\Http\Controllers;
 use App\Domain\Audit\AuditRecorder;
 use App\Domain\Identity\AccountMfa;
 use App\Models\User;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Auth;
@@ -14,6 +16,7 @@ use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
+use Symfony\Component\HttpFoundation\Response;
 
 class MfaController extends Controller
 {
@@ -23,18 +26,18 @@ class MfaController extends Controller
 
     public function __construct(private readonly AccountMfa $mfa, private readonly AuditRecorder $audit) {}
 
-    public function settings(Request $request)
+    public function settings(Request $request): Response
     {
-        return Inertia::render('MfaSettings', [
-            'user' => $request->user()->only(['name']),
-            'verified' => $request->user()->hasVerifiedEmail(),
+        $response = Inertia::render('MfaSettings', [
+            'user' => $this->authenticatedUser($request)->only(['name']),
+            'verified' => $this->authenticatedUser($request)->hasVerifiedEmail(),
             'googleAvailable' => GoogleAccessController::available(),
-            'googleLinked' => (bool) $request->user()->google_subject,
+            'googleLinked' => (bool) $this->authenticatedUser($request)->google_subject,
             'googleError' => $request->session()->get('errors')?->first('google'),
-            'enabled' => (bool) $request->user()->mfa_enabled_at,
+            'enabled' => (bool) $this->authenticatedUser($request)->mfa_enabled_at,
             'loginActivity' => DB::table('audit_logs')
-                ->where('actor_id', $request->user()->id)->where('entity_type', User::class)
-                ->where('entity_id', (string) $request->user()->id)
+                ->where('actor_id', $this->authenticatedUser($request)->id)->where('entity_type', User::class)
+                ->where('entity_id', (string) $this->authenticatedUser($request)->id)
                 ->whereIn('action', ['account.login', 'account.login.google', 'account.login.mfa', 'account.logout'])
                 ->where('created_at', '>=', now()->subDays(30))->latest('id')->limit(20)
                 ->get(['action', 'created_at'])->map(fn ($entry) => [
@@ -42,15 +45,18 @@ class MfaController extends Controller
                     'at' => Carbon::parse($entry->created_at)->toIso8601String(),
                 ]),
             'canRevokeOtherSessions' => config('session.driver') === 'database',
-            'forceSignIn' => (bool) $request->user()->mfa_enabled_at && (int) $request->session()->get(self::RECENT) !== (int) $request->user()->id,
-        ])->toResponse($request)->header('Cache-Control', 'private, no-store');
+            'forceSignIn' => (bool) $this->authenticatedUser($request)->mfa_enabled_at && (int) $request->session()->get(self::RECENT) !== (int) $this->authenticatedUser($request)->id,
+        ])->toResponse($request);
+        $response->headers->set('Cache-Control', 'private, no-store');
+
+        return $response;
     }
 
-    public function revokeOtherSessions(Request $request)
+    public function revokeOtherSessions(Request $request): Response
     {
         abort_unless(config('session.driver') === 'database', 409, 'Session management is not configured.');
         $data = $request->validate(['password' => 'required|string|max:256']);
-        $account = $request->user();
+        $account = $this->authenticatedUser($request);
         if (! Hash::check($data['password'], $account->getAuthPassword())) {
             throw ValidationException::withMessages(['password' => 'Incorrect password.']);
         }
@@ -65,11 +71,11 @@ class MfaController extends Controller
         return response()->noContent();
     }
 
-    public function begin(Request $request)
+    public function begin(Request $request): JsonResponse
     {
-        $account = $request->user();
+        $account = $this->authenticatedUser($request);
         abort_unless($account->hasVerifiedEmail(), 403, 'Verify your email before enabling two-step verification.');
-        abort_if($account->mfa_enabled_at, 409, 'Two-step verification is already enabled.');
+        abort_if($account->mfa_enabled_at !== null, 409, 'Two-step verification is already enabled.');
         $data = $request->validate(['password' => 'required|string|max:256']);
         if (! Hash::check($data['password'], $account->getAuthPassword())) {
             throw ValidationException::withMessages(['password' => 'Incorrect password.']);
@@ -84,9 +90,9 @@ class MfaController extends Controller
             ->header('Cache-Control', 'private, no-store');
     }
 
-    public function enable(Request $request)
+    public function enable(Request $request): JsonResponse
     {
-        $account = $request->user();
+        $account = $this->authenticatedUser($request);
         abort_unless($account->hasVerifiedEmail(), 403);
         $data = $request->validate(['code' => 'required|string|size:6']);
         $enrollment = $request->session()->get('mfa_enrollment');
@@ -105,16 +111,19 @@ class MfaController extends Controller
         return response()->json(['recoveryCodes' => $recovery])->header('Cache-Control', 'private, no-store');
     }
 
-    public function challenge(Request $request)
+    public function challenge(Request $request): Response
     {
         if (! $this->pending($request)) {
             return redirect()->route('login');
         }
 
-        return Inertia::render('MfaChallenge')->toResponse($request)->header('Cache-Control', 'private, no-store');
+        $response = Inertia::render('MfaChallenge')->toResponse($request);
+        $response->headers->set('Cache-Control', 'private, no-store');
+
+        return $response;
     }
 
-    public function complete(Request $request)
+    public function complete(Request $request): RedirectResponse
     {
         $pending = $this->pending($request);
         if (! $pending) {
@@ -134,10 +143,16 @@ class MfaController extends Controller
         return redirect()->intended('/dashboard');
     }
 
+    /** @return array{id: int, credential: string, expires: int}|null */
     private function pending(Request $request): ?array
     {
         $pending = $request->session()->get(self::CHALLENGE);
 
-        return is_array($pending) && $pending['expires'] >= now()->getTimestamp() ? $pending : null;
+        if (! is_array($pending) || ! is_int($pending['id'] ?? null) || ! is_string($pending['credential'] ?? null)
+            || ! is_int($pending['expires'] ?? null) || $pending['expires'] < now()->getTimestamp()) {
+            return null;
+        }
+
+        return ['id' => $pending['id'], 'credential' => $pending['credential'], 'expires' => $pending['expires']];
     }
 }

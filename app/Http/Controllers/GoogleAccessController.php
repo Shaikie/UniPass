@@ -7,13 +7,16 @@ use App\Domain\Identity\AccountMfa;
 use App\Models\User;
 use GuzzleHttp\Exception\GuzzleException;
 use Illuminate\Database\UniqueConstraintViolationException;
+use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Validation\ValidationException;
 use Laravel\Socialite\Facades\Socialite;
+use Laravel\Socialite\Two\GoogleProvider;
 use Laravel\Socialite\Two\InvalidStateException;
+use Laravel\Socialite\Two\User as OAuthUser;
 
 class GoogleAccessController extends Controller
 {
@@ -28,20 +31,20 @@ class GoogleAccessController extends Controller
             && (! app()->isProduction() || str_starts_with(config('services.google.redirect'), 'https://'));
     }
 
-    public function start(Request $request)
+    public function start(Request $request): RedirectResponse
     {
         abort_unless(self::available(), 404);
         $request->session()->put(self::PURPOSE, ['mode' => 'login', 'expires' => now()->addMinutes(8)->getTimestamp()]);
 
-        return Socialite::driver('google')->scopes(['openid', 'email'])->redirect();
+        return $this->provider()->scopes(['openid', 'email'])->redirect();
     }
 
-    public function startLink(Request $request)
+    public function startLink(Request $request): RedirectResponse
     {
         abort_unless(self::available(), 404);
-        $user = $request->user();
+        $user = $this->authenticatedUser($request);
         abort_unless($user->hasVerifiedEmail(), 403);
-        abort_if($user->google_subject, 409, 'This account is already linked.');
+        abort_if($user->google_subject !== null, 409, 'This account is already linked.');
         $data = $request->validate(['password' => 'required|string|max:256']);
         if (! Hash::check($data['password'], $user->getAuthPassword())) {
             throw ValidationException::withMessages(['password' => 'Incorrect password.']);
@@ -51,10 +54,10 @@ class GoogleAccessController extends Controller
             'expires' => now()->addMinutes(8)->getTimestamp(),
         ]);
 
-        return Socialite::driver('google')->scopes(['openid', 'email'])->redirect();
+        return $this->provider()->scopes(['openid', 'email'])->redirect();
     }
 
-    public function callback(Request $request)
+    public function callback(Request $request): RedirectResponse
     {
         abort_unless(self::available(), 404);
         $intent = $request->session()->pull(self::PURPOSE);
@@ -63,13 +66,17 @@ class GoogleAccessController extends Controller
         }
         try {
             // Socialite checks the stored OAuth state. Never use stateless() here.
-            $identity = Socialite::driver('google')->user();
+            $identity = $this->provider()->user();
         } catch (InvalidStateException|GuzzleException) {
             return $this->failure();
         }
-        $subject = $identity->getId();
-        $email = $identity->getEmail();
-        $verified = $identity->getRaw()['email_verified'] ?? false;
+        if (! $identity instanceof OAuthUser) {
+            return $this->failure();
+        }
+        $profile = $identity->getRaw();
+        $subject = $profile['sub'] ?? null;
+        $email = $profile['email'] ?? null;
+        $verified = $profile['email_verified'] ?? false;
         if (! is_string($subject) || ! preg_match('/^[A-Za-z0-9_-]{1,120}$/D', $subject)
             || ! is_string($email) || ($verified !== true && $verified !== 'true')) {
             return $this->failure();
@@ -117,7 +124,17 @@ class GoogleAccessController extends Controller
         return redirect()->intended('/dashboard');
     }
 
-    private function failure()
+    private function provider(): GoogleProvider
+    {
+        $provider = Socialite::driver('google');
+        if (! $provider instanceof GoogleProvider) {
+            throw new \LogicException('Google sign-in requires the Google OAuth provider.');
+        }
+
+        return $provider;
+    }
+
+    private function failure(): RedirectResponse
     {
         return redirect()->route('login')->withErrors(['google' => 'Google sign-in could not be completed. Sign in with your UniPass password to check the linked account.']);
     }

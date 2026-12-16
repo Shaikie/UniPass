@@ -45,3 +45,9 @@ it('requires an authenticator for privileged operations and blocks password-only
     $this->post('/mfa/challenge', ['code' => $otp->oathTotp($secret, intdiv($later, 30))])->assertRedirect('/dashboard');
     $this->get($path)->assertOk();
 });
+
+it('returns to sign-in when a pending challenge is incomplete', function () {
+    $this->withSession(['mfa_login' => ['expires' => now()->addMinute()->getTimestamp()]])
+        ->get('/mfa/challenge')->assertRedirect(route('login'));
+    $this->assertGuest();
+});

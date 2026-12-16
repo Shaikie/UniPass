@@ -11,6 +11,7 @@ class Campaign extends Model
 
     protected $casts = ['target_minor' => 'integer', 'fixed_amount_minor' => 'integer', 'deadline' => 'datetime', 'allow_anonymous' => 'boolean'];
 
+    /** @return HasMany<Contribution, $this> */
     public function contributions(): HasMany
     {
         return $this->hasMany(Contribution::class);

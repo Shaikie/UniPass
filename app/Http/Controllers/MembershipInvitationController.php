@@ -6,9 +6,11 @@ use App\Domain\Audit\AuditRecorder;
 use App\Domain\Organizations\OrganizationAuthorization;
 use App\Models\Organization;
 use Closure;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Inertia\Inertia;
+use Symfony\Component\HttpFoundation\Response;
 
 final class MembershipInvitationController extends Controller
 {
@@ -16,11 +18,17 @@ final class MembershipInvitationController extends Controller
 
     private function staff(Request $request, Organization $organization): void
     {
-        abort_unless($request->user()->hasVerifiedEmail() &&
-            $this->authorization->forOrganization((int) $organization->id, (int) $request->user()->id, 'staff.manage'), 403);
+        abort_unless($this->authenticatedUser($request)->hasVerifiedEmail() &&
+            $this->authorization->forOrganization((int) $organization->id, (int) $this->authenticatedUser($request)->id, 'staff.manage'), 403);
     }
 
-    private function mutate(Request $request, Organization $organization, Closure $action): mixed
+    /**
+     * @template T of Response
+     *
+     * @param  Closure(int): T  $action
+     * @return T
+     */
+    private function mutate(Request $request, Organization $organization, Closure $action): Response
     {
         $this->staff($request, $organization);
 
@@ -32,7 +40,7 @@ final class MembershipInvitationController extends Controller
         }, 3);
     }
 
-    public function create(Request $request, Organization $organization)
+    public function create(Request $request, Organization $organization): JsonResponse
     {
         $data = $request->validate(['email' => 'required|email|max:255']);
 
@@ -52,7 +60,7 @@ final class MembershipInvitationController extends Controller
             }
             $code = bin2hex(random_bytes(32));
             $id = DB::table('membership_invitations')->insertGetId([
-                'organization_id' => $org, 'created_by' => $request->user()->id, 'email' => $email,
+                'organization_id' => $org, 'created_by' => $this->authenticatedUser($request)->id, 'email' => $email,
                 'token_hash' => hash('sha256', $code), 'expires_at' => now()->addDays(7), 'created_at' => now(), 'updated_at' => now(),
             ]);
             $this->audit->record('membership.invitation.created', 'membership_invitation', $id, null, null, $org);
@@ -62,7 +70,7 @@ final class MembershipInvitationController extends Controller
         });
     }
 
-    public function revoke(Request $request, Organization $organization, int $invitation)
+    public function revoke(Request $request, Organization $organization, int $invitation): Response
     {
         return $this->mutate($request, $organization, function (int $org) use ($invitation) {
             $row = DB::table('membership_invitations')->where(['id' => $invitation, 'organization_id' => $org])->first();
@@ -77,37 +85,41 @@ final class MembershipInvitationController extends Controller
         });
     }
 
-    private function invitation(Request $request, string $token): object
+    private function invitation(Request $request, string $token): \stdClass
     {
-        abort_unless($request->user()->hasVerifiedEmail(), 403, 'Verify your email before accepting an invitation.');
+        abort_unless($this->authenticatedUser($request)->hasVerifiedEmail(), 403, 'Verify your email before accepting an invitation.');
         $row = DB::table('membership_invitations')->where('token_hash', hash('sha256', $token))->first();
-        abort_unless($row && hash_equals($row->email, mb_strtolower($request->user()->email)), 404);
+        abort_unless($row && hash_equals($row->email, mb_strtolower($this->authenticatedUser($request)->email)), 404);
 
         return $row;
     }
 
-    public function show(Request $request, string $token)
+    public function show(Request $request, string $token): Response
     {
         $row = $this->invitation($request, $token);
-        $organization = Organization::query()->where('status', 'active')->findOrFail($row->organization_id);
+        $organization = Organization::query()->where('status', 'active')->where('id', $row->organization_id)->firstOrFail();
         abort_if($row->revoked_at || $row->accepted_at || now()->gte($row->expires_at), 410, 'This invitation is no longer available.');
 
-        return Inertia::render('AcceptInvitation', [
-            'user' => $request->user()->only('name'),
+        $response = Inertia::render('AcceptInvitation', [
+            'user' => $this->authenticatedUser($request)->only('name'),
             'organization' => $organization->only('name'),
             'acceptUrl' => route('membership-invitation.accept', ['token' => $token], false),
-        ])->toResponse($request)->header('Cache-Control', 'private, no-store')->header('Referrer-Policy', 'no-referrer');
+        ])->toResponse($request);
+        $response->headers->set('Cache-Control', 'private, no-store');
+        $response->headers->set('Referrer-Policy', 'no-referrer');
+
+        return $response;
     }
 
-    public function accept(Request $request, string $token)
+    public function accept(Request $request, string $token): JsonResponse
     {
         $candidate = $this->invitation($request, $token);
 
         return DB::transaction(function () use ($request, $candidate) {
-            $organization = Organization::query()->where('status', 'active')->lockForUpdate()->findOrFail($candidate->organization_id);
-            $row = DB::table('membership_invitations')->where(['id' => $candidate->id, 'organization_id' => $organization->id])->lockForUpdate()->first();
+            $organization = Organization::query()->where('status', 'active')->lockForUpdate()->where('id', $candidate->organization_id)->firstOrFail();
+            $row = DB::table('membership_invitations')->where(['id' => $candidate->id, 'organization_id' => $organization->id])->lockForUpdate()->firstOrFail();
             abort_if($row->revoked_at || $row->accepted_at || now()->gte($row->expires_at), 410, 'This invitation is no longer available.');
-            $identity = ['organization_id' => $organization->id, 'user_id' => $request->user()->id];
+            $identity = ['organization_id' => $organization->id, 'user_id' => $this->authenticatedUser($request)->id];
             $membership = DB::table('memberships')->where($identity)->lockForUpdate()->first();
             abort_if($membership && ! in_array($membership->status, ['active', 'pending'], true), 409, 'Contact the organization about your membership.');
             if (! $membership) {
@@ -116,7 +128,7 @@ final class MembershipInvitationController extends Controller
                 DB::table('memberships')->where($identity)->update(['status' => 'active', 'updated_at' => now()]);
             }
             DB::table('membership_invitations')->where(['id' => $row->id, 'organization_id' => $organization->id])
-                ->update(['accepted_at' => now(), 'accepted_by' => $request->user()->id, 'updated_at' => now()]);
+                ->update(['accepted_at' => now(), 'accepted_by' => $this->authenticatedUser($request)->id, 'updated_at' => now()]);
             $this->audit->record('membership.invitation.accepted', 'membership_invitation', $row->id, null, null, (int) $organization->id);
 
             return response()->json(['workspace' => '/workspaces/'.$organization->id]);

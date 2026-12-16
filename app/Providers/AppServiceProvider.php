@@ -34,7 +34,7 @@ class AppServiceProvider extends ServiceProvider
             }
         });
         RateLimiter::for('mfa', function (Request $request) {
-            $id = $request->user()?->id ?? $request->session()->get('mfa_login.id');
+            $id = $request->user()->id ?? $request->session()->get('mfa_login.id');
 
             return [Limit::perMinute(30)->by('ip:'.$request->ip()), Limit::perMinute(5)->by('account:'.($id ?? $request->ip()))];
         });

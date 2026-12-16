@@ -11,7 +11,6 @@ parameters:
         - app/Domain/Expenses
         - app/Domain/Marketplace
         - app/Domain/Organizations
-        - app/Models/Membership.php
         - app/Domain/Partners
         - app/Domain/Privacy
         - app/Domain/Fees
@@ -30,7 +29,6 @@ parameters:
         - app/Http/Controllers/StaffController.php
         - app/Http/Controllers/EventOperationsController.php
         - app/Http/Controllers/EventLifecycleController.php
-        - app/Http/Middleware/SetRequestLocale.php
         - app/Http/Controllers/SandboxSettlementController.php
         - app/Http/Controllers/CertificatesController.php
         - app/Http/Controllers/FormalLeadershipController.php
@@ -46,4 +44,10 @@ parameters:
         - app/Http/Controllers/AccountAccessController.php
         - app/Http/Controllers/AccountPrivacyController.php
         - app/Http/Controllers/RevenueAnalyticsController.php
-        - app/Models/TicketCategory.php
+        - app/Http/Controllers/ContributionScheduleController.php
+        - app/Http/Controllers/MembershipInvitationController.php
+        - app/Http/Controllers/MfaController.php
+        - app/Http/Controllers/GoogleAccessController.php
+        - app/Models
+        - app/Http/Middleware
+        - app/Providers
