@@ -5,7 +5,7 @@ import PortalLayout from '../components/PortalLayout';
 import { button, field, Input, panel, TaskForm } from '../components/TaskForm';
 import { money, write } from '../http';
 
-type Settlement = {id:number; reference:string; amount_minor:number; status:string; from_date:string; to_date:string; requested_by:number; scope:'checkout'|'marketplace'|'institution'};
+type Settlement = {id:number; reference:string; amount_minor:number; provider_fee_minor:number; status:string; from_date:string; to_date:string; requested_by:number; scope:'checkout'|'marketplace'|'institution'};
 
 type Props = {
   user: { name: string }; organization: { id: number; name: string }; from: string; to: string;
@@ -40,7 +40,7 @@ export default function Reports({ user, organization, from, to, events, metrics,
     </section>}
     {sandboxSettlements && <section className={`mt-5 space-y-4 ${panel}`}>
       <h2 className="text-xl font-bold">{t('Sandbox settlement')}</h2>
-      <p className="text-sm">{t('Match a closed period for one payment scope. Approval posts a sandbox ledger entry and does not move money.')}</p>
+      <p className="text-sm">{t('Match a closed period for one payment scope. Approval posts to the sandbox ledger and does not move money.')}</p>
       <TaskForm label="Submit for finance approval" onSubmit={async data => {
         const file = data.get('statement');
         if (!(file instanceof File) || file.size < 1 || file.size > 1_000_000) throw new Error(t('Choose a normalized CSV file under 1 MB.'));
@@ -56,6 +56,7 @@ export default function Reports({ user, organization, from, to, events, metrics,
       </TaskForm>
       <ul>{sandboxSettlements.map(batch => <li className="border-t py-2" key={batch.id}>
         <p>{batch.reference} · {t(batch.scope === 'institution' ? 'Institution invoices' : batch.scope === 'marketplace' ? 'Marketplace payments' : 'Ticket and contribution payments')} · {batch.from_date} – {batch.to_date} · {money(batch.amount_minor)} · {t('status.'+batch.status,batch.status)}</p>
+        {Number(batch.provider_fee_minor) > 0 && <p className="text-sm">{t('Sandbox provider fees')}: {money(batch.provider_fee_minor)}</p>}
         {batch.status === 'requested' && canDecideSettlement && Number(batch.requested_by) !== actorId && <TaskForm label="Confirm settlement decision" onSubmit={async data => {
           await write(`/workspaces/${organization.id}/sandbox-settlements/${batch.id}/decision`, {decision:data.get('decision')});
           router.reload(); return 'Sandbox settlement reviewed.';

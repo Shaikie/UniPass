@@ -44,13 +44,13 @@ final class SandboxCheckoutSettlement
         } finally {
             fclose($file);
         }
-        if ($report['issues'] !== [] || $report['matched'] === 0 || ! isset($report['net_minor'], $report['snapshot']) || $report['net_minor'] <= 0) {
+        if ($report['issues'] !== [] || $report['matched'] === 0 || ! isset($report['net_minor'], $report['snapshot'], $report['provider_fees']) || $report['net_minor'] <= 0) {
             throw ValidationException::withMessages(['statement' => 'The statement must fully match eligible checkout entries and have a positive net amount.']);
         }
 
         return DB::transaction(function () use ($organization, $actor, $reference, $from, $to, $report, $scope) {
             $this->lock($organization, $actor, 'finance.view');
-            $current = $this->statement->settlementSnapshot($organization, $from, $to, $scope);
+            $current = $this->statement->settlementSnapshot($organization, $from, $to, $scope, $report['provider_fees']);
             abort_unless($current['snapshot'] === $report['snapshot'], 409, 'The statement changed; reconcile again.');
             $existing = $this->query($organization)->where('reference', $reference)->first();
             if ($existing !== null) {
@@ -64,9 +64,11 @@ final class SandboxCheckoutSettlement
             $id = $this->query($organization)->insertGetId([
                 'organization_id' => $organization, 'scope' => $scope, 'reference' => $reference, 'from_date' => $from, 'to_date' => $to,
                 'snapshot' => $current['snapshot'], 'amount_minor' => $current['net_minor'], 'requested_by' => $actor,
+                'provider_fee_minor' => $current['provider_fee_minor'],
+                'provider_fee_breakdown' => $current['provider_fees'] === [] ? null : json_encode($current['provider_fees'], JSON_THROW_ON_ERROR),
                 'created_at' => now(), 'updated_at' => now(),
             ]);
-            $this->audit->record('sandbox_settlement.requested', 'sandbox_checkout_settlement', $id, null, ['amount_minor' => $current['net_minor'], 'scope' => $scope], $organization);
+            $this->audit->record('sandbox_settlement.requested', 'sandbox_checkout_settlement', $id, null, ['amount_minor' => $current['net_minor'], 'provider_fee_minor' => $current['provider_fee_minor'], 'scope' => $scope], $organization);
 
             return $this->query($organization)->where('id', $id)->firstOrFail();
         }, 3);
@@ -86,10 +88,16 @@ final class SandboxCheckoutSettlement
                 return $batch;
             }
             abort_unless($batch->status === 'requested', 409, 'This settlement has already been decided.');
-            $transaction = null;
+            $transaction = $feeTransaction = null;
             if ($approve) {
-                $snapshot = $this->statement->settlementSnapshot($organization, $batch->from_date, $batch->to_date, $batch->scope);
-                abort_unless(hash_equals($batch->snapshot, $snapshot['snapshot']) && (int) $batch->amount_minor === $snapshot['net_minor'],
+                try {
+                    $fees = $this->storedFees($batch);
+                    $snapshot = $this->statement->settlementSnapshot($organization, $batch->from_date, $batch->to_date, $batch->scope, $fees);
+                } catch (ValidationException) {
+                    abort(409, 'The statement changed; reject this batch and reconcile again.');
+                }
+                abort_unless(hash_equals($batch->snapshot, $snapshot['snapshot']) && (int) $batch->amount_minor === $snapshot['net_minor']
+                    && (int) $batch->provider_fee_minor === $snapshot['provider_fee_minor'],
                     409, 'The statement changed; reject this batch and reconcile again.');
                 $institutional = $batch->scope === 'institution';
                 $clearing = $institutional
@@ -102,7 +110,7 @@ final class SandboxCheckoutSettlement
                 $totals = DB::table('ledger_entries')->where('ledger_account_id', $clearing)
                     ->groupBy('direction')->selectRaw('direction, SUM(amount_minor) AS total')->pluck('total', 'direction');
                 $balance = (int) ($totals['debit'] ?? 0) - (int) ($totals['credit'] ?? 0);
-                abort_if($balance < (int) $batch->amount_minor, 409, 'The sandbox clearing balance is insufficient.');
+                abort_if($balance < $snapshot['net_minor'] + $snapshot['provider_fee_minor'], 409, 'The sandbox clearing balance is insufficient.');
                 DB::table('ledger_accounts')->insertOrIgnore([
                     'organization_id' => $organization, 'code' => $settledCode, 'name' => $settledName,
                     'type' => 'asset', 'currency' => 'TZS', 'created_at' => now(), 'updated_at' => now(),
@@ -111,14 +119,39 @@ final class SandboxCheckoutSettlement
                     'organization_id' => $organization, 'code' => $settledCode, 'currency' => 'TZS',
                 ])->value('id');
                 $transaction = $this->ledger->execute($organization, 'Sandbox '.$batch->scope.' settlement '.$id, $settled, $clearing, (int) $batch->amount_minor);
+                if ($snapshot['provider_fee_minor'] > 0) {
+                    DB::table('ledger_accounts')->insertOrIgnore([
+                        'organization_id' => $organization, 'code' => 'SANDBOX_PROVIDER_FEE_EXPENSE', 'name' => 'Sandbox provider fee expense',
+                        'type' => 'expense', 'currency' => 'TZS', 'created_at' => now(), 'updated_at' => now(),
+                    ]);
+                    $expense = DB::table('ledger_accounts')->where([
+                        'organization_id' => $organization, 'code' => 'SANDBOX_PROVIDER_FEE_EXPENSE', 'currency' => 'TZS', 'type' => 'expense',
+                    ])->firstOrFail(['id']);
+                    $feeTransaction = $this->ledger->execute($organization, 'Sandbox checkout provider fees '.$id,
+                        (int) $expense->id, $clearing, $snapshot['provider_fee_minor']);
+                }
             }
             $this->query($organization)->where('id', $id)->update([
-                'status' => $status, 'decided_at' => now(), 'decided_by' => $actor, 'ledger_transaction_id' => $transaction, 'updated_at' => now(),
+                'status' => $status, 'decided_at' => now(), 'decided_by' => $actor, 'ledger_transaction_id' => $transaction, 'provider_fee_transaction_id' => $feeTransaction, 'updated_at' => now(),
             ]);
             $this->audit->record('sandbox_settlement.'.$status, 'sandbox_checkout_settlement', $id, ['status' => 'requested'], ['status' => $status], $organization);
 
             return $this->query($organization)->where('id', $id)->firstOrFail();
         }, 3);
+    }
+
+    /** @return array<string, int> */
+    private function storedFees(stdClass $batch): array
+    {
+        $data = json_decode($batch->provider_fee_breakdown ?? '{}', true);
+        abort_unless(is_array($data), 409, 'The saved statement fees are invalid.');
+        $fees = [];
+        foreach ($data as $key => $fee) {
+            abort_unless(is_string($key) && is_int($fee), 409, 'The saved statement fees are invalid.');
+            $fees[$key] = $fee;
+        }
+
+        return $fees;
     }
 
     private function lock(int $organization, int $actor, string $ability): void

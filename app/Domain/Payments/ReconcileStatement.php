@@ -13,7 +13,7 @@ final class ReconcileStatement
 
     /**
      * @param  resource  $stream  A normalized statement already obtained by the operator.
-     * @return array{rows: int, expected: int, matched: int, issues: list<array{row: int|null, payment: int|null, issue: string}>, net_minor?: int, snapshot?: string}
+     * @return array{rows: int, expected: int, matched: int, issues: list<array{row: int|null, payment: int|null, issue: string}>, net_minor?: int, provider_fee_minor?: int, provider_fees?: array<string, int>, snapshot?: string}
      */
     public function compare(int $organization, string $provider, string $from, string $to, $stream, ?string $scope = null): array
     {
@@ -27,6 +27,7 @@ final class ReconcileStatement
         $matched = 0;
         $issues = [];
         $seen = [];
+        $providerFees = [];
         while (($row = fgetcsv($stream, 2048, ',', '"', '')) !== false) {
             $rows++;
             if ($rows > 10000) {
@@ -51,12 +52,18 @@ final class ReconcileStatement
             }
             $seen[$key] = true;
             $local = $expected[$key] ?? null;
+            // Only the synthetic checkout settlement can recognize a fee from
+            // the statement. Pre-allocated costs must never be posted again.
+            $importableFee = $scope === 'checkout' && $kind === 'charge' && ($local['cost'] ?? null) === 0;
             if (! $local) {
                 $issues[] = ['row' => $rows + 1, 'payment' => null, 'issue' => 'missing_local_entry'];
-            } elseif ($local['amount'] !== $amount || $local['currency'] !== $currency || $local['cost'] !== $cost) {
+            } elseif ($local['amount'] !== $amount || $local['currency'] !== $currency || (! $importableFee && $local['cost'] !== $cost)) {
                 $issues[] = ['row' => $rows + 1, 'payment' => $local['payment'], 'issue' => 'amount_currency_or_fee_mismatch'];
             } else {
                 $matched++;
+                if ($importableFee && $cost > 0) {
+                    $providerFees[$key] = $cost;
+                }
             }
         }
         foreach ($expected as $key => $entry) {
@@ -66,7 +73,7 @@ final class ReconcileStatement
         }
 
         return ['rows' => $rows, 'expected' => count($expected), 'matched' => $matched, 'issues' => $issues,
-            ...($scope !== null ? $this->snapshot($expected) : [])];
+            ...($scope !== null ? $this->snapshot($expected, $providerFees) : [])];
     }
 
     /**
@@ -166,29 +173,48 @@ final class ReconcileStatement
         }
     }
 
-    /** @return array{net_minor: int, snapshot: string} */
-    public function settlementSnapshot(int $organization, string $from, string $to, string $scope): array
+    /**
+     * @param  array<string, int>  $providerFees
+     * @return array{net_minor: int, provider_fee_minor: int, provider_fees: array<string, int>, snapshot: string}
+     */
+    public function settlementSnapshot(int $organization, string $from, string $to, string $scope, array $providerFees = []): array
     {
         $this->validateScope('sandbox', $scope);
 
-        return $this->snapshot($this->expected($organization, 'sandbox', $this->range('sandbox', $from, $to), $scope));
+        if ($scope !== 'checkout' && $providerFees !== []) {
+            $this->invalid('Provider fees can only be rehearsed for sandbox checkout.');
+        }
+
+        return $this->snapshot($this->expected($organization, 'sandbox', $this->range('sandbox', $from, $to), $scope), $providerFees);
     }
 
     /** @param array<string, array{payment: int, amount: int, currency: string, cost: int}> $expected
-     * @return array{net_minor:int, snapshot:string}
+     * @param  array<string, int>  $providerFees
+     * @return array{net_minor: int, provider_fee_minor: int, provider_fees: array<string, int>, snapshot: string}
      */
-    private function snapshot(array $expected): array
+    private function snapshot(array $expected, array $providerFees): array
     {
         ksort($expected, SORT_STRING);
-        $net = 0;
+        ksort($providerFees, SORT_STRING);
+        foreach ($providerFees as $key => $cost) {
+            if (! str_starts_with($key, 'charge:') || ! isset($expected[$key]) || $cost < 1 || $cost > $expected[$key]['amount']) {
+                $this->invalid('The provider fee does not match an eligible charge.');
+            }
+        }
+        $gross = 0;
         foreach ($expected as $key => $entry) {
             if ($entry['currency'] !== 'TZS' || $entry['cost'] !== 0 || $entry['amount'] < 1 || $entry['amount'] > 10000000000000) {
-                $this->invalid('Sandbox settlement requires bounded TZS entries without provider fees.');
+                $this->invalid('Sandbox settlement requires bounded TZS entries without previously allocated provider costs.');
             }
-            $net += str_starts_with($key, 'charge:') ? $entry['amount'] : -$entry['amount'];
+            $gross += str_starts_with($key, 'charge:') ? $entry['amount'] : -$entry['amount'];
         }
 
-        return ['net_minor' => $net, 'snapshot' => hash('sha256', json_encode($expected, JSON_THROW_ON_ERROR))];
+        $fees = array_sum($providerFees);
+        // Preserve zero-fee snapshots for existing requests and posted batches.
+        $fingerprint = $providerFees === [] ? $expected : ['entries' => $expected, 'statement_fees' => $providerFees];
+
+        return ['net_minor' => $gross - $fees, 'provider_fee_minor' => $fees, 'provider_fees' => $providerFees,
+            'snapshot' => hash('sha256', json_encode($fingerprint, JSON_THROW_ON_ERROR))];
     }
 
     /** @return array{string, string} */
