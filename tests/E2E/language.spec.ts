@@ -136,7 +136,7 @@ test('an organizer can create a draft and see duplicate-link errors in Kiswahili
   await expect(form.getByRole('alert')).toHaveText('Jina hilo fupi la kiungo cha tukio tayari linatumika.');
 });
 
-test('an organizer can edit and publish a campaign with an EAT deadline in Kiswahili', async ({page}) => {
+test('a campaign with an EAT deadline is submitted and independently approved in Kiswahili', async ({page,browser}) => {
   await page.goto('/login');
   await page.getByLabel('Email').fill('organizer@unipass.test');
   await page.getByLabel('Password').fill('ChangeMe123!');
@@ -155,7 +155,25 @@ test('an organizer can edit and publish a campaign with an EAT deadline in Kiswa
   await card.getByLabel('Jina la kampeni').fill(title+' updated');
   await card.getByRole('button',{name:'Hifadhi rasimu ya kampeni'}).click();
   const edited = page.locator('div.rounded-lg').filter({has:page.getByText(title+' updated · Rasimu',{exact:true})});
-  await edited.getByRole('button',{name:'Chapisha kampeni'}).click();
+  await edited.getByRole('button',{name:'Wasilisha kampeni kwa idhini'}).click();
+  await expect(page.getByText(title+' updated · Inasubiri idhini',{exact:true})).toBeVisible();
+  const admin = await browser.newPage({baseURL:process.env.UNIPASS_E2E_URL ?? 'http://127.0.0.1:8000'});
+  try {
+    await admin.goto('/login');
+    await admin.getByLabel('Email').fill('administrator@unipass.test');
+    await admin.getByLabel('Password').fill('ChangeMe123!');
+    await admin.getByRole('button',{name:'Sign in',exact:true}).click();
+    await admin.getByRole('link',{name:'CoICT',exact:true}).click();
+    await admin.getByLabel('Language',{exact:true}).selectOption('sw');
+    const review = admin.locator('details').filter({has:admin.getByText(title+' updated',{exact:true})});
+    await review.locator('summary').click();
+    await review.getByLabel('Uamuzi',{exact:true}).selectOption('approved');
+    await review.getByRole('button',{name:'Rekodi uamuzi wa kampeni'}).click();
+    await expect(review).toHaveCount(0);
+  } finally {
+    await admin.close();
+  }
+  await page.reload();
   await expect(page.getByText(title+' updated · Imechapishwa',{exact:true})).toBeVisible();
   await expect(page.getByText('Michango iliyothibitishwa baada ya marejesho',{exact:true}).first()).toBeVisible();
   await expect(page.getByText('Michango iliyopangwa ni ya hiari na haihesabiwi kama fedha zilizopokelewa.',{exact:true}).first()).toBeVisible();

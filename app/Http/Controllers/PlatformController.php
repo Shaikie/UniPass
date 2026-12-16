@@ -396,11 +396,18 @@ class PlatformController extends Controller
         return $data;
     }
 
-    public function publishCampaign(Campaign $campaign, ManageCampaigns $campaigns): JsonResponse
+    public function publishCampaign(Request $request, Campaign $campaign, ManageCampaigns $campaigns): JsonResponse
     {
-        abort_unless(Auth::check(), 401);
+        return response()->json($campaigns->submit($campaign, $this->authenticatedUser($request)->id));
+    }
 
-        return response()->json($campaigns->publish($campaign, (int) Auth::id()));
+    public function reviewCampaign(Request $request, Campaign $campaign, ManageCampaigns $campaigns): JsonResponse
+    {
+        $reviewer = $this->authenticatedUser($request);
+        abort_unless($reviewer->hasVerifiedEmail(), 403);
+        $data = $request->validate(['decision' => 'required|in:approved,rejected', 'reason' => 'required_if:decision,rejected|nullable|string|max:500']);
+
+        return response()->json($campaigns->decide($campaign, $reviewer->id, (string) $data['decision'], isset($data['reason']) ? (string) $data['reason'] : null));
     }
 
     public function closeCampaign(Campaign $campaign, ManageCampaigns $campaigns): JsonResponse

@@ -7,6 +7,7 @@ use App\Domain\Events\ModerateEvent;
 use App\Domain\Marketplace\MarketAccess;
 use App\Domain\Organizations\OrganizationAuthorization;
 use App\Domain\Reporting\CampaignProgress;
+use App\Models\Campaign;
 use App\Models\Event;
 use App\Models\Expense;
 use App\Models\Handover;
@@ -75,6 +76,23 @@ class WorkspaceController extends Controller
                 ->where('student_verifications.status', 'pending')->where('student_verifications.user_id', '!=', $user->id)
                 ->orderBy('student_verifications.id')->limit(50)
                 ->get(['student_verifications.id', 'student_verifications.student_number', 'users.name']) : [],
+            'campaignReviews' => $abilities['staff'] ? DB::table('campaign_reviews as r')
+                ->join('campaigns as c', fn ($q) => $q->on('c.id', '=', 'r.campaign_id')->on('c.organization_id', '=', 'r.organization_id'))
+                ->where(['r.organization_id' => $id, 'r.status' => 'pending', 'c.status' => 'pending_approval'])
+                ->where('r.submitted_by', '!=', $user->id)
+                ->whereNotExists(fn ($q) => $q->selectRaw('1')->from('audit_logs as a')
+                    ->whereColumn('a.organization_id', 'c.organization_id')->whereRaw('a.entity_id = CAST(c.id AS CHAR)')
+                    ->where(['a.entity_type' => Campaign::class, 'a.actor_id' => $user->id])
+                    ->whereIn('a.action', ['campaign.created', 'campaign.updated']))
+                ->orderBy('r.id')->limit(50)
+                ->get(['c.id', 'c.title', 'c.description', 'c.fee_type', 'c.target_minor', 'c.fixed_amount_minor', 'c.currency', 'c.allow_anonymous',
+                    DB::raw('c.deadline as deadline_utc')])
+                ->map(function ($row) {
+                    $row->deadline = $row->deadline_utc ? Carbon::parse($row->deadline_utc, 'UTC')->toISOString() : null;
+                    unset($row->deadline_utc);
+
+                    return $row;
+                }) : [],
             'campaigns' => $abilities['campaigns'] ? $progress->forWorkspace($id) : [],
             'expenses' => $abilities['finance'] ? Expense::query()->where('organization_id', $id)->latest()->limit(30)->get() : [],
             'latePayments' => $abilities['finance'] && app()->environment(['local', 'testing']) && config('unipass.payment_mode') === 'sandbox'

@@ -280,7 +280,14 @@ test('student requests part of a sandbox contribution and a separate approver co
   const title = 'Partial refund fixture ' + Date.now();
   const campaign = await postJson(page,'/api/campaigns',{organization_id,title});
   expect(campaign.status).toBe(201);
-  expect((await postJson(page,`/api/campaigns/${campaign.data.id}/publish`,{})).status).toBe(200);
+  expect((await postJson(page,`/api/campaigns/${campaign.data.id}/publish`,{})).data.status).toBe('pending_approval');
+  const administrator = await browser.newPage({baseURL});
+  try {
+    await signIn(administrator,'administrator');
+    expect((await postJson(administrator,`/api/campaigns/${campaign.data.id}/review`,{decision:'approved'})).data.status).toBe('published');
+  } finally {
+    await administrator.close();
+  }
   const student = await browser.newPage({baseURL});
   const approver = await browser.newPage({baseURL});
   try {

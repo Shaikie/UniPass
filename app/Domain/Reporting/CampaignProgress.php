@@ -17,7 +17,10 @@ final class CampaignProgress
     {
         $now = CarbonImmutable::now();
         $today = $now->setTimezone('Africa/Dar_es_Salaam')->toDateString();
-        $campaigns = Campaign::query()->where('organization_id', $organizationId)
+        $campaigns = Campaign::query()->where('organization_id', $organizationId)->select('campaigns.*')
+            ->addSelect(['last_review_reason' => DB::table('campaign_reviews as r')->select('r.reason')
+                ->where('r.organization_id', $organizationId)->whereColumn('r.campaign_id', 'campaigns.id')
+                ->where('campaigns.status', 'draft')->orderByDesc('r.id')->limit(1)])
             ->withSum(['contributions as net_confirmed_minor' => fn ($q) => $q
                 ->where('organization_id', $organizationId)->where('status', 'confirmed')], DB::raw('amount_minor - refunded_principal_minor'))
             ->latest()->orderByDesc('id')->limit(50)->get();

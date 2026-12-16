@@ -89,6 +89,7 @@ Route::post('/api/events/{event}/publish', [PlatformController::class, 'publishE
 Route::post('/api/campaigns', [PlatformController::class, 'createCampaign'])->middleware(['auth', 'throttle:checkout']);
 Route::patch('/api/campaigns/{campaign}', [PlatformController::class, 'updateCampaign'])->middleware(['auth', 'throttle:checkout']);
 Route::post('/api/campaigns/{campaign}/publish', [PlatformController::class, 'publishCampaign'])->middleware(['auth', 'throttle:checkout']);
+Route::post('/api/campaigns/{campaign}/review', [PlatformController::class, 'reviewCampaign'])->middleware(['auth', 'throttle:checkout']);
 Route::post('/api/campaigns/{campaign}/close', [PlatformController::class, 'closeCampaign'])->middleware(['auth', 'throttle:checkout']);
 
 Route::get('/api/events/{event}/seats', [PlatformController::class, 'availableSeats'])->middleware('auth');

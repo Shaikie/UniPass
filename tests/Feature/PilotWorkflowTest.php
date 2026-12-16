@@ -346,8 +346,31 @@ it('audits campaign draft edits, uses an exclusive EAT deadline and freezes publ
     ])->assertOk()->assertJsonPath('deadline', '2027-01-02T21:00:00.000000Z');
     $this->assertDatabaseHas('audit_logs', ['entity_id' => $id, 'organization_id' => $org, 'action' => 'campaign.updated', 'actor_id' => $organizer->id]);
     expect(collect($this->getJson('/api/campaigns')->assertOk()->json('data'))->pluck('id')->all())->not->toContain($id);
-    $this->postJson("/api/campaigns/$id/publish")->assertOk();
+    PilotRoles::grant($org, $organizer->id, 'organization-admin');
+    $administrator = User::where('email', 'administrator@unipass.test')->firstOrFail();
+    $coOrganizer = User::where('email', 'reviewer@unipass.test')->firstOrFail();
+    PilotRoles::grant($org, $coOrganizer->id, 'organizer');
+    PilotRoles::grant($org, $coOrganizer->id, 'organization-admin');
+    $this->actingAs($coOrganizer)->patchJson("/api/campaigns/$id", ['description' => 'Co-edited terms'])->assertOk();
+    $this->actingAs($organizer)->postJson("/api/campaigns/$id/publish")->assertOk()->assertJsonPath('status', 'pending_approval');
+    $this->postJson("/api/campaigns/$id/publish")->assertConflict();
     $this->patchJson("/api/campaigns/$id", ['title' => 'Do not edit'])->assertConflict();
+    $this->postJson("/api/campaigns/$id/review", ['decision' => 'approved'])->assertForbidden();
+    $this->actingAs($coOrganizer)->postJson("/api/campaigns/$id/review", ['decision' => 'approved'])->assertForbidden();
+    $this->withoutVite()->get("/workspaces/$org")->assertInertia(fn (AssertableInertia $p) => $p->has('campaignReviews', 0));
+    $this->actingAs($student)->postJson("/api/campaigns/$id/review", ['decision' => 'approved'])->assertForbidden();
+    $this->postJson("/api/campaigns/$id/contribute", ['amount_minor' => 1000], ['Idempotency-Key' => 'not-approved-yet'])->assertConflict();
+    expect(collect($this->getJson('/api/campaigns')->assertOk()->json('data'))->pluck('id')->all())->not->toContain($id);
+    $this->actingAs($administrator)->postJson("/api/campaigns/$id/review", ['decision' => 'rejected'])->assertUnprocessable();
+    $this->postJson("/api/campaigns/$id/review", ['decision' => 'rejected', 'reason' => 'Clarify intended use'])->assertOk()->assertJsonPath('status', 'draft');
+    $this->actingAs($organizer)->withoutVite()->get("/workspaces/$org")->assertInertia(fn (AssertableInertia $p) => $p
+        ->where('campaigns.0.last_review_reason', 'Clarify intended use'));
+    $this->patchJson("/api/campaigns/$id", ['description' => 'Books for the library'])->assertOk();
+    $this->postJson("/api/campaigns/$id/publish")->assertOk()->assertJsonPath('status', 'pending_approval');
+    $this->actingAs($administrator)->postJson("/api/campaigns/$id/review", ['decision' => 'approved'])->assertOk()->assertJsonPath('status', 'published');
+    $this->postJson("/api/campaigns/$id/review", ['decision' => 'approved'])->assertConflict();
+    $this->assertDatabaseHas('campaign_reviews', ['campaign_id' => $id, 'organization_id' => $org, 'submitted_by' => $organizer->id, 'decided_by' => $administrator->id, 'status' => 'approved']);
+    $this->assertDatabaseHas('audit_logs', ['entity_id' => $id, 'organization_id' => $org, 'actor_id' => $administrator->id, 'action' => 'campaign.review_approved']);
     expect(collect($this->getJson('/api/campaigns')->assertOk()->json('data'))->pluck('id')->all())->toContain($id);
 
     $this->travelTo(now()->setTime(21, 0));

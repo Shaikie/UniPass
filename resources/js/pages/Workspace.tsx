@@ -7,12 +7,13 @@ import { dateInDar, money, write } from '../http';
 
 type Tenant = { id:number; name:string; type?:string };
 type Event = { id:number; title:string; fee_type?:string; description?:string; venue?:string; status:string; starts_at?:string; ends_at?:string; visibility?:string; capacity?:number; event_seats_count?:number; attendance_certificates?:boolean; cover_available?:boolean; ticket_categories?:{id:number; name:string; sold:number; inventory:number; price_minor:number; currency:string; sales_start?:string; sales_end?:string}[] };
-type Campaign = { id:number; title:string; status:string; fee_type:string; description:string|null; target_minor:number|null; fixed_amount_minor:number|null; deadline:string|null; allow_anonymous:boolean; currency:string; net_confirmed_minor:number; accepts_contributions:boolean; overdue_minor:number; today_minor:number; upcoming_minor:number; processing_minor:number };
+type Campaign = { id:number; title:string; status:string; fee_type:string; description:string|null; target_minor:number|null; fixed_amount_minor:number|null; deadline:string|null; allow_anonymous:boolean; currency:string; net_confirmed_minor:number; accepts_contributions:boolean; overdue_minor:number; today_minor:number; upcoming_minor:number; processing_minor:number; last_review_reason?:string|null };
+type CampaignReview = Pick<Campaign,'id'|'title'|'description'|'fee_type'|'target_minor'|'fixed_amount_minor'|'deadline'|'allow_anonymous'|'currency'>;
 type Expense = { id:number; description:string; status:string; created_by:number; amount_minor:number; currency:string };
 type Refund = { id: number; amount_minor: number; currency: string; payment_status?:string };
 type Entry = { id:number; name:string; direction:string; amount_minor:number; currency:string; description:string; posted_at:string };
 type Handover = { id:number; from_user_id:number; to_user_id:number; status:string; payload?:{note?:string} };
-type Props = { user:{name:string;id:number}; organization:Tenant; marketplace:boolean; eventModeration?:boolean; eventReviews?:Event[]; abilities:Record<string,boolean>; events:Event[]; campaigns:Campaign[]; expenses:Expense[]; refunds:Refund[]; latePayments:Refund[]; ledger:Entry[]; handovers:Handover[]; successors:Tenant[]; verifications:{id:number; name:string; student_number:string}[] };
+type Props = { user:{name:string;id:number}; organization:Tenant; marketplace:boolean; eventModeration?:boolean; eventReviews?:Event[]; campaignReviews?:CampaignReview[]; abilities:Record<string,boolean>; events:Event[]; campaigns:Campaign[]; expenses:Expense[]; refunds:Refund[]; latePayments:Refund[]; ledger:Entry[]; handovers:Handover[]; successors:Tenant[]; verifications:{id:number; name:string; student_number:string}[] };
 const value = (data:FormData, key:string) => String(data.get(key) ?? '').trim();
 const number = (data:FormData, key:string) => Number(data.get(key));
 const optional = (data:FormData, key:string) => value(data,key) || null;
@@ -233,7 +234,7 @@ function Scanner({events}: {events:Event[]}) {
   </section>;
 }
 
-export default function Workspace({user, organization, marketplace, eventModeration = false, eventReviews = [], abilities, events, campaigns, expenses, refunds, latePayments = [], ledger, handovers, successors, verifications}:Props) {
+export default function Workspace({user, organization, marketplace, eventModeration = false, eventReviews = [], campaignReviews = [], abilities, events, campaigns, expenses, refunds, latePayments = [], ledger, handovers, successors, verifications}:Props) {
   const {t, status} = useText();
   const id = organization.id;
   return <PortalLayout name={user.name}><Head title={organization.name}/>
@@ -266,10 +267,27 @@ export default function Workspace({user, organization, marketplace, eventModerat
           </dl>
           {campaign.accepts_contributions && <p className="text-xs text-slate-600">{t("Scheduled contributions are voluntary and do not count as money received.")}</p>}
           {campaign.deadline && <p className="text-sm">{t("Deadline: {date} EAT", undefined, {date:dateInDar(campaign.deadline)})}</p>}
+          {campaign.last_review_reason && <p className="text-sm">{t("Reviewer feedback: {reason}", undefined, {reason:campaign.last_review_reason})}</p>}
           {campaign.status === 'draft' && <details><summary className="cursor-pointer font-semibold">{t("Edit campaign draft")}</summary><div className="pt-3">
             <TaskForm label="Save campaign draft" reset={false} onSubmit={data => save(`/api/campaigns/${campaign.id}`, campaignValues(data), 'Campaign updated.', 'PATCH')}><CampaignFields campaign={campaign}/></TaskForm>
           </div></details>}
-          {['draft','published','active'].includes(campaign.status) && <TaskForm label={campaign.status === 'draft' ? 'Publish campaign' : 'Close campaign'} onSubmit={() => save(`/api/campaigns/${campaign.id}/${campaign.status === 'draft' ? 'publish' : 'close'}`, {}, 'Campaign updated.')}/>}</div>)}</div>
+          {['draft','published','active'].includes(campaign.status) && <TaskForm label={campaign.status === 'draft' ? 'Submit campaign for approval' : 'Close campaign'} onSubmit={() => save(`/api/campaigns/${campaign.id}/${campaign.status === 'draft' ? 'publish' : 'close'}`, {}, campaign.status === 'draft' ? 'Campaign submitted for approval.' : 'Campaign updated.')}/>}</div>)}</div>
+      </section>}
+      {campaignReviews.length > 0 && <section className={panel}><h2 className="text-xl font-bold">{t("Campaigns awaiting approval")}</h2>
+        {campaignReviews.map(campaign => <details key={campaign.id} className="my-3"><summary>{campaign.title}</summary>
+          <div className="space-y-2 pt-2 text-sm">
+            <p className="whitespace-pre-wrap">{campaign.description}</p>
+            <p>{t("Campaign type")}: {t(({general:'General',welfare:'Welfare (no platform fee)',medical:'Medical (no platform fee)',funeral:'Funeral (no platform fee)'} as Record<string,string>)[campaign.fee_type] ?? campaign.fee_type)}</p>
+            {campaign.deadline && <p>{t("Deadline: {date} EAT", undefined, {date:dateInDar(campaign.deadline)})}</p>}
+            {campaign.target_minor != null && <p>{t("Target (TZS)")}: {money(campaign.target_minor,campaign.currency)}</p>}
+            <p>{campaign.fixed_amount_minor != null ? money(campaign.fixed_amount_minor,campaign.currency) : t("Voluntary amount")}</p>
+            <p>{campaign.allow_anonymous ? t("Anonymous contributions allowed") : t("Anonymous contributions not allowed")}</p>
+            <TaskForm label="Record campaign decision" onSubmit={data => save(`/api/campaigns/${campaign.id}/review`, {decision:value(data,'decision'),reason:optional(data,'reason')}, 'Campaign decision recorded.')}>
+              <div><label className="block text-sm font-medium" htmlFor={`campaign-review-${campaign.id}`}>{t("Decision")}</label><select id={`campaign-review-${campaign.id}`} name="decision" className={field}><option value="rejected">{t("Return to draft")}</option><option value="approved">{t("Approve and publish")}</option></select></div>
+              <Input name="reason" label="Reason (required when returning to draft)" required={false}/>
+            </TaskForm>
+          </div>
+        </details>)}
       </section>}
       {eventReviews.length > 0 && <section className={panel}><h2 className="text-xl font-bold">{t("Events awaiting approval")}</h2>
         {eventReviews.map(event => <details key={event.id} className="mb-3"><summary>{event.title}</summary>

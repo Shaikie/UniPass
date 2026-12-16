@@ -21,7 +21,9 @@ The application currently exposes the following HTTP endpoints through Laravel w
 - `POST /api/events/{event}/publish` — publishes a valid draft event.
 - `POST /api/campaigns` — authorized organizer campaign creation.
 - `PATCH /api/campaigns/{campaign}` — audited draft edit by a tenant campaign manager. Published terms cannot be changed here. A deadline is an exclusive cutoff; offsets are honored and an unzoned date/time is interpreted in East Africa Time.
-- `POST /api/campaigns/{campaign}/publish` and `/close` — campaign lifecycle transitions.
+- `POST /api/campaigns/{campaign}/publish` submits a draft and returns `pending_approval`, not a public listing.
+- `POST /api/campaigns/{campaign}/review` lets a verified tenant administrator who neither edited nor submitted the campaign approve and publish, or reject with a reason and return the campaign to draft. Existing published campaigns retain their status.
+- `POST /api/campaigns/{campaign}/close` closes a published campaign.
 
 All amounts are integer minor units. Public discovery hides pending or unpublished records. Payment confirmation is server-side through the sandbox adapter; frontend callbacks are not payment truth.
 ### Student verification

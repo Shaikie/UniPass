@@ -48,7 +48,9 @@
   "The campaign is closed.": "Kampeni imefungwa.",
   "The final due date must be before the campaign closes.": "Tarehe ya malipo ya mwisho lazima iwe kabla ya kampeni kufungwa.",
   "Only draft campaigns can be edited.": "Kampeni zilizo katika rasimu pekee zinaweza kuhaririwa.",
-  "Only draft campaigns can be published.": "Kampeni zilizo katika rasimu pekee zinaweza kuchapishwa.",
+  "Only draft campaigns can be submitted.": "Kampeni zilizo katika rasimu pekee zinaweza kuwasilishwa.",
+  "This campaign is not awaiting approval.": "Kampeni hii haisubiri idhini.",
+  "A different administrator must review the campaign.": "Msimamizi mwingine lazima ahakiki kampeni.",
   "Campaign deadline must be in the future.": "Tarehe ya mwisho ya kampeni lazima iwe ya baadaye.",
   "Only active campaigns can be closed.": "Kampeni zinazoendelea pekee zinaweza kufungwa."
 }
