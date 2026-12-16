@@ -116,7 +116,7 @@ final class CheckoutFees
         $type = $data['event_type'] ?? null;
         $plan = $data['plan'] ?? null;
         if (($type && ($plan || $data['operation'] !== 'ticket')) || ($plan && ! DB::table('plans')->where('code', $plan)->exists())) {
-            throw ValidationException::withMessages(['scope' => 'Choose either an event type for tickets or a known plan.']);
+            throw ValidationException::withMessages(['scope' => __('Choose either an event type for tickets or a known plan.')]);
         }
         DB::transaction(function () use ($organization, $data, $type, $plan) {
             Organization::query()->whereKey($organization->id)->where('status', 'active')->lockForUpdate()->firstOrFail();

@@ -65,7 +65,7 @@ final class SandboxInstitutionBilling
     public function decide(Organization $organization, int $id, bool $settle, string $operator): void
     {
         if (! $this->enabled()) {
-            throw ValidationException::withMessages(['billing' => 'Sandbox billing is disabled.']);
+            throw ValidationException::withMessages(['billing' => __('Sandbox billing is disabled.')]);
         }
         DB::transaction(function () use ($organization, $id, $settle, $operator) {
             $org = Organization::query()->whereKey($organization->id)->where('status', 'active')->lockForUpdate()->firstOrFail();
@@ -75,7 +75,7 @@ final class SandboxInstitutionBilling
                 return;
             }
             if (! $invoice || $invoice->status !== 'pending') {
-                throw ValidationException::withMessages(['invoice' => 'No pending invoice for this institution.']);
+                throw ValidationException::withMessages(['invoice' => __('No pending invoice for this institution.')]);
             }
             $reference = null;
             $transaction = null;
@@ -84,7 +84,7 @@ final class SandboxInstitutionBilling
                 $amount = (int) $invoice->amount_minor;
                 $result = $this->gateway->initiate($amount, $invoice->currency, $key);
                 if (! $this->gateway->confirmed($result['reference'], $amount, $invoice->currency, $key)) {
-                    throw ValidationException::withMessages(['invoice' => 'Sandbox confirmation was not verified.']);
+                    throw ValidationException::withMessages(['invoice' => __('Sandbox confirmation was not verified.')]);
                 }
                 $reference = $result['reference'];
                 $clearing = $this->account((int) $org->id, $invoice->currency, self::CLEARING, 'Sandbox plan invoice clearing', 'asset');

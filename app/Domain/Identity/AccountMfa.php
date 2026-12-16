@@ -29,11 +29,11 @@ final class AccountMfa
     {
         return DB::transaction(function () use ($id, $secret, $code, $credentialFingerprint) {
             $account = User::query()->lockForUpdate()->findOrFail($id);
-            abort_if($account->mfa_enabled_at !== null, 409, 'Two-step verification is already enabled.');
-            abort_unless(hash_equals($credentialFingerprint, self::credentialFingerprint($account)), 409, 'Start two-step setup again.');
+            abort_if($account->mfa_enabled_at !== null, 409, __('Two-step verification is already enabled.'));
+            abort_unless(hash_equals($credentialFingerprint, self::credentialFingerprint($account)), 409, __('Start two-step setup again.'));
             $step = $this->step($secret, $code, 0);
             if ($step === null) {
-                throw ValidationException::withMessages(['code' => 'Enter a valid current authenticator code.']);
+                throw ValidationException::withMessages(['code' => __('Enter a valid current authenticator code.')]);
             }
             $recovery = array_map(fn () => bin2hex(random_bytes(12)), range(1, 8));
             $account->forceFill([

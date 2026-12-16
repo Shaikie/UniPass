@@ -23,7 +23,7 @@ final class PurchaseTicket
         }
 
         $promoCode = $promoCode === null ? null : strtoupper($promoCode);
-        abort_if($promoCode !== null && $quotedTotal === null, 422, 'Preview the discounted total first.');
+        abort_if($promoCode !== null && $quotedTotal === null, 422, __('Preview the discounted total first.'));
 
         return DB::transaction(function () use ($userId, $category, $quantity, $idempotencyKey, $holdKey, $seatKey, $quotedTotal, $promoCode) {
             $category = TicketCategory::query()->whereKey($category->id)->lockForUpdate()->firstOrFail();
@@ -35,17 +35,17 @@ final class PurchaseTicket
                 $item = OrderItem::query()->where('order_id', $order->id)->first();
                 abort_unless($item && (int) $item->ticket_category_id === (int) $category->id && (int) $item->quantity === $quantity && ($existing->metadata['seat_hold_key'] ?? null) === $seatKey
                     && (! array_key_exists('reservation_key', $existing->metadata ?? []) || $existing->metadata['reservation_key'] === $holdKey)
-                    && ($existing->metadata['promo_code'] ?? null) === $promoCode && ($quotedTotal === null || $order->total_minor === $quotedTotal), 409, 'This checkout has already been used for a different order.');
+                    && ($existing->metadata['promo_code'] ?? null) === $promoCode && ($quotedTotal === null || $order->total_minor === $quotedTotal), 409, __('This checkout has already been used for a different order.'));
 
                 return $order;
             }
-            abort_unless($event && $event->visibility !== 'private' && $event->ends_at->isFuture() && in_array($event->status, ['published', 'registration_open', 'ongoing'], true), 409, 'This event is not accepting ticket purchases.');
+            abort_unless($event && $event->visibility !== 'private' && $event->ends_at->isFuture() && in_array($event->status, ['published', 'registration_open', 'ongoing'], true), 409, __('This event is not accepting ticket purchases.'));
             DB::table('reservations')->where('ticket_category_id', $category->id)->whereIn('status', ['held', 'payment_held'])->where('expires_at', '<=', now())->update(['status' => 'expired', 'updated_at' => now()]);
             $reservation = $holdKey ? DB::table('reservations')->where([
                 'hold_key' => $holdKey, 'user_id' => $userId, 'ticket_category_id' => $category->id,
                 'quantity' => $quantity, 'status' => 'held',
             ])->where('expires_at', '>', now())->lockForUpdate()->first() : null;
-            abort_if($holdKey && ! $reservation, 409, 'Your hold expired or is no longer available.');
+            abort_if($holdKey && ! $reservation, 409, __('Your hold expired or is no longer available.'));
             $seats = [];
             if ($event->eventSeats()->exists()) {
                 if ($quantity === 1) {
@@ -64,18 +64,18 @@ final class PurchaseTicket
                 $seats = $this->seating->lock($event->id, $userId, $ids, isset($reservation->id) ? (int) $reservation->id : null);
                 abort_unless(count($seats) === $quantity, 409, __('Your seat hold expired or is no longer available.'));
             } else {
-                abort_if($seatKey !== null, 422, 'This event does not use reserved seats.');
-                abort_if(! $reservation && TicketWaitlist::active($category->id, $event->organization_id)->exists(), 409, 'This category is serving its waitlist first.');
+                abort_if($seatKey !== null, 422, __('This event does not use reserved seats.'));
+                abort_if(! $reservation && TicketWaitlist::active($category->id, $event->organization_id)->exists(), 409, __('This category is serving its waitlist first.'));
             }
 
             $held = (int) DB::table('reservations')->where('ticket_category_id', $category->id)->whereIn('status', ['held', 'payment_held'])->where('expires_at', '>', now())->sum('quantity');
             $held -= $reservation ? (int) $reservation->quantity : 0;
             if (! $category->active || ($category->sales_start && now()->isBefore($category->sales_start)) || ($category->sales_end && ! now()->isBefore($category->sales_end)) || $category->sold + $held + $quantity > $category->inventory) {
-                abort(409, 'Tickets are unavailable.');
+                abort(409, __('Tickets are unavailable.'));
             }
             $quote = $this->promotions->quote($category, $quantity, $promoCode, true);
             $subtotal = $quote['principal_minor'];
-            abort_unless($quotedTotal === null || $quotedTotal === $quote['total_minor'], 409, 'The checkout total changed. Refresh and review the new total.');
+            abort_unless($quotedTotal === null || $quotedTotal === $quote['total_minor'], 409, __('The checkout total changed. Refresh and review the new total.'));
             $fee = $quote['fee_minor'];
             $order = Order::create(['organization_id' => $event->organization_id, 'event_id' => $event->id, 'user_id' => $userId, 'public_id' => (string) Str::ulid(), 'status' => 'pending', 'subtotal_minor' => $subtotal, 'fee_minor' => $fee, 'total_minor' => $quote['total_minor'], 'currency' => $category->currency]);
             OrderItem::create(['order_id' => $order->id, 'ticket_category_id' => $category->id, 'quantity' => $quantity, 'unit_price_minor' => $category->price_minor, 'total_minor' => $subtotal]);
@@ -111,7 +111,7 @@ final class PurchaseTicket
 
                 return $order->refresh()->load(['items', 'tickets']);
             }
-            abort_unless($this->gateway->confirmed($result['reference'], $payment->amount_minor, $payment->currency, $payment->idempotency_key), 503, 'Sandbox payment could not be verified.');
+            abort_unless($this->gateway->confirmed($result['reference'], $payment->amount_minor, $payment->currency, $payment->idempotency_key), 503, __('Sandbox payment could not be verified.'));
             $payment->update(['provider_reference' => $result['reference']]);
 
             return $this->complete->execute($order, $payment, $category, $quantity, $reservation, $seats);

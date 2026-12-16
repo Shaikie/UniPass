@@ -91,7 +91,7 @@ class StaffController extends Controller
                 DB::table('role_assignments as a')->join('roles as r', 'r.id', '=', 'a.role_id')
                     ->where(['a.organization_id' => $org, 'a.user_id' => $membership->user_id, 'r.organization_id' => $org, 'r.name' => 'organization-admin'])
                     ->whereNull('a.revoked_at')->where(fn ($q) => $q->whereNull('a.expires_at')->orWhere('a.expires_at', '>', now()))->exists(),
-                403, 'An administrator membership cannot be changed here.');
+                403, __('An administrator membership cannot be changed here.'));
             if ($membership->status === $data['status']) {
                 return response()->noContent();
             }
@@ -149,12 +149,12 @@ class StaffController extends Controller
                 ->where('m.organization_id', $org)->where('m.status', 'active')
                 ->where('u.id', '!=', $this->authenticatedUser($request)->id)->value('u.id');
             if (! $user) {
-                throw ValidationException::withMessages(['email' => 'Enter the verified email of another active member in this organization.']);
+                throw ValidationException::withMessages(['email' => __('Enter the verified email of another active member in this organization.')]);
             }
             try {
                 $id = PilotRoles::grant($org, (int) $user, $data['role'], (int) $data['term_id']);
             } catch (\InvalidArgumentException) {
-                throw ValidationException::withMessages(['term_id' => 'Select a current or future term in this organization.']);
+                throw ValidationException::withMessages(['term_id' => __('Select a current or future term in this organization.')]);
             }
 
             return response()->json(['id' => $id], 201);

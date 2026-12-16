@@ -21,7 +21,7 @@ final class ManageCertificates
 
         return DB::transaction(function () use ($event, $certificates) {
             $event = Event::query()->lockForUpdate()->findOrFail($event->id);
-            abort_unless($event->ends_at->isPast() && in_array($event->status, ['published', 'registration_open', 'ongoing', 'closed'], true), 409, 'End the event before closing attendance.');
+            abort_unless($event->ends_at->isPast() && in_array($event->status, ['published', 'registration_open', 'ongoing', 'closed'], true), 409, __('End the event before closing attendance.'));
             $before = ['status' => $event->status, 'attendance_certificates' => (bool) $event->attendance_certificates];
             $event->forceFill(['status' => 'completed', 'attendance_certificates' => $certificates])->save();
             $this->audit->record('event.completed', Event::class, $event->id, $before, [
@@ -41,11 +41,11 @@ final class ManageCertificates
             $attended = DB::table('checkins as c')->join('tickets as t', fn ($join) => $join->on('t.id', '=', 'c.ticket_id')->on('t.event_id', '=', 'c.event_id')->on('t.organization_id', '=', 'c.organization_id'))
                 ->where('c.organization_id', $event->organization_id)->where('c.event_id', $event->id)
                 ->where('c.result', 'valid')->where('t.status', 'used')->where('t.user_id', $user->id)->exists();
-            abort_unless($attended, 403, 'Attendance was not confirmed for this account.');
+            abort_unless($attended, 403, __('Attendance was not confirmed for this account.'));
             $key = ['organization_id' => $event->organization_id, 'event_id' => $event->id, 'user_id' => $user->id];
             $existing = DB::table('attendance_certificates')->where($key)->first();
             if ($existing) {
-                abort_if($existing->revoked_at !== null, 410, 'This certificate has been revoked.');
+                abort_if($existing->revoked_at !== null, 410, __('This certificate has been revoked.'));
 
                 return $existing;
             }

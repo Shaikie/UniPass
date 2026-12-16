@@ -25,7 +25,7 @@ class SandboxWebhookController extends Controller
             && config('unipass.'.$flag), 404);
         $timestamp = $request->header('X-UniPass-Timestamp', '');
         $signature = $request->header('X-UniPass-Signature', '');
-        abort_unless(preg_match('/^\d{10}$/D', $timestamp) === 1, 401, 'Invalid sandbox event timestamp.');
+        abort_unless(preg_match('/^\d{10}$/D', $timestamp) === 1, 401, __('Invalid sandbox event timestamp.'));
 
         return response()->json(['result' => $events->receive($request->getContent(), $signature, (int) $timestamp)]);
     }

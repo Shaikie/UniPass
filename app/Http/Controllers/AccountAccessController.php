@@ -49,7 +49,7 @@ class AccountAccessController extends Controller
             event(new PasswordReset($user));
         });
 
-        return $status === Password::PASSWORD_RESET ? redirect()->route('login') : back()->withErrors(['email' => 'The link is invalid or has expired. Request a new one.']);
+        return $status === Password::PASSWORD_RESET ? redirect()->route('login') : back()->withErrors(['email' => __('The link is invalid or has expired. Request a new one.')]);
     }
 
     public function verification(): InertiaResponse

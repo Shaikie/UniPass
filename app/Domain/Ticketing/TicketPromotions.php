@@ -18,7 +18,7 @@ final class TicketPromotions
         $event = Event::query()->find($category->event_id);
         abort_unless($event && $event->visibility !== 'private' && $event->ends_at->isFuture()
             && in_array($event->status, ['published', 'registration_open', 'ongoing'], true)
-            && $category->active && $quantity >= 1 && $quantity <= $category->per_order_limit, 409, 'Checkout unavailable.');
+            && $category->active && $quantity >= 1 && $quantity <= $category->per_order_limit, 409, __('Checkout unavailable.'));
         $gross = $category->price_minor * $quantity;
         $discount = 0;
         $promo = null;
@@ -26,7 +26,7 @@ final class TicketPromotions
             $promo = DB::table('ticket_promotions')->where([
                 'organization_id' => $event->organization_id, 'event_id' => $event->id, 'code' => strtoupper($code), 'active' => true,
             ])->where('starts_at', '<=', now())->where('expires_at', '>', now())->when($lock, fn ($q) => $q->lockForUpdate())->first();
-            abort_unless($promo !== null, 409, 'This promotion is unavailable.');
+            abort_unless($promo !== null, 409, __('This promotion is unavailable.'));
             $uses = DB::table('ticket_promo_redemptions as r')->join('orders as o', function ($q) {
                 $q->on('r.order_id', '=', 'o.id')->on('r.organization_id', '=', 'o.organization_id');
             })->where('r.organization_id', $event->organization_id)->where('r.ticket_promotion_id', $promo->id)
@@ -38,7 +38,7 @@ final class TicketPromotions
             $redemptions = $lock
                 ? count($uses->lockForUpdate()->pluck('r.id')->all())
                 : $uses->count('r.id');
-            abort_if($redemptions >= $promo->max_orders, 409, 'This promotion is unavailable.');
+            abort_if($redemptions >= $promo->max_orders, 409, __('This promotion is unavailable.'));
             $discount = $this->engine->commission($gross, (int) $promo->basis_points, 0);
         }
 

@@ -20,10 +20,10 @@ final class TransferTicket
             $locked = $this->lock($ticket->id);
             abort_unless($locked->user_id === $owner, 404);
             $recipient = DB::table('users')->where('email', Str::lower(trim($email)))->whereNotNull('email_verified_at')->value('id');
-            abort_unless($recipient && (int) $recipient !== $owner && $this->member($locked, (int) $recipient), 422, 'Use a verified eligible member of the event organization.');
+            abort_unless($recipient && (int) $recipient !== $owner && $this->member($locked, (int) $recipient), 422, __('Use a verified eligible member of the event organization.'));
             DB::table('ticket_transfers')->where(['ticket_id' => $locked->id, 'status' => 'pending'])
                 ->where('expires_at', '<=', now())->update(['status' => 'expired', 'updated_at' => now()]);
-            abort_if(DB::table('ticket_transfers')->where(['ticket_id' => $locked->id, 'status' => 'pending'])->lockForUpdate()->first() !== null, 409, 'This ticket already has an active transfer.');
+            abort_if(DB::table('ticket_transfers')->where(['ticket_id' => $locked->id, 'status' => 'pending'])->lockForUpdate()->first() !== null, 409, __('This ticket already has an active transfer.'));
             $code = (string) Str::ulid();
             $id = DB::table('ticket_transfers')->insertGetId([
                 'organization_id' => $locked->organization_id, 'ticket_id' => $locked->id, 'from_user_id' => $owner,
@@ -50,9 +50,9 @@ final class TransferTicket
             if ($offer->status === $next) {
                 return $next;
             }
-            abort_unless($offer->status === 'pending' && now()->lt($offer->expires_at), 409, 'This transfer is no longer available.');
+            abort_unless($offer->status === 'pending' && now()->lt($offer->expires_at), 409, __('This transfer is no longer available.'));
             if ($decision === 'accept') {
-                abort_unless((int) $ticket->user_id === (int) $offer->from_user_id && $this->member($ticket, $actor), 409, 'This ticket can no longer be transferred.');
+                abort_unless((int) $ticket->user_id === (int) $offer->from_user_id && $this->member($ticket, $actor), 409, __('This ticket can no longer be transferred.'));
                 $newCode = (string) Str::ulid();
                 $ticket->update(['user_id' => $actor, 'public_id' => $newCode, 'secret_hash' => hash('sha256', $this->tokens->issue($newCode))]);
             }
@@ -71,7 +71,7 @@ final class TransferTicket
         $open = DB::table('events')->where(['id' => $ticket->event_id, 'organization_id' => $ticket->organization_id])
             ->whereIn('status', ['published', 'registration_open', 'ongoing'])->where('ends_at', '>', now())->exists();
         abort_unless($open && $ticket->status === 'valid' && $payment && $payment->status === 'confirmed'
-            && DB::table('refunds')->where(['payment_intent_id' => $payment->id, 'organization_id' => $ticket->organization_id, 'status' => 'requested'])->lockForUpdate()->first() === null, 409, 'Only valid tickets for open events without a pending refund can be transferred.');
+            && DB::table('refunds')->where(['payment_intent_id' => $payment->id, 'organization_id' => $ticket->organization_id, 'status' => 'requested'])->lockForUpdate()->first() === null, 409, __('Only valid tickets for open events without a pending refund can be transferred.'));
 
         return $ticket;
     }

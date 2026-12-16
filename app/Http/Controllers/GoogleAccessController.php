@@ -44,10 +44,10 @@ class GoogleAccessController extends Controller
         abort_unless(self::available(), 404);
         $user = $this->authenticatedUser($request);
         abort_unless($user->hasVerifiedEmail(), 403);
-        abort_if($user->google_subject !== null, 409, 'This account is already linked.');
+        abort_if($user->google_subject !== null, 409, __('This account is already linked.'));
         $data = $request->validate(['password' => 'required|string|max:256']);
         if (! Hash::check($data['password'], $user->getAuthPassword())) {
-            throw ValidationException::withMessages(['password' => 'Incorrect password.']);
+            throw ValidationException::withMessages(['password' => __('Incorrect password.')]);
         }
         $request->session()->put(self::PURPOSE, [
             'mode' => 'link', 'id' => $user->id, 'credential' => AccountMfa::credentialFingerprint($user),
@@ -90,13 +90,13 @@ class GoogleAccessController extends Controller
                 DB::transaction(function () use ($intent, $current, $subject, $email) {
                     $account = User::query()->lockForUpdate()->findOrFail($current->id);
                     abort_unless($account->hasVerifiedEmail() && strcasecmp($account->email, $email) === 0
-                        && hash_equals($intent['credential'], AccountMfa::credentialFingerprint($account)), 403, 'Use the verified email for your UniPass account.');
-                    abort_if($account->google_subject && ! hash_equals($account->google_subject, $subject), 409, 'Your account already has a Google sign-in.');
+                        && hash_equals($intent['credential'], AccountMfa::credentialFingerprint($account)), 403, __('Use the verified email for your UniPass account.'));
+                    abort_if($account->google_subject && ! hash_equals($account->google_subject, $subject), 409, __('Your account already has a Google sign-in.'));
                     $account->forceFill(['google_subject' => $subject])->save();
                     $this->audit->record('account.google.linked', User::class, (int) $account->id);
                 }, 3);
             } catch (UniqueConstraintViolationException) {
-                return redirect('/settings/security')->withErrors(['google' => 'That Google identity is linked to another account.']);
+                return redirect('/settings/security')->withErrors(['google' => __('That Google identity is linked to another account.')]);
             }
 
             return redirect('/settings/security');
@@ -136,6 +136,6 @@ class GoogleAccessController extends Controller
 
     private function failure(): RedirectResponse
     {
-        return redirect()->route('login')->withErrors(['google' => 'Google sign-in could not be completed. Sign in with your UniPass password to check the linked account.']);
+        return redirect()->route('login')->withErrors(['google' => __('Google sign-in could not be completed. Sign in with your UniPass password to check the linked account.')]);
     }
 }

@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Domain\Audit\AuditRecorder;
 use App\Domain\Events\ModerateEvent;
+use App\Domain\Ledger\LedgerLabels;
 use App\Domain\Marketplace\MarketAccess;
 use App\Domain\Organizations\OrganizationAuthorization;
 use App\Domain\Reporting\CampaignProgress;
@@ -54,7 +55,13 @@ class WorkspaceController extends Controller
             ->join('ledger_accounts as accounts', 'accounts.id', '=', 'entries.ledger_account_id')
             ->where('transactions.organization_id', $id)->where('accounts.organization_id', $id)
             ->orderByDesc('transactions.id')->orderBy('entries.id')->limit(40)
-            ->get(['entries.id', 'accounts.name', 'entries.direction', 'entries.amount_minor', 'entries.currency', 'transactions.description', 'transactions.posted_at']) : [];
+            ->get(['entries.id', 'accounts.name', 'entries.direction', 'entries.amount_minor', 'entries.currency', 'transactions.description', 'transactions.posted_at'])
+            ->map(function ($row) {
+                $row->name = LedgerLabels::account((string) $row->name);
+                $row->description = LedgerLabels::description((string) $row->description);
+
+                return $row;
+            }) : [];
 
         return Inertia::render('Workspace', [
             'user' => $user->only(['id', 'name']),
@@ -171,8 +178,8 @@ class WorkspaceController extends Controller
 
         return DB::transaction(function () use ($request, $event, $data, $audit) {
             $event = Event::query()->lockForUpdate()->findOrFail($event->id);
-            abort_if(in_array($event->status, ['pending_approval', 'completed', 'cancelled'], true), 409, 'This event is under review or closed.');
-            abort_if($event->capacity && $event->ticketCategories()->sum('inventory') + (int) $data['inventory'] > $event->capacity, 422, 'Ticket inventory would exceed event capacity.');
+            abort_if(in_array($event->status, ['pending_approval', 'completed', 'cancelled'], true), 409, __('This event is under review or closed.'));
+            abort_if($event->capacity && $event->ticketCategories()->sum('inventory') + (int) $data['inventory'] > $event->capacity, 422, __('Ticket inventory would exceed event capacity.'));
             $category = $event->ticketCategories()->create([...$data, ...$this->salesWindow($request, $event), 'currency' => $event->currency]);
             $audit->record('ticket.category.created', TicketCategory::class, $category->id, null, $category->toArray(), (int) $event->organization_id);
 
@@ -187,7 +194,7 @@ class WorkspaceController extends Controller
 
         return DB::transaction(function () use ($request, $event, $category, $audit) {
             $event = Event::query()->lockForUpdate()->findOrFail($event->id);
-            abort_unless($event->status === 'draft', 409, 'Sales windows can only be edited before publication.');
+            abort_unless($event->status === 'draft', 409, __('Sales windows can only be edited before publication.'));
             $category = $event->ticketCategories()->lockForUpdate()->findOrFail($category->id);
             $before = $category->only(['sales_start', 'sales_end']);
             $category->update($this->salesWindow($request, $event));
@@ -204,10 +211,10 @@ class WorkspaceController extends Controller
         $start = isset($data['sales_start']) ? Carbon::parse($data['sales_start'])->utc() : null;
         $end = isset($data['sales_end']) ? Carbon::parse($data['sales_end'])->utc() : null;
         if ($start && $start->greaterThanOrEqualTo($event->ends_at)) {
-            throw ValidationException::withMessages(['sales_start' => 'Ticket sales must open before the event ends.']);
+            throw ValidationException::withMessages(['sales_start' => __('Ticket sales must open before the event ends.')]);
         }
         if ($end && ($end->greaterThan($event->ends_at) || ($start && $end->lessThanOrEqualTo($start)))) {
-            throw ValidationException::withMessages(['sales_end' => 'Ticket sales must close after they open and no later than the event end.']);
+            throw ValidationException::withMessages(['sales_end' => __('Ticket sales must close after they open and no later than the event end.')]);
         }
 
         return ['sales_start' => $start, 'sales_end' => $end];

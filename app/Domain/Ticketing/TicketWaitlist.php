@@ -67,33 +67,33 @@ final class TicketWaitlist
             abort_unless($event->visibility !== 'private' && $event->ends_at->isFuture()
                 && in_array($event->status, ['published', 'registration_open', 'ongoing'], true) && $category->active
                 && (! $category->sales_start || ! now()->isBefore($category->sales_start))
-                && (! $category->sales_end || now()->isBefore($category->sales_end)), 409, 'This event is not accepting waitlist requests.');
+                && (! $category->sales_end || now()->isBefore($category->sales_end)), 409, __('This event is not accepting waitlist requests.'));
             $held = (int) DB::table('reservations')->where('ticket_category_id', $category->id)
                 ->whereIn('status', ['held', 'payment_held'])->where('expires_at', '>', now())->sum('quantity');
             $available = $category->inventory - $category->sold - $held;
             $assigned = $event->eventSeats()->exists();
             $priority = $assigned ? self::assignedPriority($event) : (clone $queue)->orderBy('id');
             if ($operation === 'join') {
-                abort_unless($quantity >= 1 && $quantity <= min($category->inventory, $category->per_order_limit), 422, 'Invalid group size.');
+                abort_unless($quantity >= 1 && $quantity <= min($category->inventory, $category->per_order_limit), 422, __('Invalid group size.'));
                 abort_if($assigned && $quantity > 1 && $this->adjacent->find($event->id, $quantity, false) === [], 422, __('This layout has no adjacent block of that size.'));
                 if ($entry) {
-                    abort_unless((int) $entry->quantity === $quantity, 409, 'Leave the waitlist before changing group size.');
+                    abort_unless((int) $entry->quantity === $quantity, 409, __('Leave the waitlist before changing group size.'));
                 } else {
-                    abort_if($available >= $quantity && (! $assigned || ($quantity === 1 && $this->adjacent->find($event->id, 1, true) !== [])) && ! (clone $priority)->exists(), 409, 'Tickets are available. Use checkout instead.');
+                    abort_if($available >= $quantity && (! $assigned || ($quantity === 1 && $this->adjacent->find($event->id, 1, true) !== [])) && ! (clone $priority)->exists(), 409, __('Tickets are available. Use checkout instead.'));
                     $id = DB::table('ticket_waitlist')->insertGetId([
                         'organization_id' => $event->organization_id, 'ticket_category_id' => $category->id, 'user_id' => $userId,
                         'quantity' => $quantity, 'status' => 'queued', 'expires_at' => now()->addDay()->min($category->sales_end ?? $event->ends_at)->min($event->ends_at),
                         'created_at' => now(), 'updated_at' => now(),
                     ]);
                     $entry = (clone $queue)->where('id', $id)->first();
-                    abort_unless($entry !== null, 409, 'This queue has closed.');
+                    abort_unless($entry !== null, 409, __('This queue has closed.'));
                     $this->audit($entry, 'joined');
                 }
 
                 return ['status' => 'queued', 'position' => (clone $queue)->where('id', '<=', $entry->id)->count(), 'quantity' => (int) $entry->quantity];
             }
             abort_unless($operation === 'claim' && $entry && (int) $priority->value('id') === (int) $entry->id
-                && $entry->quantity <= $available && $entry->quantity <= $category->per_order_limit, 409, 'Your full group is not next in line or stock is unavailable.');
+                && $entry->quantity <= $available && $entry->quantity <= $category->per_order_limit, 409, __('Your full group is not next in line or stock is unavailable.'));
             $seatIds = $assigned ? $this->adjacent->find($event->id, (int) $entry->quantity, true) : [];
             abort_if($assigned && ($seatIds === [] || ! $this->adjacent->lockAvailable($event->id, $seatIds)), 409, __('The full adjacent seat block is not available yet.'));
             $reservation = Reservation::create([

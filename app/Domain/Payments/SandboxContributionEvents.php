@@ -15,13 +15,13 @@ final class SandboxContributionEvents
     public function receive(string $body, string $signature, int $timestamp): string
     {
         $data = $this->gateway->verifyWebhook($body, $signature, $timestamp);
-        abort_unless($data !== null, 401, 'Invalid sandbox event signature or payload.');
+        abort_unless($data !== null, 401, __('Invalid sandbox event signature or payload.'));
 
         return DB::transaction(function () use ($data) {
             $payment = PaymentIntent::query()->where('provider', 'sandbox')->where('provider_reference', $data['reference'])
                 ->whereNotNull('contribution_id')->whereNull('order_id')->lockForUpdate()->firstOrFail();
             abort_unless($payment->amount_minor === $data['amount_minor'] && $payment->currency === $data['currency']
-                && $this->gateway->confirmed($data['reference'], $payment->amount_minor, $payment->currency, $payment->idempotency_key), 409, 'The event does not match the payment.');
+                && $this->gateway->confirmed($data['reference'], $payment->amount_minor, $payment->currency, $payment->idempotency_key), 409, __('The event does not match the payment.'));
             $eventKey = 'sandbox:'.$data['id'];
             $inserted = DB::table('payment_events')->insertOrIgnore([
                 'payment_intent_id' => $payment->id, 'event_key' => $eventKey, 'event_type' => $data['type'],
@@ -29,7 +29,7 @@ final class SandboxContributionEvents
             ]);
             if ($inserted === 0) {
                 $prior = DB::table('payment_events')->where('event_key', $eventKey)->first();
-                abort_unless($prior && (int) $prior->payment_intent_id === (int) $payment->id && $prior->event_type === $data['type'], 409, 'This event identifier already represents a different payment event.');
+                abort_unless($prior && (int) $prior->payment_intent_id === (int) $payment->id && $prior->event_type === $data['type'], 409, __('This event identifier already represents a different payment event.'));
 
                 return 'duplicate';
             }

@@ -22,12 +22,12 @@ final class HoldTickets
             return DB::transaction(function () use ($userId, $category, $quantity) {
                 $category = TicketCategory::query()->whereKey($category->id)->lockForUpdate()->firstOrFail();
                 $event = Event::query()->find($category->event_id);
-                abort_unless($event && $event->visibility !== 'private' && $event->ends_at->isFuture() && in_array($event->status, ['published', 'registration_open'], true), 409, 'This event is not accepting reservations.');
-                abort_if(TicketWaitlist::active($category->id, $event->organization_id)->exists(), 409, 'This category is serving its waitlist first.');
-                abort_if($event->eventSeats()->exists(), 422, 'Choose an assigned seat instead.');
+                abort_unless($event && $event->visibility !== 'private' && $event->ends_at->isFuture() && in_array($event->status, ['published', 'registration_open'], true), 409, __('This event is not accepting reservations.'));
+                abort_if(TicketWaitlist::active($category->id, $event->organization_id)->exists(), 409, __('This category is serving its waitlist first.'));
+                abort_if($event->eventSeats()->exists(), 422, __('Choose an assigned seat instead.'));
                 DB::table('reservations')->where('ticket_category_id', $category->id)->whereIn('status', ['held', 'payment_held'])->where('expires_at', '<=', now())->update(['status' => 'expired', 'updated_at' => now()]);
                 $held = (int) DB::table('reservations')->where('ticket_category_id', $category->id)->whereIn('status', ['held', 'payment_held'])->where('expires_at', '>', now())->sum('quantity');
-                abort_if(! $category->active || ($category->sales_start && now()->isBefore($category->sales_start)) || ($category->sales_end && ! now()->isBefore($category->sales_end)) || $category->sold + $held + $quantity > $category->inventory, 409, 'Tickets are unavailable.');
+                abort_if(! $category->active || ($category->sales_start && now()->isBefore($category->sales_start)) || ($category->sales_end && ! now()->isBefore($category->sales_end)) || $category->sold + $held + $quantity > $category->inventory, 409, __('Tickets are unavailable.'));
 
                 return Reservation::create(['organization_id' => $event->organization_id, 'event_id' => $event->id, 'ticket_category_id' => $category->id, 'user_id' => $userId, 'status' => 'held', 'quantity' => $quantity, 'hold_key' => (string) Str::ulid(), 'expires_at' => now()->addMinutes(10)]);
             });

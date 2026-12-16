@@ -49,20 +49,20 @@ final class InstitutionOnboarding
         return DB::transaction(function () use ($id, $approve, $operator) {
             $application = DB::table('institution_applications')->where('id', $id)->lockForUpdate()->first();
             if (! $application) {
-                throw ValidationException::withMessages(['application' => 'Unknown application.']);
+                throw ValidationException::withMessages(['application' => __('Unknown application.')]);
             }
             $status = $approve ? 'approved' : 'rejected';
             if ($application->status === $status) {
                 return $application->organization_id;
             }
             if ($application->status !== 'pending') {
-                throw ValidationException::withMessages(['application' => 'Application already decided.']);
+                throw ValidationException::withMessages(['application' => __('Application already decided.')]);
             }
             $org = null;
             if ($approve) {
                 $applicant = User::query()->whereKey($application->user_id)->lockForUpdate()->firstOrFail();
                 if (! $applicant->hasVerifiedEmail()) {
-                    throw ValidationException::withMessages(['application' => 'Applicant must have verified email.']);
+                    throw ValidationException::withMessages(['application' => __('Applicant must have verified email.')]);
                 }
                 $org = $this->institutions->create($application->slug, $application->name, 'university', null);
                 DB::table('memberships')->insert(['organization_id' => $org->id, 'user_id' => $applicant->id, 'status' => 'active', 'created_at' => now(), 'updated_at' => now()]);

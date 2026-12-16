@@ -17,8 +17,8 @@ final class SandboxGateway implements PaymentGateway
     /** @return array{provider: string, reference: string, status: string, amount_minor: int, currency: string} */
     public function initiate(int $amountMinor, string $currency, string $idempotencyKey): array
     {
-        abort_unless($this->enabled(), 503, 'Payments are not configured.');
-        abort_unless($amountMinor >= 0 && $currency === 'TZS' && $idempotencyKey !== '', 422, 'Invalid sandbox amount or currency.');
+        abort_unless($this->enabled(), 503, __('Payments are not configured.'));
+        abort_unless($amountMinor >= 0 && $currency === 'TZS' && $idempotencyKey !== '', 422, __('Invalid sandbox amount or currency.'));
 
         return [
             'provider' => 'sandbox',

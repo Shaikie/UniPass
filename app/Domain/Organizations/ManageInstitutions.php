@@ -40,7 +40,7 @@ final class ManageInstitutions
             $parent = $parentSlug === null ? null : Organization::where('slug', $parentSlug)->where('status', 'active')->lockForUpdate()->first();
             $parents = self::PARENTS[$type];
             if ((! $parents && $parentSlug !== null) || ($parents && (! $parent || ! in_array($parent->type, $parents, true)))) {
-                throw ValidationException::withMessages(['parent' => 'Select an active parent of the correct institutional type.']);
+                throw ValidationException::withMessages(['parent' => __('Select an active parent of the correct institutional type.')]);
             }
             $org = Organization::create(['slug' => $slug, 'name' => $name, 'type' => $type, 'parent_id' => $parent?->id, 'status' => 'active']);
             $this->audit->record('organization.created', Organization::class, $org->id, null, $org->only(['slug', 'type', 'parent_id']), (int) $org->id);
@@ -66,7 +66,7 @@ final class ManageInstitutions
             ]);
             $plan = DB::table('plans')->where('code', $code)->where('active', true)->value('id');
             if (! $plan) {
-                throw ValidationException::withMessages(['code' => 'That plan is inactive.']);
+                throw ValidationException::withMessages(['code' => __('That plan is inactive.')]);
             }
             $previous = app(Entitlements::class)->subscription((int) $org->id)?->code;
             DB::table('subscriptions')->where('organization_id', $org->id)->where('status', 'active')

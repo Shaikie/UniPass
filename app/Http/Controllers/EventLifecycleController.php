@@ -44,12 +44,12 @@ final class EventLifecycleController extends Controller
         $mime = $file->getMimeType();
         abort_unless(in_array($mime, ['image/png', 'image/jpeg', 'image/webp'], true), 422);
         $path = $file->storeAs('event-covers/'.$event->organization_id.'/'.$event->id, (string) Str::ulid(), 'local');
-        abort_if($path === false, 503, 'Cover storage is unavailable.');
+        abort_if($path === false, 503, __('Cover storage is unavailable.'));
 
         try {
             $prior = DB::transaction(function () use ($event, $path, $mime, $audit) {
                 $locked = Event::query()->whereKey($event->id)->where('organization_id', $event->organization_id)->lockForUpdate()->firstOrFail();
-                abort_unless($locked->status === 'draft', 409, 'Only draft covers may be changed.');
+                abort_unless($locked->status === 'draft', 409, __('Only draft covers may be changed.'));
                 $prior = $locked->cover_path;
                 $locked->forceFill(['cover_path' => $path, 'cover_mime' => $mime])->save();
                 $audit->record('event.cover_updated', Event::class, $locked->id, null, ['cover_available' => true], (int) $locked->organization_id);

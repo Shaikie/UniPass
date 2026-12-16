@@ -49,7 +49,7 @@ final class TicketPromotionController extends Controller
 
                 return response()->noContent();
             }
-            abort_if($current !== null, 409, 'This code already exists for this event.');
+            abort_if($current !== null, 409, __('This code already exists for this event.'));
             $id = DB::table('ticket_promotions')->insertGetId([...$keys, 'basis_points' => $data['basis_points'], 'max_orders' => $data['max_orders'],
                 'starts_at' => Carbon::parse($data['starts_at'])->utc(),
                 'expires_at' => Carbon::parse($data['expires_at'])->utc(), 'created_at' => now(), 'updated_at' => now()]);

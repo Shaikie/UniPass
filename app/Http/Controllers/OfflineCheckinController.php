@@ -15,10 +15,10 @@ final class OfflineCheckinController extends Controller
     public function manifest(Request $request, Event $event, OrganizationAuthorization $authorization): JsonResponse
     {
         $this->authorizeScanner($request, $event, $authorization);
-        abort_unless(in_array($event->status, ['published', 'registration_open', 'ongoing'], true), 409, 'Event is closed.');
+        abort_unless(in_array($event->status, ['published', 'registration_open', 'ongoing'], true), 409, __('Event is closed.'));
         $fingerprints = $event->tickets()->where('organization_id', $event->organization_id)->where('status', 'valid')
             ->orderBy('id')->limit(10001)->pluck('secret_hash')->all();
-        abort_if(count($fingerprints) > 10000, 409, 'This event is too large for offline mode.');
+        abort_if(count($fingerprints) > 10000, 409, __('This event is too large for offline mode.'));
         $expires = now()->addMinutes(30)->getTimestamp();
         $reconcileUntil = now()->addHours(8)->getTimestamp();
 
@@ -47,12 +47,12 @@ final class OfflineCheckinController extends Controller
         try {
             $grant = json_decode(Crypt::decryptString($data['grant']), true, flags: JSON_THROW_ON_ERROR);
         } catch (DecryptException|\JsonException) {
-            abort(403, 'Invalid offline grant.');
+            abort(403, __('Invalid offline grant.'));
         }
         abort_unless(is_array($grant) && $grant['actor'] === (int) $this->authenticatedUser($request)->id
             && $grant['event'] === (int) $event->id && $grant['tenant'] === (int) $event->organization_id
             && hash_equals($grant['session'], hash('sha256', $request->session()->getId()))
-            && $grant['reconcile_until'] >= now()->getTimestamp(), 403, 'Offline grant expired or does not match this session.');
+            && $grant['reconcile_until'] >= now()->getTimestamp(), 403, __('Offline grant expired or does not match this session.'));
         $receipts = [];
         foreach ($data['scans'] as $scan) {
             $result = $scan['scanned_unix'] >= $grant['issued_at'] && $scan['scanned_unix'] <= min(now()->getTimestamp(), $grant['scan_until'])

@@ -1,5 +1,6 @@
 <?php
 
+use App\Domain\Ledger\LedgerLabels;
 use App\Domain\Organizations\PilotRoles;
 use App\Domain\Payments\ReconcileStatement;
 use App\Domain\Payments\RefundProration;
@@ -513,4 +514,23 @@ it('reuses a tenant layout for a draft without sharing seat availability between
     $this->postJson("/api/events/$second/seat-holds", ['seat_id' => $seat])->assertCreated();
     expect(DB::table('seat_holds')->whereIn('event_id', [$first, $second])->distinct()->count('event_seat_id'))->toBe(2);
     $this->assertDatabaseHas('audit_logs', ['organization_id' => $org, 'action' => 'event.seating.assigned', 'entity_id' => (string) $second]);
+});
+
+it('shows Kiswahili ticket conflicts and ledger labels without changing posted records', function () {
+    [$student, , , $org, $event] = pilotSetup();
+    $category = $event->ticketCategories()->firstOrFail();
+    $checkout = $this->actingAs($student)->postJson("/api/ticket-categories/{$category->id}/purchase",
+        ['quantity' => 1], ['Idempotency-Key' => 'localized-ledger-payment'])->assertCreated();
+    $ref = $checkout->json('public_id');
+    $this->assertDatabaseHas('ledger_transactions', ['organization_id' => $org, 'description' => 'Ticket payment '.$ref]);
+    $category->update(['inventory' => 1]);
+    $this->withCredentials()->withUnencryptedCookie('unipass_language', 'sw');
+    $this->postJson("/api/ticket-categories/{$category->id}/reserve", ['quantity' => 1])->assertConflict()
+        ->assertJsonPath('message', 'Tiketi hazipatikani.');
+    $finance = User::where('email', 'finance@unipass.test')->firstOrFail();
+    $this->withoutVite()->actingAs($finance)->get("/workspaces/$org")->assertOk()
+        ->assertInertia(fn (AssertableInertia $p) => $p->where('ledger', fn ($entries) => collect($entries)
+            ->contains(fn ($entry) => $entry['description'] === 'Malipo ya tiketi '.$ref && $entry['name'] === 'Akaunti ya mpito ya mtoa huduma')));
+    $this->assertDatabaseHas('ledger_transactions', ['organization_id' => $org, 'description' => 'Ticket payment '.$ref]);
+    expect(LedgerLabels::description('Ticket payment user-entered note'))->toBe('Ticket payment user-entered note');
 });

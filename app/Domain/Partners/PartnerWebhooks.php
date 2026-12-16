@@ -15,7 +15,7 @@ final class PartnerWebhooks
 
     public function change(Organization $organization, string $alias, bool $enable): void
     {
-        abort_unless(preg_match('/^[a-z0-9_-]{1,64}$/D', $alias) && (! $enable || $this->destinations->settings($alias, $organization->slug)), 422, 'Unknown or invalid approved destination alias.');
+        abort_unless(preg_match('/^[a-z0-9_-]{1,64}$/D', $alias) && (! $enable || $this->destinations->settings($alias, $organization->slug)), 422, __('Unknown or invalid approved destination alias.'));
         DB::transaction(function () use ($organization, $alias, $enable) {
             Organization::query()->whereKey($organization->id)->where('status', 'active')->lockForUpdate()->firstOrFail();
             $match = ['organization_id' => $organization->id, 'destination' => $alias];

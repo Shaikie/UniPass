@@ -64,7 +64,7 @@ final class Entitlements
                 }
             }
             if (count($active) >= $limit) {
-                throw ValidationException::withMessages(['role' => 'This appointment would exceed the organization’s staff seat limit during its term.']);
+                throw ValidationException::withMessages(['role' => __('This appointment would exceed the organization’s staff seat limit during its term.')]);
             }
         }
     }

@@ -48,7 +48,7 @@ final class MembershipInvitationController extends Controller
             $email = mb_strtolower(trim($data['email']));
             abort_if(DB::table('memberships as m')->join('users as u', 'u.id', '=', 'm.user_id')
                 ->where('m.organization_id', $org)->where('u.email', $email)->whereIn('m.status', ['active', 'suspended'])->exists(),
-                409, 'This person already has a membership in the organization.');
+                409, __('This person already has a membership in the organization.'));
             $prior = DB::table('membership_invitations')->where(['organization_id' => $org, 'email' => $email])
                 ->whereNull('accepted_at')->whereNull('revoked_at')->where('expires_at', '>', now())->pluck('id');
             if ($prior->isNotEmpty()) {
@@ -87,7 +87,7 @@ final class MembershipInvitationController extends Controller
 
     private function invitation(Request $request, string $token): \stdClass
     {
-        abort_unless($this->authenticatedUser($request)->hasVerifiedEmail(), 403, 'Verify your email before accepting an invitation.');
+        abort_unless($this->authenticatedUser($request)->hasVerifiedEmail(), 403, __('Verify your email before accepting an invitation.'));
         $row = DB::table('membership_invitations')->where('token_hash', hash('sha256', $token))->first();
         abort_unless($row && hash_equals($row->email, mb_strtolower($this->authenticatedUser($request)->email)), 404);
 
@@ -98,7 +98,7 @@ final class MembershipInvitationController extends Controller
     {
         $row = $this->invitation($request, $token);
         $organization = Organization::query()->where('status', 'active')->where('id', $row->organization_id)->firstOrFail();
-        abort_if($row->revoked_at || $row->accepted_at || now()->gte($row->expires_at), 410, 'This invitation is no longer available.');
+        abort_if($row->revoked_at || $row->accepted_at || now()->gte($row->expires_at), 410, __('This invitation is no longer available.'));
 
         $response = Inertia::render('AcceptInvitation', [
             'user' => $this->authenticatedUser($request)->only('name'),
@@ -118,10 +118,10 @@ final class MembershipInvitationController extends Controller
         return DB::transaction(function () use ($request, $candidate) {
             $organization = Organization::query()->where('status', 'active')->lockForUpdate()->where('id', $candidate->organization_id)->firstOrFail();
             $row = DB::table('membership_invitations')->where(['id' => $candidate->id, 'organization_id' => $organization->id])->lockForUpdate()->firstOrFail();
-            abort_if($row->revoked_at || $row->accepted_at || now()->gte($row->expires_at), 410, 'This invitation is no longer available.');
+            abort_if($row->revoked_at || $row->accepted_at || now()->gte($row->expires_at), 410, __('This invitation is no longer available.'));
             $identity = ['organization_id' => $organization->id, 'user_id' => $this->authenticatedUser($request)->id];
             $membership = DB::table('memberships')->where($identity)->lockForUpdate()->first();
-            abort_if($membership && ! in_array($membership->status, ['active', 'pending'], true), 409, 'Contact the organization about your membership.');
+            abort_if($membership && ! in_array($membership->status, ['active', 'pending'], true), 409, __('Contact the organization about your membership.'));
             if (! $membership) {
                 DB::table('memberships')->insert([...$identity, 'status' => 'active', 'created_at' => now(), 'updated_at' => now()]);
             } elseif ($membership->status !== 'active') {

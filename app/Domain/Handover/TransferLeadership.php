@@ -16,7 +16,7 @@ final class TransferLeadership
     {
         abort_unless(app(OrganizationAuthorization::class)->forOrganization($organizationId, $fromUserId, 'handovers.manage'), 403);
         if ($fromUserId === $toUserId) {
-            abort(422, 'Handover users must be different.');
+            abort(422, __('Handover users must be different.'));
         }
         abort_unless(DB::table('memberships')->where('organization_id', $organizationId)->whereIn('user_id', [$fromUserId, $toUserId])->where('status', 'active')->count() === 2, 403);
         $handover = Handover::create(['organization_id' => $organizationId, 'from_user_id' => $fromUserId, 'to_user_id' => $toUserId, 'status' => 'pending', 'payload' => $payload]);
@@ -32,7 +32,7 @@ final class TransferLeadership
             abort_unless((int) $handover->to_user_id === $userId &&
                 DB::table('memberships')->where(['organization_id' => $handover->organization_id, 'user_id' => $userId, 'status' => 'active'])->exists(), 403);
             if ($handover->status !== 'pending') {
-                abort(409, 'This handover is no longer pending.');
+                abort(409, __('This handover is no longer pending.'));
             }
             $handover->update(['status' => 'accepted', 'accepted_at' => now()]);
             $this->audit->record('handover.accepted', Handover::class, $handover->id, ['status' => 'pending'], ['status' => 'accepted'], (int) $handover->organization_id);

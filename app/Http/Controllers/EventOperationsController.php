@@ -26,7 +26,7 @@ final class EventOperationsController extends Controller
 
         return DB::transaction(function () use ($request, $event, $audit, $data) {
             $event = Event::query()->whereKey($event->id)->lockForUpdate()->firstOrFail();
-            abort_unless(in_array($event->status, ModerateEvent::LIVE, true) && $event->visibility !== 'private', 409, 'Only published member-visible events can have announcements.');
+            abort_unless(in_array($event->status, ModerateEvent::LIVE, true) && $event->visibility !== 'private', 409, __('Only published member-visible events can have announcements.'));
             $id = DB::table('event_announcements')->insertGetId($data + [
                 'organization_id' => $event->organization_id, 'event_id' => $event->id, 'created_by' => $this->authenticatedUser($request)->id,
                 'created_at' => now(), 'updated_at' => now(),

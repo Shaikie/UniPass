@@ -59,14 +59,14 @@ final class ContributionScheduleController extends Controller
             ...($limit === null ? [] : [$limit]),
         ], JSON_THROW_ON_ERROR));
         abort_if($limit !== null && (! RunSandboxRecurringContributions::enabled() || ! $this->authenticatedUser($request)->hasVerifiedEmail()
-            || $data['kind'] !== 'monthly' || $limit < (int) $data['amount_minor']), 422, 'Use a verified account and a valid monthly sandbox limit.');
+            || $data['kind'] !== 'monthly' || $limit < (int) $data['amount_minor']), 422, __('Use a verified account and a valid monthly sandbox limit.'));
 
         return DB::transaction(function () use ($campaign, $data, $owner, $key, $fingerprint, $limit) {
             $campaign = Campaign::query()->lockForUpdate()->findOrFail($campaign->id);
             $base = ['organization_id' => $campaign->organization_id, 'user_id' => $owner, 'request_hash' => $key];
             $prior = DB::table('contribution_schedules')->where($base)->first();
             if ($prior) {
-                abort_unless($prior->request_fingerprint === $fingerprint, 409, 'This request key is already in use.');
+                abort_unless($prior->request_fingerprint === $fingerprint, 409, __('This request key is already in use.'));
 
                 return response()->json(['id' => $prior->id]);
             }
@@ -74,9 +74,9 @@ final class ContributionScheduleController extends Controller
             $count = (int) $data['count'];
             $amount = (int) $data['amount_minor'];
             $monthly = $data['kind'] === 'monthly';
-            abort_if(! $monthly && $campaign->fixed_amount_minor !== null, 422, 'Fixed amount campaigns cannot be split into installments.');
-            abort_if($monthly && $campaign->fixed_amount_minor !== null && $campaign->fixed_amount_minor !== $amount, 422, 'Enter the fixed contribution amount per month.');
-            abort_if(! $monthly && $amount < $count, 422, 'Each installment must be at least one shilling.');
+            abort_if(! $monthly && $campaign->fixed_amount_minor !== null, 422, __('Fixed amount campaigns cannot be split into installments.'));
+            abort_if($monthly && $campaign->fixed_amount_minor !== null && $campaign->fixed_amount_minor !== $amount, 422, __('Enter the fixed contribution amount per month.'));
+            abort_if(! $monthly && $amount < $count, 422, __('Each installment must be at least one shilling.'));
             $first = CarbonImmutable::today('Africa/Dar_es_Salaam');
             $due = fn (int $i) => $monthly ? $first->addMonthsNoOverflow($i) : $first->addWeeks($i);
             abort_if($campaign->deadline && $due($count - 1)->gte($campaign->deadline), 422, __('The final due date must be before the campaign closes.'));
@@ -111,8 +111,8 @@ final class ContributionScheduleController extends Controller
             if ($latest && in_array($latest->status, ['confirmed', 'pending', 'review_required'], true)) {
                 return response()->json(['status' => $latest->status]);
             }
-            abort_if($plan->cancelled_at !== null, 409, 'This schedule is cancelled.');
-            abort_if($item->due_on > CarbonImmutable::today('Africa/Dar_es_Salaam')->toDateString(), 409, 'This installment is not due yet.');
+            abort_if($plan->cancelled_at !== null, 409, __('This schedule is cancelled.'));
+            abort_if($item->due_on > CarbonImmutable::today('Africa/Dar_es_Salaam')->toDateString(), 409, __('This installment is not due yet.'));
             $campaign = Campaign::query()->where('organization_id', $plan->organization_id)->where('id', $plan->campaign_id)->firstOrFail();
             $record = $contribute->execute($campaign, (int) $plan->user_id, (int) $item->amount_minor, false,
                 hash_hmac('sha256', 'schedule:'.$plan->id.':'.$item->id.':'.($latest->attempt_id ?? 'first'), (string) config('app.key')), (int) $data['expected_total_minor']);

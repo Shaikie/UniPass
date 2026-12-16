@@ -21,7 +21,7 @@ final class ReconcileStatement
         $this->validateScope($provider, $scope);
         $expected = DB::transaction(fn () => $this->expected($organization, $provider, $range, $scope));
         if (fgetcsv($stream, 2048, ',', '"', '') !== self::HEADER) {
-            $this->invalid('Invalid statement header. Use the documented normalized CSV format.');
+            $this->invalid(__('Invalid statement header. Use the documented normalized CSV format.'));
         }
         $rows = 0;
         $matched = 0;
@@ -31,18 +31,18 @@ final class ReconcileStatement
         while (($row = fgetcsv($stream, 2048, ',', '"', '')) !== false) {
             $rows++;
             if ($rows > 10000) {
-                $this->invalid('Use no more than 10,000 statement rows per report.');
+                $this->invalid(__('Use no more than 10,000 statement rows per report.'));
             }
             if (count($row) !== 5 || ! in_array($row[0], ['charge', 'refund'], true)
                 || ! preg_match('/^[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,119}$/D', (string) $row[1])
                 || ! preg_match('/^[A-Z]{3}$/D', (string) $row[3])) {
-                $this->invalid('Invalid data at CSV row '.($rows + 1).'.');
+                $this->invalid(__('Invalid data at CSV row :row.', ['row' => $rows + 1]));
             }
             [$kind, $ref, $amount, $currency, $cost] = $row;
             $amount = $this->minor($amount, $rows + 1);
             $cost = $this->minor($cost, $rows + 1);
             if ($amount < 1 || $cost > $amount) {
-                $this->invalid('Invalid amount or fee at CSV row '.($rows + 1).'.');
+                $this->invalid(__('Invalid amount or fee at CSV row :row.', ['row' => $rows + 1]));
             }
             $key = $kind.':'.$ref;
             if (isset($seen[$key])) {
@@ -86,7 +86,7 @@ final class ReconcileStatement
         $add = function (string $kind, ?string $reference, int $payment, int $amount, string $currency, int $cost) use (&$entries) {
             $key = $kind.':'.$reference;
             if (! $reference || isset($entries[$key]) || count($entries) >= 10000) {
-                $this->invalid('A local reference is missing or duplicated, or the local window exceeds 10,000 entries.');
+                $this->invalid(__('A local reference is missing or duplicated, or the local window exceeds 10,000 entries.'));
             }
             $entries[$key] = compact('payment', 'amount', 'currency', 'cost');
         };
@@ -104,7 +104,7 @@ final class ReconcileStatement
                     ->cursor();
                 foreach ($late as $p) {
                     if ($p->status === 'review_required') {
-                        $this->invalid('Resolve late payment #'.$p->id.' in the finance workspace before reconciling this window.');
+                        $this->invalid(__('Resolve late payment #:id in the finance workspace before reconciling this window.', ['id' => $p->id]));
                     }
                     $add('charge', $p->provider_reference, (int) $p->id, (int) $p->amount_minor, $p->currency, (int) $p->provider_cost_minor);
                 }
@@ -162,14 +162,14 @@ final class ReconcileStatement
                 'a.code' => $account, 'a.currency' => $currency, 'e.currency' => $currency,
                 'e.direction' => $direction, 'e.amount_minor' => $amount])->count();
         if ($matches !== 1) {
-            $this->invalid('A charge or refund does not match its clearing ledger.');
+            $this->invalid(__('A charge or refund does not match its clearing ledger.'));
         }
     }
 
     private function validateScope(string $provider, ?string $scope): void
     {
         if ($scope !== null && ($provider !== 'sandbox' || ! in_array($scope, ['checkout', 'marketplace', 'institution'], true))) {
-            $this->invalid('Choose an eligible sandbox settlement scope.');
+            $this->invalid(__('Choose an eligible sandbox settlement scope.'));
         }
     }
 
@@ -182,7 +182,7 @@ final class ReconcileStatement
         $this->validateScope('sandbox', $scope);
 
         if ($scope !== 'checkout' && $providerFees !== []) {
-            $this->invalid('Provider fees can only be rehearsed for sandbox checkout.');
+            $this->invalid(__('Provider fees can only be rehearsed for sandbox checkout.'));
         }
 
         return $this->snapshot($this->expected($organization, 'sandbox', $this->range('sandbox', $from, $to), $scope), $providerFees);
@@ -198,13 +198,13 @@ final class ReconcileStatement
         ksort($providerFees, SORT_STRING);
         foreach ($providerFees as $key => $cost) {
             if (! str_starts_with($key, 'charge:') || ! isset($expected[$key]) || $cost < 1 || $cost > $expected[$key]['amount']) {
-                $this->invalid('The provider fee does not match an eligible charge.');
+                $this->invalid(__('The provider fee does not match an eligible charge.'));
             }
         }
         $gross = 0;
         foreach ($expected as $key => $entry) {
             if ($entry['currency'] !== 'TZS' || $entry['cost'] !== 0 || $entry['amount'] < 1 || $entry['amount'] > 10000000000000) {
-                $this->invalid('Sandbox settlement requires bounded TZS entries without previously allocated provider costs.');
+                $this->invalid(__('Sandbox settlement requires bounded TZS entries without previously allocated provider costs.'));
             }
             $gross += str_starts_with($key, 'charge:') ? $entry['amount'] : -$entry['amount'];
         }
@@ -223,7 +223,7 @@ final class ReconcileStatement
         $start = $this->date($from);
         $end = $this->date($to);
         if ($end->lessThan($start) || $start->diffInDays($end) > 30 || ! preg_match('/^[a-z][a-z0-9_-]{1,29}$/D', $provider)) {
-            $this->invalid('Use a valid provider code and a date range of at most 31 days.');
+            $this->invalid(__('Use a valid provider code and a date range of at most 31 days.'));
         }
 
         return [$start->utc()->toDateTimeString(), $end->addDay()->utc()->subSecond()->toDateTimeString()];
@@ -238,13 +238,13 @@ final class ReconcileStatement
             }
         } catch (\InvalidArgumentException) {
         }
-        $this->invalid('Dates must be valid YYYY-MM-DD values in East Africa Time.');
+        $this->invalid(__('Dates must be valid YYYY-MM-DD values in East Africa Time.'));
     }
 
     private function minor(?string $value, int $row): int
     {
         if ($value === null || ! preg_match('/^(0|[1-9][0-9]{0,14})$/D', $value)) {
-            $this->invalid("Use non-negative whole minor units at CSV row $row.");
+            $this->invalid(__('Use non-negative whole minor units at CSV row :row.', ['row' => $row]));
         }
 
         return (int) $value;

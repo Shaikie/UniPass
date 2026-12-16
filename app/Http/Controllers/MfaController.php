@@ -54,11 +54,11 @@ class MfaController extends Controller
 
     public function revokeOtherSessions(Request $request): Response
     {
-        abort_unless(config('session.driver') === 'database', 409, 'Session management is not configured.');
+        abort_unless(config('session.driver') === 'database', 409, __('Session management is not configured.'));
         $data = $request->validate(['password' => 'required|string|max:256']);
         $account = $this->authenticatedUser($request);
         if (! Hash::check($data['password'], $account->getAuthPassword())) {
-            throw ValidationException::withMessages(['password' => 'Incorrect password.']);
+            throw ValidationException::withMessages(['password' => __('Incorrect password.')]);
         }
         DB::transaction(function () use ($account, $request) {
             $account->setRememberToken(Str::random(60));
@@ -74,11 +74,11 @@ class MfaController extends Controller
     public function begin(Request $request): JsonResponse
     {
         $account = $this->authenticatedUser($request);
-        abort_unless($account->hasVerifiedEmail(), 403, 'Verify your email before enabling two-step verification.');
-        abort_if($account->mfa_enabled_at !== null, 409, 'Two-step verification is already enabled.');
+        abort_unless($account->hasVerifiedEmail(), 403, __('Verify your email before enabling two-step verification.'));
+        abort_if($account->mfa_enabled_at !== null, 409, __('Two-step verification is already enabled.'));
         $data = $request->validate(['password' => 'required|string|max:256']);
         if (! Hash::check($data['password'], $account->getAuthPassword())) {
-            throw ValidationException::withMessages(['password' => 'Incorrect password.']);
+            throw ValidationException::withMessages(['password' => __('Incorrect password.')]);
         }
         $secret = $this->mfa->newSecret();
         $request->session()->put('mfa_enrollment', [
@@ -96,7 +96,7 @@ class MfaController extends Controller
         abort_unless($account->hasVerifiedEmail(), 403);
         $data = $request->validate(['code' => 'required|string|size:6']);
         $enrollment = $request->session()->get('mfa_enrollment');
-        abort_unless($enrollment && (int) $enrollment['id'] === (int) $account->id && $enrollment['expires'] >= now()->getTimestamp(), 409, 'Start setup again.');
+        abort_unless($enrollment && (int) $enrollment['id'] === (int) $account->id && $enrollment['expires'] >= now()->getTimestamp(), 409, __('Start setup again.'));
         $recovery = $this->mfa->enable((int) $account->id, Crypt::decryptString($enrollment['secret']), $data['code'], $enrollment['credential']);
         // Remove any password-only sessions, including remembered authentication cookies.
         if (config('session.driver') === 'database') {
@@ -132,7 +132,7 @@ class MfaController extends Controller
         $data = $request->validate(['code' => 'required|string|max:30']);
         $account = $this->mfa->authenticate((int) $pending['id'], $pending['credential'], trim($data['code']));
         if (! $account) {
-            throw ValidationException::withMessages(['code' => 'That code is invalid or has already been used.']);
+            throw ValidationException::withMessages(['code' => __('That code is invalid or has already been used.')]);
         }
         $request->session()->forget(self::CHALLENGE);
         Auth::login($account, false);

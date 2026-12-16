@@ -38,7 +38,7 @@ final class ReportDownload
         $limit = $format === 'pdf' ? 1000 : 5000;
         $bounded = [];
         foreach ($rows as $row) {
-            abort_if(count($bounded) >= $limit, 422, 'Use CSV or select a shorter date range for this export.');
+            abort_if(count($bounded) >= $limit, 422, __('Use CSV or select a shorter date range for this export.'));
             $bounded[] = $row;
         }
 

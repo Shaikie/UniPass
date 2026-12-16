@@ -78,7 +78,7 @@ class PlatformController extends Controller
     {
         $data = $request->validate(['email' => 'required|email', 'password' => 'required|string']);
         if (! Auth::once($data)) {
-            return back()->withErrors(['email' => 'Invalid credentials.']);
+            return back()->withErrors(['email' => __('Invalid credentials.')]);
         }
         $account = $this->authenticatedUser($request);
         $request->session()->regenerate();
@@ -129,7 +129,7 @@ class PlatformController extends Controller
 
         $verification = DB::transaction(function () use ($data, $organization, $request) {
             $user = User::query()->lockForUpdate()->findOrFail($this->authenticatedUser($request)->id);
-            abort_if($user->studentVerifications()->where('organization_id', $organization->id)->whereIn('status', ['pending', 'approved'])->exists(), 409, 'You already have a pending or approved request for this organization.');
+            abort_if($user->studentVerifications()->where('organization_id', $organization->id)->whereIn('status', ['pending', 'approved'])->exists(), 409, __('You already have a pending or approved request for this organization.'));
 
             return $user->studentVerifications()->create([...$data, 'institution' => $organization->name, 'status' => 'pending']);
         });
@@ -146,12 +146,12 @@ class PlatformController extends Controller
     {
         $reviewer = $this->authenticatedUser($request);
         abort_unless($verification->organization_id && $authorization->forOrganization((int) $verification->organization_id, $reviewer->id, 'students.review'), 403);
-        abort_if((int) $verification->user_id === $reviewer->id, 403, 'You cannot review your own request.');
+        abort_if((int) $verification->user_id === $reviewer->id, 403, __('You cannot review your own request.'));
         $data = $request->validate(['status' => 'required|in:approved,rejected', 'review_note' => 'nullable|string|max:1000']);
 
         return DB::transaction(function () use ($verification, $reviewer, $data) {
             $verification = StudentVerification::query()->lockForUpdate()->findOrFail($verification->id);
-            abort_unless($verification->status === 'pending', 409, 'This request has already been reviewed.');
+            abort_unless($verification->status === 'pending', 409, __('This request has already been reviewed.'));
             $verification->update([...$data, 'reviewed_by' => $reviewer->id, 'reviewed_at' => now()]);
             if ($data['status'] === 'approved') {
                 DB::table('memberships')->insertOrIgnore(['organization_id' => $verification->organization_id, 'user_id' => $verification->user_id, 'status' => 'active']);
@@ -168,7 +168,7 @@ class PlatformController extends Controller
         abort_unless($category->event && DB::table('memberships')->where('organization_id', $category->event->organization_id)->where('user_id', Auth::id())->where('status', 'active')->exists(), 403);
         $data = $request->validate(['quantity' => 'required|integer|min:1|max:50', 'hold_key' => 'nullable|string|max:40', 'seat_hold_key' => 'nullable|string|max:40', 'promo_code' => 'nullable|string|regex:/^[a-zA-Z0-9_-]{3,32}$/D', 'expected_total_minor' => 'sometimes|integer|min:0|max:10000000000']);
         $key = $request->header('Idempotency-Key') ?: $request->input('idempotency_key');
-        abort_if(! is_string($key) || $key === '' || strlen($key) > 120, 422, 'Idempotency-Key is required.');
+        abort_if(! is_string($key) || $key === '' || strlen($key) > 120, 422, __('Idempotency-Key is required.'));
 
         $order = $purchase->execute((int) Auth::id(), $category, (int) $data['quantity'], $key, $data['hold_key'] ?? null, $data['seat_hold_key'] ?? null, $data['expected_total_minor'] ?? null, $data['promo_code'] ?? null);
 
@@ -198,7 +198,7 @@ class PlatformController extends Controller
     {
         $data = $request->validate(['amount_minor' => 'required|integer|min:1|max:100000000', 'anonymous' => 'sometimes|boolean', 'expected_total_minor' => 'sometimes|integer|min:1|max:200000000']);
         $key = $request->header('Idempotency-Key') ?: $request->input('idempotency_key');
-        abort_if(! is_string($key) || $key === '' || strlen($key) > 120, 422, 'Idempotency-Key is required.');
+        abort_if(! is_string($key) || $key === '' || strlen($key) > 120, 422, __('Idempotency-Key is required.'));
 
         return response()->json($contribute->execute($campaign, $this->authenticatedUser($request)->id, (int) $data['amount_minor'], (bool) ($data['anonymous'] ?? false), $key, $data['expected_total_minor'] ?? null), 201);
     }
@@ -209,7 +209,7 @@ class PlatformController extends Controller
         $data = $request->validate(['amount_minor' => 'sometimes|integer|min:1', 'ticket_codes' => 'sometimes|array|list|min:1|max:50', 'ticket_codes.*' => 'required|ulid|distinct']);
 
         $key = $request->header('Idempotency-Key');
-        abort_if($key !== null && ! preg_match('/^[a-zA-Z0-9_-]{1,80}$/D', $key), 422, 'Invalid refund idempotency key.');
+        abort_if($key !== null && ! preg_match('/^[a-zA-Z0-9_-]{1,80}$/D', $key), 422, __('Invalid refund idempotency key.'));
 
         return response()->json($refund->request((int) Auth::id(), $payment, $data['amount_minor'] ?? null, $key, $data['ticket_codes'] ?? []), 201);
     }
@@ -492,9 +492,9 @@ class PlatformController extends Controller
     public function ticketCode(string $publicId, TicketToken $tokens): JsonResponse
     {
         $ticket = Ticket::query()->where('public_id', $publicId)->where('user_id', $this->authenticatedUser(request())->id)->firstOrFail();
-        abort_unless($ticket->status === 'valid', 409, 'This ticket is no longer valid.');
+        abort_unless($ticket->status === 'valid', 409, __('This ticket is no longer valid.'));
         $code = $tokens->issue($ticket->public_id);
-        abort_unless(hash_equals($ticket->secret_hash, hash('sha256', $code)), 409, 'This ticket must be reissued by the organizer.');
+        abort_unless(hash_equals($ticket->secret_hash, hash('sha256', $code)), 409, __('This ticket must be reissued by the organizer.'));
 
         return response()->json(['code' => $code])->header('Cache-Control', 'private, no-store');
     }
