@@ -267,6 +267,7 @@ export default function Workspace({user, organization, marketplace, eventModerat
           </dl>
           {campaign.accepts_contributions && <p className="text-xs text-slate-600">{t("Scheduled contributions are voluntary and do not count as money received.")}</p>}
           {campaign.deadline && <p className="text-sm">{t("Deadline: {date} EAT", undefined, {date:dateInDar(campaign.deadline)})}</p>}
+          {campaign.fixed_amount_minor && ['published','closed'].includes(campaign.status) && <Link className="text-sm underline" href={`/workspaces/${id}/campaigns/${campaign.id}/participants`}>{t("Fixed campaign participation")}</Link>}
           {campaign.last_review_reason && <p className="text-sm">{t("Reviewer feedback: {reason}", undefined, {reason:campaign.last_review_reason})}</p>}
           {campaign.status === 'draft' && <details><summary className="cursor-pointer font-semibold">{t("Edit campaign draft")}</summary><div className="pt-3">
             <TaskForm label="Save campaign draft" reset={false} onSubmit={data => save(`/api/campaigns/${campaign.id}`, campaignValues(data), 'Campaign updated.', 'PATCH')}><CampaignFields campaign={campaign}/></TaskForm>

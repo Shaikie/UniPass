@@ -363,3 +363,33 @@ test('monthly sandbox automation requires an unchecked opt-in and a payment cap'
   await campaign.getByRole('link',{name:'Open my contribution schedules'}).click();
   await expect(page.getByText('Monthly simulation enabled, up to TZS 2,500 each payment.')).toBeVisible();
 });
+
+test('a verified member opts into a fixed campaign roster and withdraws without a payment', async ({page,browser}) => {
+  await signIn(page,'organizer');
+  const workspace = (await page.getByRole('link',{name:'CoICT',exact:true}).getAttribute('href'))!;
+  const organization_id = Number(workspace.split('/').pop());
+  const title = 'Roster fixture ' + Date.now();
+  const {data:campaign} = await postJson(page,'/api/campaigns',{organization_id,title,fixed_amount_minor:1000});
+  expect((await postJson(page,`/api/campaigns/${campaign.id}/publish`,{})).data.status).toBe('pending_approval');
+  const admin = await browser.newPage({baseURL});
+  const member = await browser.newPage({baseURL});
+  try {
+    await Promise.all([signIn(admin,'administrator'),signIn(member,'scanner')]);
+    expect((await postJson(admin,`/api/campaigns/${campaign.id}/review`,{decision:'approved'})).data.status).toBe('published');
+    await member.goto('/#campaigns');
+    await member.getByRole('article').filter({hasText:title}).getByRole('link',{name:'My campaign progress'}).click();
+    await member.getByRole('checkbox',{name:/I agree to share/}).check();
+    await member.getByRole('button',{name:'Share campaign progress'}).click();
+    const reference = await member.locator('code').innerText();
+    await page.goto(`${workspace}/campaigns/${campaign.id}/participants`);
+    await page.getByRole('link',{name:'outstanding',exact:true}).click();
+    await expect(page.getByText(reference,{exact:true})).toBeVisible();
+    await expect(page.getByText('Demo Gate Scanner',{exact:true})).toHaveCount(0);
+    await member.getByRole('button',{name:'Stop sharing progress'}).click();
+    await expect(member.getByRole('button',{name:'Share campaign progress'})).toBeVisible();
+    await page.reload();
+    await expect(page.getByText('No participants for this filter.')).toBeVisible();
+  } finally {
+    await Promise.all([admin.close(),member.close()]);
+  }
+});

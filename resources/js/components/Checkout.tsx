@@ -134,7 +134,7 @@ export function Contribute({ campaign, signedIn, sandboxAutoEnabled = false }: {
   const [auto, setAuto] = useState(false);
   const [displayAmount, setDisplayAmount] = useState(Number(campaign.fixed_amount_minor ?? 0));
   if (!signedIn) return <Link href="/login" className="text-sm font-semibold text-teal-800 underline">{t('Sign in to contribute')}</Link>;
-  return <><TaskForm label={t('Make sandbox contribution')} reset={false} onSubmit={async data => {
+  return <>{Boolean(campaign.fixed_amount_minor) && <Link className="text-sm underline" href={`/campaigns/${campaign.id}/participation`}>{t("My campaign progress")}</Link>}<TaskForm label={t('Make sandbox contribution')} reset={false} onSubmit={async data => {
     const amount_minor = Number(campaign.fixed_amount_minor ?? data.get('amount'));
     const anonymous = data.has('anonymous');
     const body = JSON.stringify({amount_minor,anonymous});

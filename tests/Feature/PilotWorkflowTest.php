@@ -380,3 +380,40 @@ it('audits campaign draft edits, uses an exclusive EAT deadline and freezes publ
     ], ['Idempotency-Key' => 'books-closed-at-cutoff'])->assertConflict();
     $this->actingAs($organizer)->postJson("/api/campaigns/$id/close")->assertOk()->assertJsonPath('status', 'closed');
 });
+
+it('lists only consenting participants and separates net fixed-campaign payment states', function () {
+    [$student, $organizer, $scanner, $org] = pilotSetup();
+    $admin = User::where('email', 'administrator@unipass.test')->firstOrFail();
+    $campaign = Campaign::create(['organization_id' => $org, 'title' => 'Fixed campaign reporting', 'currency' => 'TZS',
+        'fixed_amount_minor' => 1000, 'status' => 'published', 'allow_anonymous' => true]);
+    $id = $campaign->id;
+    $join = "/campaigns/$id/participation";
+    $cont = "/api/campaigns/$id/contribute";
+    $roster = "/workspaces/$org/campaigns/$id/participants";
+    $this->withoutVite();
+
+    $this->actingAs($student)->postJson($join, [])->assertUnprocessable();
+    foreach ([$student, $scanner, $admin] as $actor) {
+        $this->actingAs($actor)->postJson($join, ['consent' => true])->assertNoContent();
+    }
+    $this->postJson($join, ['consent' => true])->assertNoContent();
+    $this->assertDatabaseCount('campaign_participants', 3);
+    foreach ([[$student, false], [$scanner, false], [$admin, true], [$organizer, false]] as [$actor, $anonymous]) {
+        $this->actingAs($actor)->postJson($cont, ['amount_minor' => 1000, 'anonymous' => $anonymous],
+            ['Idempotency-Key' => 'fixed-roster-'.$actor->id])->assertCreated();
+    }
+    DB::table('contributions')->where('campaign_id', $id)->where('user_id', $scanner->id)->update(['refunded_principal_minor' => 400]);
+    $this->actingAs($scanner)->get($join)->assertOk()->assertHeader('Cache-Control', 'no-store, private')
+        ->assertInertia(fn (AssertableInertia $p) => $p->component('CampaignParticipation')->where('participant.net_minor', 600)->where('participant.status', 'partial'));
+    $this->get($roster)->assertForbidden();
+    $this->actingAs($organizer)->get("$roster?payment=invalid", ['Accept' => 'application/json'])->assertUnprocessable();
+    foreach (['paid' => 1000, 'partial' => 600, 'outstanding' => 0] as $status => $amount) {
+        $this->get("$roster?payment=$status")->assertOk()->assertInertia(fn (AssertableInertia $p) => $p->component('CampaignRoster')
+            ->has('participants.data', 1)->where('participants.data.0.status', $status)->where('participants.data.0.net_minor', $amount)
+            ->missing('participants.data.0.user_id')->missing('participants.data.0.name')->missing('participants.data.0.email'));
+    }
+    $this->get('/workspaces/'.($org + 5)."/campaigns/$id/participants")->assertNotFound();
+    $this->actingAs($admin)->deleteJson($join)->assertNoContent();
+    $this->actingAs($organizer)->get("$roster?payment=outstanding")->assertInertia(fn (AssertableInertia $p) => $p->has('participants.data', 0));
+    $this->assertDatabaseCount('contributions', 4);
+});

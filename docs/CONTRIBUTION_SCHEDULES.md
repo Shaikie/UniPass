@@ -23,3 +23,15 @@ Cancelled schedules do not add unpaid amounts, and closed campaigns hide those
 amounts. A pending payment may still be visible in the processing aggregate
 after its schedule is cancelled. The figures never expose donor names or IDs.
 Voluntary scheduled amounts are not money received or debts owed.
+
+## Fixed campaign participation
+
+A verified member can choose **My campaign progress** on an open fixed
+campaign, explicitly opt in, and use their random tracking reference to find
+their entry with the organizer. Leaving removes the entry and does not undo
+payments. Staff must hold the campaign management permission for that exact
+organization and verify their email. No names, account IDs or contact details
+are included in the roster. Anonymous, pending, foreign-currency and fully
+refunded payments are excluded. Net confirmed principal below the fixed amount
+is partial; zero is outstanding; meeting the amount is paid. Progress is
+voluntary and does not grant anyone a right to collect unpaid amounts.

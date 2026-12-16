@@ -2,6 +2,7 @@
 
 use App\Http\Controllers\AccountAccessController;
 use App\Http\Controllers\AccountPrivacyController;
+use App\Http\Controllers\CampaignParticipationController;
 use App\Http\Controllers\CertificatesController;
 use App\Http\Controllers\ContributionScheduleController;
 use App\Http\Controllers\EventLifecycleController;
@@ -91,6 +92,13 @@ Route::patch('/api/campaigns/{campaign}', [PlatformController::class, 'updateCam
 Route::post('/api/campaigns/{campaign}/publish', [PlatformController::class, 'publishCampaign'])->middleware(['auth', 'throttle:checkout']);
 Route::post('/api/campaigns/{campaign}/review', [PlatformController::class, 'reviewCampaign'])->middleware(['auth', 'throttle:checkout']);
 Route::post('/api/campaigns/{campaign}/close', [PlatformController::class, 'closeCampaign'])->middleware(['auth', 'throttle:checkout']);
+
+Route::middleware(['auth', 'throttle:checkout'])->controller(CampaignParticipationController::class)->group(function () {
+    Route::get('/campaigns/{campaign}/participation', 'show');
+    Route::post('/campaigns/{campaign}/participation', 'join');
+    Route::delete('/campaigns/{campaign}/participation', 'leave');
+    Route::get('/workspaces/{organization}/campaigns/{campaign}/participants', 'roster');
+});
 
 Route::get('/api/events/{event}/seats', [PlatformController::class, 'availableSeats'])->middleware('auth');
 Route::post('/api/events/{event}/seating', [WorkspaceController::class, 'seating'])->middleware(['auth', 'throttle:checkout']);
