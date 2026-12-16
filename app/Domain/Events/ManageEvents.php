@@ -12,7 +12,7 @@ final class ManageEvents
 {
     public function __construct(private AuditRecorder $audit) {}
 
-    /** @param array{slug: string, title: string, starts_at: string, ends_at: string, description?: string|null, venue?: string|null, visibility?: string, capacity?: int|null, currency?: string} $data */
+    /** @param array{slug: string, title: string, starts_at: string, ends_at: string, description?: string|null, venue?: string|null, visibility?: string, capacity?: int|null, currency?: string, fee_type?: string} $data */
     public function create(int $organizationId, int $userId, array $data): Event
     {
         $this->assertMember($organizationId, $userId);

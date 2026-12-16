@@ -23,6 +23,7 @@ it('requires independent tenant approval and only shares event announcements wit
         'organization_id' => $org, 'title' => 'Moderated demo', 'slug' => 'moderated-demo',
         'starts_at' => now()->addDay(), 'ends_at' => now()->addDays(2),
     ])->assertCreated()->json('id');
+    $this->assertDatabaseHas('events', ['id' => $event, 'organization_id' => $org, 'fee_type' => 'general', 'visibility' => 'public', 'currency' => 'TZS', 'capacity' => null]);
     $base = "/api/events/$event";
     $this->postJson("$base/publish")->assertOk()->assertJsonPath('status', 'pending_approval');
     $this->postJson("$base/moderation", ['decision' => 'approved'])->assertForbidden();

@@ -4,7 +4,7 @@ This branch is a **sandbox release candidate**. Real-provider credentials alone 
 
 | Gate | Implemented or verified | Still required |
 | --- | --- | --- |
-| Foundation | Hierarchical institutions, tenant memberships, scoped staff access and term expiry/revocation, append-only audit trail, Compose configuration; PHP 8.3/MySQL 8 migration, application smoke checks and synthetic existing-data upgrade verified on GitHub | Full-app Larastan level 8 and complete Kiswahili parity; production-like backup, restore and release environment validation |
+| Foundation | Hierarchical institutions, tenant memberships, scoped staff access and term expiry/revocation, append-only audit trail, Compose configuration, baseline-free Larastan level 8 across all application code; PHP 8.3/MySQL 8 migration, application smoke checks and synthetic existing-data upgrade verified on GitHub | Complete Kiswahili parity; production-like backup, restore and release environment validation |
 | Student and staff access | Session login, registration, password reset and email verification flow, manual membership review, scoped workspaces and two-step verification required for production staff, opt-in Google account linking; verified membership invitations, suspension and reactivation; private login history and sign-out of other devices | Live Google credentials and provider validation; institution-approved policy and registry integration |
 | Events and contributions | Event/category management and publish controls, eligible public/member discovery, independent event moderation, member announcements, guarded status transitions, private cover storage, campaigns with amount/deadline rules, sandbox contributions, pledges/installments and opt-in capped monthly sandbox automation | Live recurring provider mandates, outstanding views and remaining campaign operations |
 | Tickets and seating | Checkout, QR wallet, reservations, assigned-seat checkout, separate refund approval and reversals; Chromium checkout/replay and the last-ticket / double-admission race and 200-buyer inventory check verified on MySQL; QR-reissuing transfers, general-admission group waitlist claims, and single-seat FIFO claims for assigned seating, installable offline scanner with encrypted reloadable queue, promo codes, organizer sales windows (EAT) and student availability labels | Production-deployment load validation and group/adjacent-seat waitlists |
@@ -39,8 +39,5 @@ treat the merge as deployment. Keep provider, notification and webhook
 activation disabled until appropriate credentials, an approved service and
 testing are in place. Synthetic MySQL restore and Redis worker/scheduler
 rehearsals are part of CI. They do not prove real-data restoration or production
-operational readiness. The baseline-free Larastan level 8 gate is currently
-enforced in CI across domain modules, the models, middleware, providers, and
-25 HTTP controllers (see `phpstan-finance.neon`). The most recent whole-app
-run found 75 findings, all in `PlatformController`, down from 210. The
-whole-app gate is not yet green.
+operational readiness. CI runs Larastan level 8 across the entire `app/`
+directory through `phpstan.neon`, without an error baseline or ignore list.
