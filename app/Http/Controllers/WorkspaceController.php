@@ -72,9 +72,9 @@ class WorkspaceController extends Controller
                 ->join('events as e', fn ($q) => $q->on('e.id', '=', 'r.event_id')->on('e.organization_id', '=', 'r.organization_id'))
                 ->where(['r.organization_id' => $id, 'r.status' => 'pending', 'e.status' => 'pending_approval'])
                 ->where('r.submitted_by', '!=', $user->id)->orderBy('r.id')->limit(50)
-                ->get(['e.id', 'e.title', 'e.description', 'e.visibility', 'e.starts_at', 'e.cover_path'])
+                ->get(['e.id', 'e.title', 'e.description', 'e.visibility', 'e.allow_guests', 'e.starts_at', 'e.cover_path'])
                 ->map(fn ($row) => ['id' => $row->id, 'title' => $row->title, 'description' => $row->description,
-                    'visibility' => $row->visibility, 'starts_at' => $row->starts_at, 'cover_available' => (bool) $row->cover_path]) : [],
+                    'visibility' => $row->visibility, 'allow_guests' => (bool) $row->allow_guests, 'starts_at' => $row->starts_at, 'cover_available' => (bool) $row->cover_path]) : [],
             'marketplace' => $market->canBrowse($organization, $user),
             'events' => $abilities['events'] ? $events->with('ticketCategories')->withCount('eventSeats')->limit(50)->get()
                 : ($abilities['scan'] ? $events->whereIn('status', ['published', 'registration_open', 'ongoing', 'closed'])->limit(50)->get(['id', 'title', 'status']) : []),

@@ -5,7 +5,7 @@ import { Buy, Contribute, type Category, type Campaign } from '../components/Che
 import { dateInDar, money } from '../http';
 import type { FeeRule } from '../fees';
 
-export type ListedEvent = { id:number; title:string; description?:string; venue?:string; starts_at:string; status:string; assigned_seating?:boolean; cover_available?:boolean; checkout_fee?:FeeRule; ticket_categories?:Category[] };
+export type ListedEvent = { id:number; title:string; description?:string; venue?:string; starts_at:string; status:string; assigned_seating?:boolean; allow_guests?:boolean; ticket_access?:"member"|"guest"|"verify"|"unavailable"; cover_available?:boolean; checkout_fee?:FeeRule; ticket_categories?:Category[] };
 
 function EventAnnouncements({id}: {id:number}) {
   const {t} = useText();
@@ -28,14 +28,16 @@ function EventAnnouncements({id}: {id:number}) {
 
 export function EventCard({ event, signedIn }: {event:ListedEvent;signedIn:boolean}) {
   const {t,status} = useText();
+  const admission = event.ticket_access ?? "member";
   return <article className="rounded-2xl border border-slate-200 bg-white p-5 text-slate-900 shadow-sm">
     {event.cover_available && <img src={`/events/${event.id}/cover`} loading="lazy" alt="" className="mb-3 max-h-48 w-full rounded-xl object-cover"/>}
     <p className="text-xs font-semibold uppercase tracking-widest text-teal-800">{status(event.status)}</p>
     <h3 className="mt-2 text-xl font-bold">{event.title}</h3>
     <p className="my-2 text-sm text-slate-600">{event.venue || t('Campus')} · {dateInDar(event.starts_at)}</p>
+    {event.allow_guests && <p className="mb-2 text-sm font-medium text-teal-800">{t('Verified guests can buy tickets')}</p>}
     {event.description && <p className="mb-3 text-sm text-slate-700">{event.description}</p>}
-    <div className="space-y-3">{event.ticket_categories?.map(category => <Buy key={category.id} category={category} signedIn={signedIn} rule={event.checkout_fee} seatedEvent={event.assigned_seating ? event.id : undefined}/>)}</div>
-    {signedIn && <EventAnnouncements id={event.id} />}
+    <div className="space-y-3">{event.ticket_categories?.map(category => <Buy access={admission} key={category.id} category={category} signedIn={signedIn} rule={event.checkout_fee} seatedEvent={event.assigned_seating ? event.id : undefined}/>)}</div>
+    {signedIn && admission === "member" && <EventAnnouncements id={event.id} />}
     {!event.ticket_categories?.length && <p className="text-sm text-slate-600">{t('No tickets listed yet.')}</p>}
   </article>;
 }

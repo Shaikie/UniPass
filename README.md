@@ -30,6 +30,7 @@ With `APP_ENV=local` and `UNIPASS_DEMO_SEED=true`, the seeded accounts below use
 | `demo@unipass.test` | Browse, reserve or buy a ticket, open the QR wallet, request a refund, contribute |
 | `organizer@unipass.test` | Set up and publish events, categories and campaigns, create a handover |
 | `scanner@unipass.test` | Check in valid tickets at an authorized event |
+| `guest@unipass.test` | Verified sandbox guest; can only buy from public events that allow guests |
 | `finance@unipass.test` | Request expenses and view sandbox ledger entries |
 | `approver@unipass.test` | Decide expenses created by another user |
 | `reviewer@unipass.test` | Review student membership requests |

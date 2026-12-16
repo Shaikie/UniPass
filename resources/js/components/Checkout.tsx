@@ -50,7 +50,7 @@ export function PromoForm({categoryId, quantity, onChange}: {categoryId:number; 
   </details>;
 }
 
-export function Buy({ category, signedIn, seatedEvent, rule }: {category:Category; signedIn:boolean; seatedEvent?:number;rule?:FeeRule}) {
+export function Buy({ category, signedIn, seatedEvent, rule, access = "member" }: {category:Category; signedIn:boolean; seatedEvent?:number;rule?:FeeRule;access?:"member"|"guest"|"verify"|"unavailable"}) {
   const {t} = useText();
   const key = useRef<{value:string; body:string} | undefined>(undefined);
   const [result, setResult] = useState('');
@@ -74,6 +74,7 @@ export function Buy({ category, signedIn, seatedEvent, rule }: {category:Categor
     } catch (error) { setSeatError(error instanceof Error ? error.message : t('Could not load seats.')); }
     finally { setLoading(false); }
   }
+  const eligible = signedIn && (access === "member" || access === "guest");
   const remaining = Math.max(0, Number(category.inventory) - Number(category.sold));
   const now = Date.now();
   const opens = category.sales_start && Date.parse(category.sales_start) > now ? category.sales_start : null;
@@ -84,10 +85,12 @@ export function Buy({ category, signedIn, seatedEvent, rule }: {category:Categor
   </div>;
   return <div className="rounded-xl border border-slate-300 bg-white p-3 text-slate-900">
     <p className="mb-2 flex justify-between gap-3 text-sm font-semibold"><span>{category.name}</span><span>{money(category.price_minor,category.currency)}</span></p>
-    {signedIn && remaining > 0 && <PromoForm key={visibleQty} categoryId={category.id} quantity={seatedEvent ? 1 : visibleQty} onChange={setPromo}/>}
+    {eligible && remaining > 0 && <PromoForm key={visibleQty} categoryId={category.id} quantity={seatedEvent ? 1 : visibleQty} onChange={setPromo}/>}
     {remaining > 0 && activePromo && <p className="my-2 text-sm font-semibold">Total with {activePromo.code}: {money(activePromo.total_minor, activePromo.currency)}</p>}
     {remaining > 0 && !activePromo && <QuoteSummary quote={quote(seatedEvent ? 1 : visibleQty)} currency={category.currency}/>}
     {remaining < 1 ? <p className="text-sm">{t('Sold out')}</p> : !signedIn ? <Link href="/login" className="text-sm font-semibold text-teal-800 underline">{t('Sign in for tickets')}</Link> :
+      access === "verify" ? <Link href="/verify-email" className="text-sm font-semibold text-teal-800 underline">{t('Verify your email to buy as a guest.')}</Link> :
+      access === "unavailable" ? <p className="text-sm">{t('An active membership is required.')}</p> :
       seatedEvent ? <>
         <p className="text-sm">{t('One seat per checkout.')}</p>
         <button type="button" disabled={loading} className="my-2 text-sm font-semibold text-teal-800 underline" onClick={() => void loadSeats()}>{loading ? t('Loading…') : t('Refresh available seats')}</button>
@@ -119,7 +122,7 @@ export function Buy({ category, signedIn, seatedEvent, rule }: {category:Categor
         <label className="block text-sm">{t('Quantity')}<input type="number" min="1" max={Math.min(remaining, category.per_order_limit)} name="quantity" value={visibleQty || ''} onChange={event => {setVisibleQty(Number(event.currentTarget.value)); setPromo(undefined);}} className={field} required /></label>
         <label className="flex items-center gap-2 text-sm"><input type="checkbox" name="hold"/> {t('Hold for 10 minutes instead')}</label>
       </TaskForm>}
-    {signedIn && <Waitlist category={category} seated={Boolean(seatedEvent)} />}
+    {signedIn && access === "member" && <Waitlist category={category} seated={Boolean(seatedEvent)} />}
     {result && <Link className="mt-2 inline-block text-sm font-semibold text-teal-800 underline" href="/wallet">{t('Open ticket wallet')}</Link>}
   </div>;
 }

@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Domain\Audit\AuditRecorder;
 use App\Domain\Organizations\OrganizationAuthorization;
+use App\Domain\Ticketing\EventTicketAccess;
 use App\Domain\Ticketing\TicketPromotions;
 use App\Models\Event;
 use App\Models\TicketCategory;
@@ -17,10 +18,7 @@ final class TicketPromotionController extends Controller
 {
     public function quote(Request $request, TicketCategory $category, TicketPromotions $promotions): JsonResponse
     {
-        $event = $category->event;
-        abort_unless($event && DB::table('memberships')->where([
-            'organization_id' => $event->organization_id, 'user_id' => $this->authenticatedUser($request)->id, 'status' => 'active',
-        ])->exists(), 403);
+        app(EventTicketAccess::class)->authorize($category->event, $this->authenticatedUser($request));
         $data = $request->validate(['quantity' => 'required|integer|min:1|max:50', 'code' => 'required|string|regex:/^[a-zA-Z0-9_-]{3,32}$/D']);
 
         return response()->json(collect($promotions->quote($category, (int) $data['quantity'], $data['code']))

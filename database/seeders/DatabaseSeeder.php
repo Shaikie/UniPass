@@ -21,6 +21,7 @@ class DatabaseSeeder extends Seeder
         $coictId = (int) DB::table('organizations')->where('slug', 'coict')->value('id');
 
         DB::table('users')->insertOrIgnore(['email' => 'demo@unipass.test', 'name' => 'UniPass Demo', 'password' => Hash::make('ChangeMe123!'), 'email_verified_at' => $now, 'updated_at' => $now, 'created_at' => $now]);
+        DB::table('users')->insertOrIgnore(['email' => 'guest@unipass.test', 'name' => 'UniPass Guest', 'password' => Hash::make('ChangeMe123!'), 'email_verified_at' => $now, 'updated_at' => $now, 'created_at' => $now]);
         $userId = (int) DB::table('users')->where('email', 'demo@unipass.test')->value('id');
         DB::table('memberships')->updateOrInsert(['organization_id' => $coictId, 'user_id' => $userId], ['status' => 'active', 'updated_at' => $now, 'created_at' => $now]);
         // Provision the tenant scanner role without granting it to ordinary members.

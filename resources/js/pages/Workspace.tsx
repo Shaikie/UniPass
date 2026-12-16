@@ -6,7 +6,7 @@ import { Input, TaskForm, field, panel } from '../components/TaskForm';
 import { dateInDar, money, write } from '../http';
 
 type Tenant = { id:number; name:string; type?:string };
-type Event = { id:number; title:string; fee_type?:string; description?:string; venue?:string; status:string; starts_at?:string; ends_at?:string; visibility?:string; capacity?:number; event_seats_count?:number; attendance_certificates?:boolean; cover_available?:boolean; ticket_categories?:{id:number; name:string; sold:number; inventory:number; price_minor:number; currency:string; sales_start?:string; sales_end?:string}[] };
+type Event = { id:number; title:string; fee_type?:string; description?:string; venue?:string; status:string; starts_at?:string; ends_at?:string; visibility?:string; allow_guests?:boolean; capacity?:number; event_seats_count?:number; attendance_certificates?:boolean; cover_available?:boolean; ticket_categories?:{id:number; name:string; sold:number; inventory:number; price_minor:number; currency:string; sales_start?:string; sales_end?:string}[] };
 type VenueLayout = {id:number; name:string; venue:string};
 type Campaign = { id:number; title:string; status:string; fee_type:string; description:string|null; target_minor:number|null; fixed_amount_minor:number|null; deadline:string|null; allow_anonymous:boolean; currency:string; net_confirmed_minor:number; accepts_contributions:boolean; overdue_minor:number; today_minor:number; upcoming_minor:number; processing_minor:number; last_review_reason?:string|null };
 type CampaignReview = Pick<Campaign,'id'|'title'|'description'|'fee_type'|'target_minor'|'fixed_amount_minor'|'deadline'|'allow_anonymous'|'currency'>;
@@ -52,10 +52,12 @@ function EventFields({event}: {event?:Event}) {
     <div className="grid gap-3 sm:grid-cols-2"><Input name="starts_at" label="Start (Dar es Salaam time)" type="datetime-local" value={toLocal(event?.starts_at)} /><Input name="ends_at" label="End (Dar es Salaam time)" type="datetime-local" value={toLocal(event?.ends_at)} /></div>
     <Input name="capacity" label="Capacity" type="number" min={1} required={false} value={event?.capacity} />
     <label className="block text-sm font-medium">{t("Visibility")}<select className={field} name="visibility" defaultValue={event?.visibility ?? 'public'}><option value="public">{t("Public listing")}</option><option value="restricted">{t("Organization only")}</option><option value="private">{t("Private draft workspace")}</option></select></label>
+    {(!event || event.status === 'draft') && <label className="flex items-center gap-2 text-sm"><input name="guest_setting" type="hidden" value="1"/><input name="allow_guests" type="checkbox" defaultChecked={event?.allow_guests ?? false}/> {t("Allow verified guests to buy tickets (public events only)")}</label>}
+    {event?.status !== 'draft' && event?.allow_guests && <p className="text-sm">{t("Verified guests can buy tickets")}</p>}
   </>;
 }
 function eventValues(data:FormData) {
-  return {title:value(data,'title'), fee_type:value(data,'fee_type'), venue:optional(data,'venue'), description:optional(data,'description'), capacity:optional(data,'capacity'), starts_at:cutoff(data,'starts_at'), ends_at:cutoff(data,'ends_at'), visibility:value(data,'visibility')};
+  return {...(data.has('guest_setting') ? {allow_guests:data.has('allow_guests')} : {}), title:value(data,'title'), fee_type:value(data,'fee_type'), venue:optional(data,'venue'), description:optional(data,'description'), capacity:optional(data,'capacity'), starts_at:cutoff(data,'starts_at'), ends_at:cutoff(data,'ends_at'), visibility:value(data,'visibility')};
 }
 function SalesWindowFields({start, end}: {start?:string;end?:string}) {
   return <div className="grid gap-3 sm:grid-cols-2">
@@ -295,7 +297,7 @@ export default function Workspace({user, organization, marketplace, eventModerat
       </section>}
       {eventReviews.length > 0 && <section className={panel}><h2 className="text-xl font-bold">{t("Events awaiting approval")}</h2>
         {eventReviews.map(event => <details key={event.id} className="mb-3"><summary>{event.title}</summary>
-          <p>{event.description}</p>{event.cover_available && <img src={`/events/${event.id}/cover`} className="max-h-40 rounded-lg" alt="" />}<p>{t("Visibility: {value}", undefined, {value:status(event.visibility ?? "private")})}</p>
+          <p>{event.description}</p>{event.cover_available && <img src={`/events/${event.id}/cover`} className="max-h-40 rounded-lg" alt="" />}<p>{t("Visibility: {value}", undefined, {value:status(event.visibility ?? "private")})}</p>{event.allow_guests && <p>{t("Verified guests can buy tickets")}</p>}
           <TaskForm label="Record event decision" onSubmit={data => save(`/api/events/${event.id}/moderation`, {decision:value(data,'decision'),reason:optional(data,'reason')}, 'Event decision recorded.')}>
             <label className="block text-sm">{t("Decision")}<select name="decision" className={field}><option value="rejected">{t("Return to draft")}</option><option value="approved">{t("Approve and publish")}</option></select></label><Input name="reason" label="Reason (required when returning to draft)" required={false} />
           </TaskForm>

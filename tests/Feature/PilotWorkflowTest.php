@@ -553,3 +553,45 @@ it('downloads a private admission PDF for the owner and disables it after check-
     $this->actingAs($student)->get($path)->assertConflict();
     $this->assertDatabaseCount('tickets', 1);
 });
+
+it('lets verified guests buy opted-in public events without giving them member privileges', function () {
+    [, $organizer, , $org, $membersOnly] = pilotSetup();
+    $guest = User::create(['name' => 'Guest fixture', 'email' => 'verified-guest@example.test', 'password' => 'unit-test-only-517']);
+    $draft = fn (string $slug, array $fields = []) => $this->actingAs($organizer)->postJson('/api/events', [
+        'organization_id' => $org, 'title' => $slug, 'slug' => $slug, 'allow_guests' => true,
+        'starts_at' => now()->addDay(), 'ends_at' => now()->addDays(2), ...$fields,
+    ]);
+    $draft('guest-private', ['visibility' => 'private'])->assertUnprocessable();
+    $general = $draft('guest-general')->assertCreated()->assertJsonPath('allow_guests', true)->json('id');
+    $seated = $draft('guest-assigned')->assertCreated()->json('id');
+    $category = fn (int $event) => $this->postJson("/api/events/$event/ticket-categories", [
+        'name' => 'Public admission', 'price_minor' => 1000, 'inventory' => 4, 'per_order_limit' => 2,
+    ])->assertCreated()->json('id');
+    $regular = $category($general);
+    $assigned = $category($seated);
+    $this->postJson("/api/events/$seated/seating", ['count' => 4])->assertCreated();
+    foreach ([$general, $seated] as $event) {
+        $this->postJson("/api/events/$event/publish")->assertOk();
+    }
+    $this->patchJson("/api/events/$general", ['allow_guests' => false])->assertConflict();
+    $this->actingAs($guest)->postJson("/api/ticket-categories/$regular/reserve", ['quantity' => 1])->assertForbidden()
+        ->assertJsonPath('message', 'Verify your email to buy as a guest.');
+    $guest->forceFill(['email_verified_at' => now()])->save();
+    $this->withoutVite()->get('/')->assertOk()->assertInertia(fn (AssertableInertia $p) => $p->where('events', fn ($events) => collect($events)
+        ->contains(fn ($event) => $event['id'] === $general && $event['ticket_access'] === 'guest')));
+    $existingCategory = $membersOnly->ticketCategories()->firstOrFail()->id;
+    $this->postJson("/api/ticket-categories/$existingCategory/purchase", ['quantity' => 1], ['Idempotency-Key' => 'guest-optout'])->assertForbidden();
+    $this->postJson("/api/ticket-categories/$regular/waitlist", ['operation' => 'join', 'quantity' => 1])->assertForbidden();
+    $this->getJson("/api/events/$general/announcements")->assertNotFound();
+    $held = $this->postJson("/api/ticket-categories/$regular/reserve", ['quantity' => 1])->assertCreated()->json('hold_key');
+    $ticket = $this->postJson("/api/ticket-categories/$regular/purchase", ['quantity' => 1, 'hold_key' => $held],
+        ['Idempotency-Key' => 'guest-general'])->assertCreated()->json('tickets.0.public_id');
+    $this->getJson("/wallet/$ticket/code")->assertOk();
+    $seat = $this->getJson("/api/events/$seated/seats")->assertOk()->json('seats.0.id');
+    $hold = $this->postJson("/api/events/$seated/seat-holds", ['seat_id' => $seat])->assertCreated()->json('hold_key');
+    $this->postJson("/api/ticket-categories/$assigned/purchase", ['quantity' => 1, 'seat_hold_key' => $hold],
+        ['Idempotency-Key' => 'guest-assigned'])->assertCreated();
+    $this->assertDatabaseMissing('memberships', ['organization_id' => $org, 'user_id' => $guest->id]);
+    DB::table('memberships')->insert(['organization_id' => $org, 'user_id' => $guest->id, 'status' => 'suspended']);
+    $this->postJson("/api/ticket-categories/$regular/reserve", ['quantity' => 1])->assertForbidden();
+});

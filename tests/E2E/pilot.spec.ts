@@ -436,3 +436,35 @@ test('a student claims an adjacent seat group and pays from a single wallet card
     await member.close();
   }
 });
+
+test('an organizer opts into public guest checkout and a guest buys without joining', async ({page,browser}) => {
+  await signIn(page,'organizer');
+  const workspace = (await page.getByRole('link',{name:'CoICT',exact:true}).getAttribute('href'))!;
+  const stamp = Date.now();
+  const title = 'Guest-ready event '+stamp;
+  const {data:event} = await postJson(page,'/api/events',{organization_id:Number(workspace.split('/').pop()),title,slug:'guest-ready-'+stamp,starts_at:new Date(stamp+86_400_000).toISOString(),ends_at:new Date(stamp+172_800_000).toISOString()});
+  await page.goto(workspace);
+  const editor = page.locator('details').filter({has:page.locator('summary').filter({hasText:title})}).first();
+  await editor.locator('summary').first().click();
+  await editor.getByLabel('Allow verified guests to buy tickets (public events only)').check();
+  const saved = page.waitForResponse(response => response.request().method() === 'PATCH' && response.url().endsWith('/api/events/'+event.id));
+  await editor.getByRole('button',{name:'Save event details'}).click();
+  expect((await (await saved).json()).allow_guests).toBe(true);
+  expect((await postJson(page,`/api/events/${event.id}/ticket-categories`,{name:'Guest admission',price_minor:1000,inventory:3,per_order_limit:1})).status).toBe(201);
+  expect((await postJson(page,`/api/events/${event.id}/publish`,{})).status).toBe(200);
+  const guest = await browser.newPage({baseURL});
+  try {
+    await signIn(guest,'guest');
+    await guest.goto('/#events');
+    const card = guest.getByRole('article').filter({hasText:title});
+    await expect(card.getByText('Verified guests can buy tickets')).toBeVisible();
+    await expect(card.getByText('Ticket waitlist',{exact:true})).toHaveCount(0);
+    await expect(card.getByRole('button',{name:'View member announcements'})).toHaveCount(0);
+    await card.getByRole('button',{name:'Get sandbox ticket'}).click();
+    await expect(card.getByRole('status')).toContainText('No money was charged.');
+    await card.getByRole('link',{name:'Open ticket wallet'}).click();
+    await expect(guest.getByRole('heading',{name:title})).toBeVisible();
+  } finally {
+    await guest.close();
+  }
+});

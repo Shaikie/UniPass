@@ -1,4 +1,8 @@
 {
+  "Guest tickets are available only for public events.": "Tiketi za wageni zinapatikana kwa matukio ya umma pekee.",
+  "Guest admission can only be changed in a draft.": "Ruhusa ya wageni inaweza kubadilishwa kwenye rasimu pekee.",
+  "An active membership is required.": "Uanachama unaotumika unahitajika.",
+  "Verify your email to buy as a guest.": "Thibitisha barua pepe yako ili kununua tiketi kama mgeni.",
   "UniPass admission ticket": "Tiketi ya kuingia ya UniPass",
   "Campus": "Kampasi",
   "Assigned seat: :seat": "Kiti ulichopangiwa: :seat",

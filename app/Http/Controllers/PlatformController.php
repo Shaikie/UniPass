@@ -17,6 +17,7 @@ use App\Domain\Notifications\NotifyUser;
 use App\Domain\Organizations\OrganizationAuthorization;
 use App\Domain\Payments\RefundPayment;
 use App\Domain\Seating\HoldSeat;
+use App\Domain\Ticketing\EventTicketAccess;
 use App\Domain\Ticketing\HoldTickets;
 use App\Domain\Ticketing\PurchaseTicket;
 use App\Domain\Ticketing\WalletCredential;
@@ -53,20 +54,31 @@ class PlatformController extends Controller
         return Inertia::render('Register');
     }
 
-    public function home(CheckoutFees $fees): InertiaResponse
+    public function home(CheckoutFees $fees, EventTicketAccess $access): InertiaResponse
     {
+        $events = $fees->decorate(Event::query()->whereIn('status', ['published', 'registration_open', 'ongoing'])->where('visibility', 'public')->where('ends_at', '>', now())->whereExists(fn ($q) => $q->selectRaw('1')->from('organizations')->whereColumn('organizations.id', 'events.organization_id')->where('organizations.status', 'active'))->withExists('eventSeats as assigned_seating')->with(['ticketCategories' => fn ($q) => $q->where('active', true)])->orderBy('starts_at')->limit(12)->get(), 'ticket');
+        $user = Auth::user();
+        if ($user instanceof User) {
+            $statuses = DB::table('memberships')->where('user_id', $user->id)
+                ->whereIn('organization_id', $events->pluck('organization_id')->unique()->all())->pluck('status', 'organization_id');
+            foreach ($events as $event) {
+                $status = $statuses->get($event->organization_id);
+                $event->setAttribute('ticket_access', $access->admission($event, $user, is_string($status) ? $status : null));
+            }
+        }
+
         return Inertia::render('Welcome', [
             'tagline' => __('messages.tagline'),
             'signedIn' => Auth::check(),
             'sandboxAutoEnabled' => RunSandboxRecurringContributions::enabled() && Auth::user()?->hasVerifiedEmail() === true,
-            'events' => $fees->decorate(Event::query()->whereIn('status', ['published', 'registration_open', 'ongoing'])->where('visibility', 'public')->where('ends_at', '>', now())->withExists('eventSeats as assigned_seating')->with(['ticketCategories' => fn ($q) => $q->where('active', true)])->orderBy('starts_at')->limit(12)->get(), 'ticket'),
+            'events' => $events,
             'campaigns' => $fees->decorate(Campaign::query()->where('status', 'published')->where(fn ($q) => $q->whereNull('deadline')->orWhere('deadline', '>', now()))->withSum(['contributions as raised_minor' => fn ($q) => $q->where('status', 'confirmed')], DB::raw('amount_minor - refunded_principal_minor'))->latest()->limit(12)->get(), 'contribution'),
         ]);
     }
 
     public function events(): JsonResponse
     {
-        return response()->json(Event::query()->whereIn('status', ['published', 'registration_open', 'ongoing'])->where('visibility', 'public')->where('ends_at', '>', now())->withExists('eventSeats as assigned_seating')->with(['ticketCategories' => fn ($q) => $q->where('active', true)])->orderBy('starts_at')->paginate(20));
+        return response()->json(Event::query()->whereIn('status', ['published', 'registration_open', 'ongoing'])->where('visibility', 'public')->where('ends_at', '>', now())->whereExists(fn ($q) => $q->selectRaw('1')->from('organizations')->whereColumn('organizations.id', 'events.organization_id')->where('organizations.status', 'active'))->withExists('eventSeats as assigned_seating')->with(['ticketCategories' => fn ($q) => $q->where('active', true)])->orderBy('starts_at')->paginate(20));
     }
 
     public function campaigns(): JsonResponse
@@ -165,7 +177,7 @@ class PlatformController extends Controller
     {
         abort_unless(Auth::check(), 401);
         $category->loadMissing('event');
-        abort_unless($category->event && DB::table('memberships')->where('organization_id', $category->event->organization_id)->where('user_id', Auth::id())->where('status', 'active')->exists(), 403);
+        app(EventTicketAccess::class)->authorize($category->event, $this->authenticatedUser($request));
         $data = $request->validate(['quantity' => 'required|integer|min:1|max:50', 'hold_key' => 'nullable|string|max:40', 'seat_hold_key' => 'nullable|string|max:40', 'promo_code' => 'nullable|string|regex:/^[a-zA-Z0-9_-]{3,32}$/D', 'expected_total_minor' => 'sometimes|integer|min:0|max:10000000000']);
         $key = $request->header('Idempotency-Key') ?: $request->input('idempotency_key');
         abort_if(! is_string($key) || $key === '' || strlen($key) > 120, 422, __('Idempotency-Key is required.'));
@@ -179,7 +191,7 @@ class PlatformController extends Controller
     {
         abort_unless(Auth::check(), 401);
         $category->loadMissing('event');
-        abort_unless($category->event && DB::table('memberships')->where('organization_id', $category->event->organization_id)->where('user_id', Auth::id())->where('status', 'active')->exists(), 403);
+        app(EventTicketAccess::class)->authorize($category->event, $this->authenticatedUser($request));
         $data = $request->validate(['quantity' => 'required|integer|min:1|max:50']);
 
         return response()->json($hold->execute((int) Auth::id(), $category, (int) $data['quantity']), 201);
@@ -292,18 +304,16 @@ class PlatformController extends Controller
         return response()->json(['channel' => $data['channel'], 'enabled' => (bool) $data['enabled']]);
     }
 
-    private function assertSeatAccess(Event $event, int $userId): void
+    private function assertSeatAccess(Event $event, User $user): void
     {
         abort_unless($event->visibility !== 'private' && $event->ends_at->isFuture() &&
             in_array($event->status, ['published', 'registration_open'], true), 404);
-        abort_unless(DB::table('memberships')->where([
-            'organization_id' => $event->organization_id, 'user_id' => $userId, 'status' => 'active',
-        ])->exists(), 403);
+        app(EventTicketAccess::class)->authorize($event, $user);
     }
 
     public function availableSeats(Request $request, Event $event): JsonResponse
     {
-        $this->assertSeatAccess($event, $this->authenticatedUser($request)->id);
+        $this->assertSeatAccess($event, $this->authenticatedUser($request));
         $seats = DB::table('event_seats as e')->join('seats as s', 's.id', '=', 'e.seat_id')
             ->where(['e.event_id' => $event->id, 'e.status' => 'available', 's.active' => true])
             ->whereNotExists(fn ($q) => $q->selectRaw('1')->from('seat_holds as h')->whereColumn('h.event_seat_id', 'e.id')->where('h.status', 'held')->where('h.expires_at', '>', now()))
@@ -314,7 +324,7 @@ class PlatformController extends Controller
 
     public function holdSeat(Request $request, Event $event, HoldSeat $holdSeat): JsonResponse
     {
-        $this->assertSeatAccess($event, $this->authenticatedUser($request)->id);
+        $this->assertSeatAccess($event, $this->authenticatedUser($request));
         $data = $request->validate(['seat_id' => 'required|integer|min:1']);
 
         return response()->json($holdSeat->execute((int) $event->id, (int) $data['seat_id'], $this->authenticatedUser($request)->id), 201);
@@ -323,7 +333,7 @@ class PlatformController extends Controller
     public function createEvent(Request $request, ManageEvents $events): JsonResponse
     {
         abort_unless(Auth::check(), 401);
-        $data = $request->validate(['fee_type' => 'sometimes|in:general,academic,social,sport,fundraising', 'organization_id' => 'required|integer|min:1', 'title' => 'required|string|max:180', 'slug' => 'required|alpha_dash:ascii|max:180', 'description' => 'nullable|string', 'venue' => 'nullable|string|max:180', 'starts_at' => 'required|date', 'ends_at' => 'required|date|after:starts_at', 'visibility' => 'sometimes|in:public,private,restricted', 'capacity' => 'nullable|integer|min:1', 'currency' => 'sometimes|in:TZS']);
+        $data = $request->validate(['fee_type' => 'sometimes|in:general,academic,social,sport,fundraising', 'organization_id' => 'required|integer|min:1', 'title' => 'required|string|max:180', 'slug' => 'required|alpha_dash:ascii|max:180', 'description' => 'nullable|string', 'venue' => 'nullable|string|max:180', 'starts_at' => 'required|date', 'ends_at' => 'required|date|after:starts_at', 'visibility' => 'sometimes|in:public,private,restricted', 'allow_guests' => 'sometimes|boolean', 'capacity' => 'nullable|integer|min:1', 'currency' => 'sometimes|in:TZS']);
 
         $event = $events->create((int) $data['organization_id'], $this->authenticatedUser($request)->id, [
             'slug' => $request->string('slug')->toString(),
@@ -334,6 +344,7 @@ class PlatformController extends Controller
             'description' => $data['description'] ?? null,
             'venue' => $data['venue'] ?? null,
             'visibility' => $data['visibility'] ?? 'public',
+            'allow_guests' => (bool) ($data['allow_guests'] ?? false),
             'capacity' => isset($data['capacity']) ? (int) $data['capacity'] : null,
             'currency' => $data['currency'] ?? 'TZS',
         ]);
@@ -344,7 +355,11 @@ class PlatformController extends Controller
     public function updateEvent(Request $request, Event $event, ManageEvents $events): JsonResponse
     {
         abort_unless(Auth::check(), 401);
-        $data = $request->validate(['fee_type' => 'sometimes|in:general,academic,social,sport,fundraising', 'title' => 'sometimes|string|max:180', 'description' => 'nullable|string', 'venue' => 'nullable|string|max:180', 'starts_at' => 'sometimes|date', 'ends_at' => 'sometimes|date', 'visibility' => 'sometimes|in:public,private,restricted', 'capacity' => 'nullable|integer|min:1']);
+        $data = $request->validate(['fee_type' => 'sometimes|in:general,academic,social,sport,fundraising', 'title' => 'sometimes|string|max:180', 'description' => 'nullable|string', 'venue' => 'nullable|string|max:180', 'starts_at' => 'sometimes|date', 'ends_at' => 'sometimes|date', 'visibility' => 'sometimes|in:public,private,restricted', 'allow_guests' => 'sometimes|boolean', 'capacity' => 'nullable|integer|min:1']);
+
+        if (array_key_exists('allow_guests', $data)) {
+            $data['allow_guests'] = (bool) $data['allow_guests'];
+        }
 
         return response()->json($events->update($event, (int) Auth::id(), $data));
     }
