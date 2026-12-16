@@ -1,4 +1,12 @@
 {
+  "Ticket payment confirmed": "Malipo ya tiketi yamethibitishwa",
+  "Contribution confirmed": "Mchango umethibitishwa",
+  "Sandbox reference: :reference. Total: :currency :amount. No real money was charged.": "Kumbukumbu ya majaribio: :reference. Jumla: :currency :amount. Hakuna fedha halisi zilizotozwa.",
+  "Password changed": "Nenosiri limebadilishwa",
+  "Your UniPass password was reset. If you did not request this, contact university support.": "Nenosiri lako la UniPass limewekwa upya. Kama hukuomba mabadiliko haya, wasiliana na kitengo cha usaidizi cha chuo kikuu.",
+  "Two-step verification enabled": "Uthibitishaji wa hatua mbili umewashwa",
+  "Two-step verification was enabled. If you did not make this change, contact university support.": "Uthibitishaji wa hatua mbili umewashwa. Kama hukufanya mabadiliko haya, wasiliana na kitengo cha usaidizi cha chuo kikuu.",
+  "Sign in with two-step verification to continue.": "Ingia kwa uthibitishaji wa hatua mbili ili kuendelea.",
   "A different reviewer must make the final decision.": "Mhakiki tofauti lazima atoe uamuzi wa mwisho.",
   "Guest tickets are available only for public events.": "Tiketi za wageni zinapatikana kwa matukio ya umma pekee.",
   "Guest admission can only be changed in a draft.": "Ruhusa ya wageni inaweza kubadilishwa kwenye rasimu pekee.",

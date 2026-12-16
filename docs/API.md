@@ -7,13 +7,13 @@ The application currently exposes the following HTTP endpoints through Laravel w
 - `POST /api/ticket-categories/{category}/purchase` — authenticated sandbox purchase; requires `quantity` and an `Idempotency-Key` header.
 - `POST /api/ticket-categories/{category}/reserve` — authenticated, Redis-locked ten-minute inventory hold; requires `quantity`.
 - `POST /api/campaigns/{campaign}/contribute` — authenticated sandbox contribution; requires `amount_minor` and an `Idempotency-Key` header.
-- `POST /api/events/{event}/scan` — authenticated scanner operation; requires `public_id` and optionally `gate`.
-- `POST /api/payments/{payment}/refund` — authenticated owner refund request; requires `amount_minor` and posts a ledger reversal.
+- `POST /api/events/{event}/scan` — authenticated scanner operation; requires `public_id` and the signed ticket `token`; `gate` is optional.
+- `POST /api/payments/{payment}/refund` — authenticated owner refund request; accepts `amount_minor` or eligible `ticket_codes`. The separate authorized approval, not the request, posts eligible reversals.
 - `POST /api/expenses` — authenticated expense request; requires `organization_id`, `description`, and `amount_minor`.
-- `POST /api/expenses/{expense}/decision` — authenticated approval or rejection; the creator is forbidden from deciding their own expense.
+- `POST /api/expenses/{expense}/decision` — authenticated approval or rejection; the creator cannot decide. New requests require two different eligible reviewers and only final approval is reportable.
 - `POST /api/handovers` — authenticated leadership handover creation for an active successor.
 - `POST /api/handovers/{handover}/accept` — only the designated successor can accept.
-- `GET /api/notifications` — authenticated paginated in-app notifications for the current user.
+- `GET /api/notifications` — authenticated paginated in-app notifications for the current user with localized system templates and a private no-store response.
 - `POST /api/notifications/{notification}/read` — marks only the current user’s notification as read.
 - `PUT /api/notification-preferences` — updates one of the `in_app`, `email`, `sms`, or `push` channel preferences.
 - `POST /api/events/{event}/seat-holds` — authenticated Redis-locked ten-minute hold for an available event seat; requires `seat_id`.
@@ -29,8 +29,8 @@ All amounts are integer minor units. Public discovery hides pending or unpublish
 ### Student verification
 
 - `GET /api/student-verifications` returns the authenticated user's verification submissions.
-- `POST /api/student-verifications` accepts `institution` and `student_number` and creates a `pending` submission.
-- `POST /api/student-verifications/{verification}/review` accepts `status=approved|rejected` and an optional `review_note`; it is restricted to `admin` and `super-admin` roles.
+- `POST /api/student-verifications` accepts `organization_id` and `student_number` and creates a `pending` submission. The number is encrypted in storage.
+- `POST /api/student-verifications/{verification}/review` accepts `status=approved|rejected` and an optional `review_note`; it requires a different user with active `students.review` permission in the same organization.
 
 This workflow records a reviewable institutional claim but does not assert that the identifier exists at an institution. An institutional registry or approved provider remains an external requirement.
 

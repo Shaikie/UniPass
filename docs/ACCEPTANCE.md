@@ -13,7 +13,7 @@ This branch is a **sandbox release candidate**. Real-provider credentials alone 
 | Institution lifecycle and expansion | Parent/child provisioning, seat entitlements, reviewed onboarding, sandbox plan invoices, position-based succession, partner public feed and signed outbound webhook outbox, sandbox marketplace checkout and independent refunds | Live vendor payout, live recurring billing, and partner activation/verification |
 | Launch | Explicitly disabled live payments, no external secrets committed, secure response defaults, account data export and reversible erasure review | Provider choice/contract and test keys, SMTP and approved sender, any identity/SMS/push credentials, institutional approval, TLS/production deploy, backup drills and live operational sign-off |
 
-The English/Kiswahili switch covers public and student flows, the offline scanner, staff access, leadership term administration, formal handovers, campus marketplace, organizer workspace forms, and organization reporting, event analytics, institution onboarding and billing, contribution schedules, and platform commission screens. Organization report downloads and common server validation messages also follow the selection. The finance ledger translates system-generated labels for display without changing posted records. Server validation and domain messages for ticketing, check-in, contributions, refunds, settlements, invitations, sign-in and staff workflows use the same setting. Full parity still requires a page-by-page and notification-template review.
+The English/Kiswahili switch covers public and student flows, the offline scanner, staff access, leadership term administration, formal handovers, campus marketplace, organizer workspace forms, and organization reporting, event analytics, institution onboarding and billing, contribution schedules, and platform commission screens. Organization report downloads and common server validation messages also follow the selection. The finance ledger translates system-generated labels for display without changing posted records. Server validation and domain messages for ticketing, check-in, contributions, refunds, settlements, invitations, sign-in and staff workflows use the same setting. Core inbox and logged mandatory notice templates and promo checkout explanations are localized. Provider-supplied notices, a full catalog review and real Android/browser accessibility validation remain launch checks.
 
 ### Verification evidence
 
@@ -49,3 +49,16 @@ The [reusable venue layout candidate](https://github.com/Shaikie/UniPass/actions
 The [wallet PDF candidate](https://github.com/Shaikie/UniPass/actions/runs/49820522066) passed MySQL and Chromium at `627cd3c`, including the authenticated ticket download and scanner workflow. As an independent local check, rendering that PDF and decoding its QR produced the same wallet credential.
 
 The [two-stage expense release candidate](https://github.com/Shaikie/UniPass/actions/runs/49846294153) passed the full MySQL and Chromium suite and the fresh Docker Compose job at `e664ebe`, including non-root MySQL trigger migration, Nginx/PHP-FPM, a scheduler-to-worker heartbeat, and sandbox purchase, PDF download, and one-time scanner admission.
+
+The [encrypted registration release candidate](https://github.com/Shaikie/UniPass/actions/runs/49860086891) passed the baseline upgrade and legacy registration decryption, MySQL/Pest, Chromium branding and private academic profile flows, and a fresh Docker Compose rehearsal.
+
+## Merge checklist for the keyless release
+
+- [ ] Verify the exact candidate commit passes both Foundation CI jobs (MySQL/Chromium and fresh Docker Compose). The synthetic backup/restore, worker heartbeat, prior installed-state upgrade, checkout load and four independent ticket races must remain green.
+- [ ] Verify the combined branch still contains the scanner authorization, student portal and public listing changes from PRs #5, #11 and #13, with no stale base or merge conflict.
+- [ ] After the merge, confirm the merge commit is the head of `main` and rerun exact-head CI. Record any environment-only validation in the deployment checklist instead of calling the sandbox a live launch.
+
+Real provider choice, external delivery, load on the actual infrastructure,
+device compatibility, institutional sign-off and production backups remain
+separate launch gates. None is activated by merging. Ticket orders currently
+use a single category, so selected refunds are verified within that order type.

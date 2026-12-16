@@ -92,7 +92,7 @@ function HeldTicket({ hold }: {hold:Hold}) {
   const [promo, setPromo] = useState<PromoPreview>();
   return <div className={panel}><h3 className="font-bold">{hold.title} · {hold.name}{Boolean(hold.seat_labels?.length) && ` · ${hold.seat_labels?.join(', ')}`}</h3><p className="my-2 text-sm">{t('hold.expires','{quantity} ticket(s). Expires {when}.',{quantity:hold.quantity,when:dateInDar(hold.expires_at)})}</p>{!promo && <QuoteSummary quote={hold.quote} currency={hold.currency}/>}
     <PromoForm categoryId={hold.ticket_category_id} quantity={hold.quantity} onChange={value => {setPromo(value); key.current = undefined;}}/>
-    {promo && <p>Promo total: {money(promo.total_minor, promo.currency)}</p>}
+    {promo && <p>{t('Promo total: {total}',undefined,{total:money(promo.total_minor,promo.currency)})}</p>}
     <TaskForm label={t('Complete sandbox checkout')} onSubmit={async () => {
       key.current ??= newKey();
       const order = await write<{status:string}>(`/api/ticket-categories/${hold.ticket_category_id}/purchase`, { quantity:hold.quantity, hold_key:hold.hold_key, ...(hold.seat_hold_key ? {seat_hold_key:hold.seat_hold_key} : {}), expected_total_minor:promo?.total_minor ?? hold.quote.total_minor, ...(promo ? {promo_code:promo.code} : {}) }, 'POST', key.current);

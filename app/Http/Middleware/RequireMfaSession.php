@@ -20,7 +20,7 @@ class RequireMfaSession
         $request->session()->invalidate();
         $request->session()->regenerateToken();
         if ($request->expectsJson()) {
-            return response()->json(['message' => 'Sign in with two-step verification to continue.'], 401);
+            return response()->json(['message' => __('Sign in with two-step verification to continue.')], 401);
         }
 
         return redirect()->guest(route('login'));

@@ -36,16 +36,19 @@ function Waitlist({category, seated}: {category:Category;seated:boolean}) {
 }
 export type PromoPreview = { code:string; quantity:number; total_minor:number; discount_minor:number; fee_minor:number; currency:string };
 export function PromoForm({categoryId, quantity, onChange}: {categoryId:number; quantity:number; onChange:(value:PromoPreview|undefined)=>void}) {
+  const {t} = useText();
   const [code, setCode] = useState('');
-  return <details className="my-2"><summary className="cursor-pointer text-sm">Have a promo code?</summary>
+  return <details className="my-2"><summary className="cursor-pointer text-sm">{t('Have a promo code?')}</summary>
     <TaskForm label="Preview promo total" reset={false} onSubmit={async () => {
       onChange(undefined);
       const normalized = code.trim().toUpperCase();
       const value = await write<Omit<PromoPreview, 'code'|'quantity'>>(`/api/ticket-categories/${categoryId}/promo-quote`, {code:normalized,quantity});
       onChange({...value, code:normalized, quantity});
-      return `Discount ${money(value.discount_minor, value.currency)}. Fee ${money(value.fee_minor, value.currency)}. Total ${money(value.total_minor, value.currency)}.`;
+      return t('Discount {discount}. Fee {fee}. Total {total}.',undefined,{
+        discount:money(value.discount_minor,value.currency),fee:money(value.fee_minor,value.currency),total:money(value.total_minor,value.currency),
+      });
     }}>
-      <label className="block text-sm">Promo code<input value={code} onChange={e => {setCode(e.target.value); onChange(undefined);}} required maxLength={32} className={field}/></label>
+      <label className="block text-sm">{t('Promo code')}<input value={code} onChange={e => {setCode(e.target.value); onChange(undefined);}} required maxLength={32} className={field}/></label>
     </TaskForm>
   </details>;
 }
@@ -86,7 +89,7 @@ export function Buy({ category, signedIn, seatedEvent, rule, access = "member" }
   return <div className="rounded-xl border border-slate-300 bg-white p-3 text-slate-900">
     <p className="mb-2 flex justify-between gap-3 text-sm font-semibold"><span>{category.name}</span><span>{money(category.price_minor,category.currency)}</span></p>
     {eligible && remaining > 0 && <PromoForm key={visibleQty} categoryId={category.id} quantity={seatedEvent ? 1 : visibleQty} onChange={setPromo}/>}
-    {remaining > 0 && activePromo && <p className="my-2 text-sm font-semibold">Total with {activePromo.code}: {money(activePromo.total_minor, activePromo.currency)}</p>}
+    {remaining > 0 && activePromo && <p className="my-2 text-sm font-semibold">{t('Total with {code}: {total}',undefined,{code:activePromo.code,total:money(activePromo.total_minor,activePromo.currency)})}</p>}
     {remaining > 0 && !activePromo && <QuoteSummary quote={quote(seatedEvent ? 1 : visibleQty)} currency={category.currency}/>}
     {remaining < 1 ? <p className="text-sm">{t('Sold out')}</p> : !signedIn ? <Link href="/login" className="text-sm font-semibold text-teal-800 underline">{t('Sign in for tickets')}</Link> :
       access === "verify" ? <Link href="/verify-email" className="text-sm font-semibold text-teal-800 underline">{t('Verify your email to buy as a guest.')}</Link> :

@@ -11,7 +11,7 @@ final class BrowserSecurityHeaders
 {
     public function handle(Request $request, Closure $next): Response
     {
-        $enforce = (bool) config('unipass.security_headers.enforce_csp');
+        $enforce = app()->isProduction() || (bool) config('unipass.security_headers.enforce_csp');
         $nonce = $enforce ? Vite::useCspNonce() : null;
         $response = $next($request);
         $response->headers->set('X-Content-Type-Options', 'nosniff');

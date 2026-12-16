@@ -13,6 +13,7 @@ use App\Domain\Expenses\RequestExpense;
 use App\Domain\Fees\CheckoutFees;
 use App\Domain\Handover\TransferLeadership;
 use App\Domain\Identity\AccountMfa;
+use App\Domain\Notifications\NoticeText;
 use App\Domain\Notifications\NotifyUser;
 use App\Domain\Organizations\OrganizationAuthorization;
 use App\Domain\Organizations\OrganizationBranding;
@@ -276,7 +277,8 @@ class PlatformController extends Controller
     {
         abort_unless(Auth::check(), 401);
 
-        return response()->json(UserNotification::query()->where('user_id', Auth::id())->latest()->paginate(30));
+        return response()->json(UserNotification::query()->where('user_id', Auth::id())->latest()->paginate(30)
+            ->through(NoticeText::forDisplay(...)))->header('Cache-Control', 'private, no-store');
     }
 
     public function readNotification(string $notification, NotifyUser $notify): Response
@@ -512,7 +514,7 @@ class PlatformController extends Controller
         return response()->json(['code' => $code])->header('Cache-Control', 'private, no-store');
     }
 
-    public function dashboard(CheckoutFees $fees, OrganizationBranding $branding): InertiaResponse
+    public function dashboard(CheckoutFees $fees, OrganizationBranding $branding): Response
     {
         abort_unless(Auth::check(), 401);
         $user = $this->authenticatedUser(request());
@@ -522,7 +524,7 @@ class PlatformController extends Controller
             ->orderBy('organizations.name')->get(['memberships.id', 'organization_id', 'memberships.status', 'organizations.name', 'organizations.type'])
             ->map(fn ($row) => ['id' => $row->id, 'status' => $row->status, 'organization' => ['id' => $row->organization_id, 'name' => $row->name, 'type' => $row->type]]);
 
-        return Inertia::render('Dashboard', [
+        $response = Inertia::render('Dashboard', [
             'user' => $user->only(['id', 'name', 'email', 'email_verified_at']),
             'orders' => $user->orders()->with(['items', 'tickets', 'payment:id,order_id,status,provider'])->latest()->limit(20)->get(),
             'memberships' => $memberships,
@@ -532,7 +534,10 @@ class PlatformController extends Controller
                 ->orderBy('starts_at')->limit(20)->get(), 'ticket')),
             'institutions' => Organization::query()->where('status', 'active')->whereIn('type', ['university', 'college'])->orderBy('name')->limit(100)->get(['id', 'name']),
             'verifications' => $user->studentVerifications()->latest()->limit(5)->get(['id', 'institution', 'status', 'created_at']),
-            'notifications' => UserNotification::query()->where('user_id', $user->id)->latest()->limit(10)->get(),
-        ]);
+            'notifications' => UserNotification::query()->where('user_id', $user->id)->latest()->limit(10)->get()->map(NoticeText::forDisplay(...)),
+        ])->toResponse(request());
+        $response->headers->set('Cache-Control', 'private, no-store');
+
+        return $response;
     }
 }

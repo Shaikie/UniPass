@@ -10,6 +10,7 @@ use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Mail;
+use Illuminate\Support\Str;
 use Inertia\Testing\AssertableInertia;
 
 uses(RefreshDatabase::class);
@@ -68,4 +69,25 @@ it('fails closed on unapproved mail transports and defaults future SMS and push 
     $fake->deliver('test-device', 'Synthetic notice', 'same');
     $fake->deliver('test-device', 'Synthetic notice', 'same');
     expect($fake->delivered)->toHaveCount(1);
+});
+
+it('localizes known mandatory notices without changing canonical values or optional content', function () {
+    $user = User::create(['name' => 'Synthetic bilingual account', 'email' => 'bilingual@example.test', 'password' => 'sandbox-fixture']);
+    $org = Organization::create(['name' => 'Notices College', 'slug' => 'bilingual-notices', 'type' => 'college']);
+    $reference = (string) Str::ulid();
+    app(EssentialNotices::class)->receipt($user->id, $org->id, 'ticket payment', $reference, 1700, 'TZS');
+    app(EssentialNotices::class)->security($user->id, 'synthetic-reset', 'Password changed',
+        'Your UniPass password was reset. If you did not request this, contact university support.');
+    app(NotifyUser::class)->send($user->id, 'announcement', 'Password changed', 'User-written announcement');
+    $this->actingAs($user)->withCredentials()->withUnencryptedCookie('unipass_language', 'sw');
+    $response = $this->getJson('/api/notifications')->assertOk()->assertJsonCount(3, 'data')
+        ->assertJsonFragment(['title' => 'Malipo ya tiketi yamethibitishwa', 'body' => "Kumbukumbu ya majaribio: $reference. Jumla: TZS 1700. Hakuna fedha halisi zilizotozwa."])
+        ->assertJsonFragment(['title' => 'Nenosiri limebadilishwa'])
+        ->assertJsonFragment(['title' => 'Password changed', 'body' => 'User-written announcement']);
+    expect($response->headers->get('Cache-Control'))->toContain('private', 'no-store');
+    $this->withoutVite()->get('/dashboard')->assertOk()->assertInertia(fn (AssertableInertia $page) => $page
+        ->where('notifications', fn ($notes) => collect($notes)->contains(fn ($notice) => $notice['title'] === 'Malipo ya tiketi yamethibitishwa')));
+    $this->assertDatabaseHas('notifications', ['user_id' => $user->id, 'title' => 'Ticket payment confirmed']);
+    $this->withUnencryptedCookie('unipass_language', 'en')->getJson('/api/notifications')->assertOk()
+        ->assertJsonFragment(['title' => 'Ticket payment confirmed']);
 });

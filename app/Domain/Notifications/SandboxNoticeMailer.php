@@ -29,9 +29,12 @@ final class SandboxNoticeMailer
                 }
                 $notice = DB::table('notifications as n')->join('users as u', 'u.id', '=', 'n.user_id')
                     ->where('n.id', $entry->notification_id)->whereIn('n.type', ['financial', 'security'])
-                    ->first(['n.title', 'n.body', 'u.email']);
+                    ->first(['n.type', 'n.title', 'n.body', 'u.email']);
                 if ($notice) {
-                    Mail::mailer('log')->raw($notice->body, function ($message) use ($notice, $entry) {
+                    $sw = NoticeText::translate($notice->type, $notice->title, $notice->body, 'sw');
+                    $body = $sw['body'] === $notice->body ? $notice->body
+                        : $notice->body."\n\n".$sw['title']."\n".$sw['body'];
+                    Mail::mailer('log')->raw($body, function ($message) use ($notice, $entry) {
                         $message->to($notice->email)->subject('[UniPass sandbox] '.$notice->title);
                         $message->getSymfonyMessage()->getHeaders()->addTextHeader('X-UniPass-Notice', $entry->notification_id);
                     });

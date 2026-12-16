@@ -526,3 +526,16 @@ test('tenant branding reaches the campus listing while academic details stay in 
     await student.close();
   }
 });
+
+test('the notification inbox displays confirmed receipts in Kiswahili', async ({page}) => {
+  await signIn(page,'demo');
+  await page.goto('/#events');
+  const event = page.getByRole('article').filter({hasText:'CoICT Innovation Week'});
+  await event.getByRole('button',{name:'Get sandbox ticket'}).first().click();
+  await expect(event.getByRole('status')).toContainText('No money was charged.');
+  await page.goto('/dashboard');
+  await page.getByLabel('Language').selectOption('sw');
+  await page.reload();
+  await expect(page.getByRole('heading',{name:'Malipo ya tiketi yamethibitishwa'}).first()).toBeVisible();
+  await expect(page.getByText(/Hakuna fedha halisi zilizotozwa/).first()).toBeVisible();
+});

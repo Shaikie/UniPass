@@ -19,3 +19,9 @@ External SMS and push ports resolve to disabled adapters with no credentials
 and cannot send. Their portal preferences do not activate delivery. Live
 receipt and security email routing and consented verified devices/numbers
 remain separate integration work.
+
+The in-app inbox localizes known receipt and security templates to the selected
+English or Kiswahili display language. It never translates user-entered content
+or replaces the original persisted notification. Local logged mail includes
+both versions for these known templates. The log-only delivery boundary and
+idempotency behavior do not change.

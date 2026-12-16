@@ -12,3 +12,9 @@ it('enforces an application CSP without allowing arbitrary scripts or frames', f
     expect($policy)->toContain("script-src 'self' 'nonce-", "frame-ancestors 'none'", "object-src 'none'", "worker-src 'self'")
         ->and($policy)->not->toContain("script-src 'unsafe-inline'");
 });
+
+it('keeps production CSP enabled despite a false sandbox override', function () {
+    $this->app->instance('env', 'production');
+    config(['unipass.security_headers.enforce_csp' => false]);
+    $this->withoutVite()->get('/login')->assertOk()->assertHeader('Content-Security-Policy');
+});
