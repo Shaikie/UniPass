@@ -52,6 +52,12 @@ class DatabaseSeeder extends Seeder
             PilotRoles::grant($coictId, $operator, $role);
         }
 
+        $secondEmail = 'final-approver@unipass.test';
+        DB::table('users')->insertOrIgnore(['email' => $secondEmail, 'name' => 'Demo Final Finance Approver', 'password' => Hash::make('ChangeMe123!'), 'email_verified_at' => $now, 'updated_at' => $now, 'created_at' => $now]);
+        $secondApprover = (int) DB::table('users')->where('email', $secondEmail)->value('id');
+        DB::table('memberships')->updateOrInsert(['organization_id' => $coictId, 'user_id' => $secondApprover], ['status' => 'active', 'updated_at' => $now, 'created_at' => $now]);
+        PilotRoles::grant($coictId, $secondApprover, 'finance-approver');
+
         $eventId = DB::table('events')->where(['organization_id' => $coictId, 'slug' => 'coict-innovation-week'])->value('id');
         if (! $eventId) {
             $eventId = DB::table('events')->insertGetId(['organization_id' => $coictId, 'title' => 'CoICT Innovation Week', 'slug' => 'coict-innovation-week', 'description' => 'A week of demos, talks, and student-built technology.', 'status' => 'registration_open', 'visibility' => 'public', 'venue' => 'CoICT Main Auditorium', 'starts_at' => $now->copy()->addDays(14), 'ends_at' => $now->copy()->addDays(16), 'capacity' => 500, 'currency' => 'TZS', 'created_at' => $now, 'updated_at' => $now]);

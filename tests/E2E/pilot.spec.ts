@@ -468,3 +468,32 @@ test('an organizer opts into public guest checkout and a guest buys without join
     await guest.close();
   }
 });
+
+test('a second finance reviewer finalizes a sandbox expense', async ({page,browser}) => {
+  await signIn(page,'finance');
+  const workspace = (await page.getByRole('link',{name:'CoICT',exact:true}).getAttribute('href'))!;
+  const description = 'Two-stage expense '+Date.now();
+  expect((await postJson(page,'/api/expenses',{organization_id:Number(workspace.split('/').pop()),description,amount_minor:2300})).status).toBe(201);
+  const first = await browser.newPage({baseURL});
+  const second = await browser.newPage({baseURL});
+  const expenseCard = (tab:Page) => tab.getByText(description,{exact:false}).locator('..');
+  try {
+    await signIn(first,'approver');
+    await first.goto(workspace);
+    const initial = expenseCard(first);
+    await expect(initial.getByText('Awaiting first review',{exact:false})).toBeVisible();
+    await initial.getByRole('button',{name:'Record decision'}).click();
+    await expect(initial.getByText('pending final approval',{exact:true})).toBeVisible();
+    await expect(initial.getByRole('button',{name:'Record decision'})).toHaveCount(0);
+
+    await signIn(second,'final-approver');
+    await second.goto(workspace);
+    const final = expenseCard(second);
+    await final.getByRole('button',{name:'Record decision'}).click();
+    await expect(final.getByText('approved',{exact:true})).toBeVisible();
+    await expect(final.getByRole('button',{name:'Record decision'})).toHaveCount(0);
+  } finally {
+    await first.close();
+    await second.close();
+  }
+});

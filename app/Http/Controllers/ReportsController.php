@@ -54,7 +54,7 @@ class ReportsController extends Controller
                 ->where('p.provider', 'sandbox')->where('r.currency', 'TZS'), DB::raw('COALESCE(r.decided_at, r.created_at)'));
             $approved = $window(DB::table('expenses as e')->join('expense_approvals as a', 'a.expense_id', '=', 'e.id')
                 ->where('e.organization_id', $org)->where('e.status', 'approved')
-                ->where('a.decision', 'approved')->where('e.currency', 'TZS'), 'a.decided_at');
+                ->where('a.decision', 'approved')->whereColumn('a.stage', 'e.required_approvals')->where('e.currency', 'TZS'), 'a.decided_at');
             $metrics = [
                 'Ticket payments' => (int) (clone $payments)->whereNotNull('order_id')->sum('amount_minor'),
                 'Contributions' => (int) (clone $payments)->whereNotNull('contribution_id')->sum('amount_minor'),

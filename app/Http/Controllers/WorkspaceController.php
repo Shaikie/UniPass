@@ -105,7 +105,9 @@ class WorkspaceController extends Controller
                 ->whereExists(fn ($q) => $q->selectRaw('1')->from('seats')->whereColumn('seats.venue_layout_id', 'layouts.id')->where('seats.active', true))
                 ->orderByDesc('layouts.id')->limit(100)->get(['layouts.id', 'layouts.name', 'layouts.venue']) : [],
             'campaigns' => $abilities['campaigns'] ? $progress->forWorkspace($id) : [],
-            'expenses' => $abilities['finance'] ? Expense::query()->where('organization_id', $id)->latest()->limit(30)->get() : [],
+            'expenses' => $abilities['finance'] ? Expense::query()->where('organization_id', $id)
+                ->withExists(['approvals as already_reviewed' => fn ($q) => $q->where('approver_id', $user->id)])
+                ->latest()->limit(30)->get() : [],
             'latePayments' => $abilities['finance'] && app()->environment(['local', 'testing']) && config('unipass.payment_mode') === 'sandbox'
                 ? DB::table('payment_intents as p')->where('p.organization_id', $id)->where('p.provider', 'sandbox')->where('p.status', 'review_required')
                     ->whereNotExists(fn ($q) => $q->selectRaw('1')->from('refunds as r')->whereColumn('r.organization_id', 'p.organization_id')

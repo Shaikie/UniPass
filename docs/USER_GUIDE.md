@@ -6,7 +6,7 @@
 4. On an unused paid order, a full sandbox refund cancels the order's tickets and releases the inventory. Partial real-money refunds are not supported.
 5. Sign in as the organizer to create an event draft, add ticket categories or seats, publish it, and create, submit or close contribution campaigns. A different verified administrator approves publication or returns a campaign with feedback. Ordinary members do not have these controls.
 6. A new account can submit its institution and registration number. An authorized institution reviewer approves or rejects the request. Approval creates a membership if one does not already exist. It does not reactivate a suspended membership.
-7. The finance clerk submits expenses; a separate finance approver decides them. The ledger shows sandbox transactions. Leadership handover records and acknowledgment do not transfer roles automatically.
+7. The finance clerk submits expenses; two distinct finance reviewers must approve each new expense. Either reviewer may reject. Requests submitted before the two-stage migration retain their original single-review policy. The ledger shows sandbox transactions. Leadership handover records and acknowledgment do not transfer roles automatically.
 8. Account recovery and email verification work with the local log mailer. No inbox, payment provider, or student registry is contacted by the demo.
 
 From an authorized server console, `php artisan unipass:enroll coict user@example.org --role=scanner` grants that role to an existing user. Available roles: `organizer`, `scanner`, `finance`, `finance-approver`, `student-reviewer`. University operators should establish a grant/revocation procedure before launch.
@@ -19,7 +19,7 @@ For a non-demo installation, an authorized deployment operator creates the first
 
 ### Reports
 
-Organizers can view aggregate ticket issuance and valid attendance by event and date range, without attendee data. Staff with finance access can also view sandbox ticket payments, contributions, refunds, and approved expenses. The date filter follows Dar es Salaam time and CSV exports use the same access rules. Refunds and expenses are counted on the dates recorded, not on the original payment date. Approval is not disbursement.
+Organizers can view aggregate ticket issuance and valid attendance by event and date range, without attendee data. Staff with finance access can also view sandbox ticket payments, contributions, refunds, and approved expenses. The date filter follows Dar es Salaam time and CSV exports use the same access rules. Refunds are counted on the refund date. For expenses, reports count the amount once on the final approval date in Dar es Salaam time. Approval is not disbursement.
 
 ### Sandbox refunds
 

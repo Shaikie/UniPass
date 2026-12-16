@@ -64,6 +64,10 @@ DB::table('payment_intents')->insert(['organization_id' => $org, 'order_id' => $
 DB::table('student_verifications')->insert(['user_id' => $user, 'institution' => 'Legacy unverified organization name', 'student_number' => 'FIXTURE-001']);
 DB::table('audit_logs')->insert(['organization_id' => $org, 'actor_id' => $user, 'action' => 'legacy.ticket.purchased', 'entity_type' => 'order', 'entity_id' => (string) $order]);
 
+$legacyApprover = DB::table('users')->insertGetId(['name' => 'Synthetic legacy approver', 'email' => 'legacy-approver@example.test', 'password' => password_hash(bin2hex(random_bytes(32)), PASSWORD_DEFAULT)]);
+$legacyExpense = DB::table('expenses')->insertGetId(['organization_id' => $org, 'created_by' => $user, 'description' => 'Legacy rental', 'amount_minor' => 700, 'status' => 'approved']);
+$legacyApproval = DB::table('expense_approvals')->insertGetId(['expense_id' => $legacyExpense, 'approver_id' => $legacyApprover, 'decision' => 'approved', 'decided_at' => now()]);
+
 $legacyFields = [
     'organizations' => ['id', 'name', 'slug'],
     'users' => ['id', 'email', 'password'],
@@ -77,11 +81,12 @@ $legacyFields = [
     'student_verifications' => ['id', 'user_id', 'institution', 'student_number', 'status'],
     'audit_logs' => ['id', 'organization_id', 'actor_id', 'action', 'entity_id', 'created_at'],
 ];
-$snapshot = function () use ($legacyFields): array {
+$snapshot = function () use ($legacyFields, $user): array {
     $rows = [];
     foreach ($legacyFields as $table => $fields) {
-        $rows[$table] = (array) DB::table($table)->select($fields)->first();
-        if (count($rows[$table]) !== count($fields) || DB::table($table)->count() !== 1) {
+        $query = DB::table($table)->when($table === 'users', fn ($q) => $q->where('id', $user));
+        $rows[$table] = (array) (clone $query)->select($fields)->first();
+        if (count($rows[$table]) !== count($fields) || $query->count() !== 1) {
             throw new RuntimeException('Unexpected row count or missing legacy fields: '.$table);
         }
     }
@@ -129,6 +134,10 @@ $metadata['seat_hold_id'] = $hold->id;
 $payment->update(['metadata' => $metadata]);
 
 $migrate();
+if (! DB::table('expenses')->where(['id' => $legacyExpense, 'created_by' => $user, 'amount_minor' => 700, 'status' => 'approved', 'required_approvals' => 1])->exists()
+    || ! DB::table('expense_approvals')->where(['id' => $legacyApproval, 'approver_id' => $legacyApprover, 'decision' => 'approved', 'stage' => 1])->exists()) {
+    throw new RuntimeException('The expense approval upgrade did not preserve the legacy approval.');
+}
 if (DB::table('seats')->where('venue_layout_id', $layout)->whereNull('row_code')->whereNull('row_position')->count() !== 2
     || app(AdjacentSeats::class)->find($assignedEvent, 2, false) !== []
     || count(app(AdjacentSeats::class)->find($assignedEvent, 1, true)) !== 1

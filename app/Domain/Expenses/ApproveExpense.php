@@ -21,17 +21,21 @@ final class ApproveExpense
         return DB::transaction(function () use ($expenseId, $approverId, $decision, $note) {
             $expense = Expense::query()->whereKey($expenseId)->lockForUpdate()->firstOrFail();
             abort_unless(app(OrganizationAuthorization::class)->forOrganization((int) $expense->organization_id, $approverId, 'expenses.decide'), 403);
-            if ($expense->created_by === $approverId) {
-                abort(409, __('The expense creator cannot approve or reject the same expense.'));
-            }
-            if ($expense->status !== 'submitted') {
-                abort(409, __('This expense is no longer awaiting approval.'));
-            }
-            $approval = ExpenseApproval::create(['expense_id' => $expense->id, 'approver_id' => $approverId, 'decision' => $decision, 'note' => $note, 'decided_at' => now()]);
-            $expense->update(['status' => $decision]);
-            $this->audit->record('expense.'.$decision, Expense::class, $expense->id, ['status' => 'submitted'], ['status' => $decision, 'approval_id' => $approval->id], (int) $expense->organization_id);
+            abort_if((int) $expense->created_by === $approverId, 409, __('The expense creator cannot approve or reject the same expense.'));
+            abort_unless(in_array($expense->status, ['submitted', 'pending_final_approval'], true), 409, __('This expense is no longer awaiting approval.'));
+            abort_if($expense->approvals()->where('approver_id', $approverId)->exists(), 409, __('A different reviewer must make the final decision.'));
+            $before = $expense->status;
+            $stage = $before === 'submitted' ? 1 : 2;
+            $next = $decision === 'approved' && $stage < $expense->required_approvals ? 'pending_final_approval' : $decision;
+            $approval = $expense->approvals()->create([
+                'approver_id' => $approverId, 'decision' => $decision, 'stage' => $stage, 'note' => $note, 'decided_at' => now(),
+            ]);
+            $expense->update(['status' => $next]);
+            $this->audit->record('expense.'.$next, Expense::class, $expense->id, ['status' => $before], [
+                'status' => $next, 'approval_id' => $approval->id, 'stage' => $stage,
+            ], (int) $expense->organization_id);
 
             return $approval;
-        });
+        }, 3);
     }
 }

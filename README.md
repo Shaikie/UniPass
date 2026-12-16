@@ -32,7 +32,8 @@ With `APP_ENV=local` and `UNIPASS_DEMO_SEED=true`, the seeded accounts below use
 | `scanner@unipass.test` | Check in valid tickets at an authorized event |
 | `guest@unipass.test` | Verified sandbox guest; can only buy from public events that allow guests |
 | `finance@unipass.test` | Request expenses and view sandbox ledger entries |
-| `approver@unipass.test` | Decide expenses created by another user |
+| `approver@unipass.test` | Give the first independent expense approval |
+| `final-approver@unipass.test` | Give the second independent decision on a new expense |
 | `reviewer@unipass.test` | Review student membership requests |
 | `administrator@unipass.test` | Create leadership terms and grant or revoke time-limited staff roles |
 

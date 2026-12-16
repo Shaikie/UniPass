@@ -243,7 +243,7 @@ class PlatformController extends Controller
     public function requestExpense(Request $request, RequestExpense $requestExpense): JsonResponse
     {
         abort_unless(Auth::check(), 401);
-        $data = $request->validate(['organization_id' => 'required|integer|min:1', 'description' => 'required|string|max:500', 'amount_minor' => 'required|integer|min:1', 'currency' => 'sometimes|in:TZS']);
+        $data = $request->validate(['organization_id' => 'required|integer|min:1', 'description' => 'required|string|max:255', 'amount_minor' => 'required|integer|min:1', 'currency' => 'sometimes|in:TZS']);
 
         return response()->json($requestExpense->execute((int) $data['organization_id'], (int) Auth::id(), $data['description'], (int) $data['amount_minor'], $data['currency'] ?? 'TZS'), 201);
     }

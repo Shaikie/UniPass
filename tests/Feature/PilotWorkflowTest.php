@@ -595,3 +595,50 @@ it('lets verified guests buy opted-in public events without giving them member p
     DB::table('memberships')->insert(['organization_id' => $org, 'user_id' => $guest->id, 'status' => 'suspended']);
     $this->postJson("/api/ticket-categories/$regular/reserve", ['quantity' => 1])->assertForbidden();
 });
+
+it('requires distinct reviewers for new expense approvals and reports the amount at final approval only', function () {
+    [$student, , , $org] = pilotSetup();
+    $requester = User::where('email', 'finance@unipass.test')->firstOrFail();
+    $first = User::where('email', 'approver@unipass.test')->firstOrFail();
+    $second = User::where('email', 'final-approver@unipass.test')->firstOrFail();
+    PilotRoles::grant($org, $requester->id, 'finance-approver');
+    $this->travelTo(now()->timezone('Africa/Dar_es_Salaam')->startOfDay()->addDay()->addHours(11));
+    $dayOne = now()->timezone('Africa/Dar_es_Salaam')->toDateString();
+    $submit = fn () => $this->actingAs($requester)->postJson('/api/expenses', [
+        'organization_id' => $org, 'description' => 'Room materials', 'amount_minor' => 2300,
+    ])->assertCreated()->assertJsonPath('required_approvals', 2)->json('id');
+    $expense = $submit();
+    $url = "/api/expenses/$expense/decision";
+    $approve = ['decision' => 'approved'];
+    $this->postJson($url, $approve)->assertConflict();
+    $this->actingAs($student)->postJson($url, $approve)->assertForbidden();
+    $this->actingAs($first)->postJson($url, $approve)->assertOk()->assertJsonPath('stage', 1);
+    $this->assertDatabaseHas('expenses', ['id' => $expense, 'status' => 'pending_final_approval']);
+    $this->postJson($url, $approve)->assertConflict();
+    $report = fn (string $day, int $amount) => $this->withoutVite()->get("/workspaces/$org/reports?from=$day&to=$day")
+        ->assertOk()->assertInertia(fn (AssertableInertia $p) => $p->where('metrics.Approved expenses (not disbursements)', $amount));
+    $report($dayOne, 0);
+
+    $this->travel(1)->day();
+    $dayTwo = now()->timezone('Africa/Dar_es_Salaam')->toDateString();
+    $this->actingAs($second)->postJson($url, $approve)->assertOk()->assertJsonPath('stage', 2);
+    $this->assertDatabaseHas('expenses', ['id' => $expense, 'status' => 'approved']);
+    $this->postJson($url, $approve)->assertConflict();
+    $report($dayOne, 0);
+    $report($dayTwo, 2300);
+    $this->assertDatabaseCount('ledger_transactions', 0);
+
+    $rejected = $submit();
+    $this->actingAs($first)->postJson("/api/expenses/$rejected/decision", $approve)->assertOk();
+    $this->actingAs($second)->postJson("/api/expenses/$rejected/decision", ['decision' => 'rejected'])->assertOk()->assertJsonPath('stage', 2);
+    $this->assertDatabaseHas('expenses', ['id' => $rejected, 'status' => 'rejected']);
+    $report($dayTwo, 2300);
+
+    $legacy = DB::table('expenses')->insertGetId([
+        'organization_id' => $org, 'created_by' => $requester->id, 'description' => 'Legacy expense',
+        'amount_minor' => 1000, 'status' => 'submitted',
+    ]);
+    $this->actingAs($first)->postJson("/api/expenses/$legacy/decision", $approve)->assertOk()->assertJsonPath('stage', 1);
+    $this->assertDatabaseHas('expenses', ['id' => $legacy, 'status' => 'approved', 'required_approvals' => 1]);
+    $report($dayTwo, 3300);
+});
