@@ -482,3 +482,35 @@ it('claims only adjacent same-row group seats and issues the entire group atomic
         ->where(['es.event_id' => $event, 'es.status' => 'booked'])->orderBy('s.row_position')->pluck('s.label')->all())
         ->toBe(['Seat 4', 'Seat 5', 'Seat 6']);
 })->with([[false, false], [true, false], [true, true]]);
+
+it('reuses a tenant layout for a draft without sharing seat availability between events', function () {
+    [$student, $organizer, , $org] = pilotSetup();
+    $draft = fn (string $slug, int $capacity) => $this->actingAs($organizer)->postJson('/api/events', [
+        'organization_id' => $org, 'title' => $slug, 'slug' => $slug, 'capacity' => $capacity,
+        'starts_at' => now()->addDay(), 'ends_at' => now()->addDays(2),
+    ])->assertCreated()->json('id');
+    $first = $draft('reusability-source', 6);
+    $second = $draft('reusability-target', 6);
+    $small = $draft('capacity-target', 2);
+    $layout = $this->postJson("/api/events/$first/seating", ['count' => 6, 'seats_per_row' => 3])->assertCreated()->json('layout_id');
+    $otherOrg = DB::table('organizations')->insertGetId(['name' => 'Other tenant', 'slug' => 'other-seat-tenant', 'type' => 'college']);
+    $foreign = DB::table('venue_layouts')->insertGetId(['organization_id' => $otherOrg, 'name' => 'Other room', 'venue' => 'Other', 'layout' => '[]']);
+    DB::table('seats')->insert(['venue_layout_id' => $foreign, 'label' => 'External seat']);
+    $this->withoutVite()->get("/workspaces/$org")->assertOk()->assertInertia(fn (AssertableInertia $p) => $p
+        ->has('venueLayouts', 1)->where('venueLayouts.0.id', $layout));
+    $this->postJson("/api/events/$second/seating", ['layout_id' => $foreign])->assertNotFound();
+    $this->postJson("/api/events/$second/seating", ['layout_id' => $layout, 'count' => 1])->assertUnprocessable();
+    $this->postJson("/api/events/$small/seating", ['layout_id' => $layout])->assertUnprocessable();
+    $this->actingAs($student)->postJson("/api/events/$second/seating", ['layout_id' => $layout])->assertForbidden();
+    $this->actingAs($organizer)->postJson("/api/events/$second/seating", ['layout_id' => $layout])->assertCreated()
+        ->assertJsonPath('seats', 6)->assertJsonPath('layout_id', $layout);
+    $this->postJson("/api/events/$second/seating", ['layout_id' => $layout])->assertConflict();
+    foreach ([$first, $second] as $event) {
+        $this->postJson("/api/events/$event/publish")->assertOk();
+    }
+    $seat = DB::table('seats')->where('venue_layout_id', $layout)->orderBy('id')->value('id');
+    $this->actingAs($student)->postJson("/api/events/$first/seat-holds", ['seat_id' => $seat])->assertCreated();
+    $this->postJson("/api/events/$second/seat-holds", ['seat_id' => $seat])->assertCreated();
+    expect(DB::table('seat_holds')->whereIn('event_id', [$first, $second])->distinct()->count('event_seat_id'))->toBe(2);
+    $this->assertDatabaseHas('audit_logs', ['organization_id' => $org, 'action' => 'event.seating.assigned', 'entity_id' => (string) $second]);
+});

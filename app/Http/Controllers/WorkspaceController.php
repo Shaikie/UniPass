@@ -93,6 +93,10 @@ class WorkspaceController extends Controller
 
                     return $row;
                 }) : [],
+            'venueLayouts' => $abilities['events'] ? DB::table('venue_layouts as layouts')
+                ->where('layouts.organization_id', $id)
+                ->whereExists(fn ($q) => $q->selectRaw('1')->from('seats')->whereColumn('seats.venue_layout_id', 'layouts.id')->where('seats.active', true))
+                ->orderByDesc('layouts.id')->limit(100)->get(['layouts.id', 'layouts.name', 'layouts.venue']) : [],
             'campaigns' => $abilities['campaigns'] ? $progress->forWorkspace($id) : [],
             'expenses' => $abilities['finance'] ? Expense::query()->where('organization_id', $id)->latest()->limit(30)->get() : [],
             'latePayments' => $abilities['finance'] && app()->environment(['local', 'testing']) && config('unipass.payment_mode') === 'sandbox'
@@ -112,28 +116,49 @@ class WorkspaceController extends Controller
         ]);
     }
 
-    public function seating(Request $request, Event $event, OrganizationAuthorization $authorization): JsonResponse
+    public function seating(Request $request, Event $event, OrganizationAuthorization $authorization, AuditRecorder $audit): JsonResponse
     {
         abort_unless($authorization->forOrganization((int) $event->organization_id, $this->authenticatedUser($request)->id, 'events.manage'), 403);
-        $data = $request->validate(['count' => 'required|integer|min:1|max:200', 'seats_per_row' => 'sometimes|required|integer|min:1|max:200']);
+        $data = $request->validate([
+            'layout_id' => 'sometimes|required|integer|min:1|prohibits:count,seats_per_row',
+            'count' => 'required_without:layout_id|integer|min:1|max:200',
+            'seats_per_row' => 'sometimes|required|integer|min:1|max:200|lte:count',
+        ]);
 
-        return DB::transaction(function () use ($event, $data) {
+        return DB::transaction(function () use ($event, $data, $audit) {
             $event = Event::query()->lockForUpdate()->findOrFail($event->id);
-            abort_unless($event->status === 'draft' && ! $event->eventSeats()->exists(), 409, 'Only a draft without a layout can be assigned seats.');
-            abort_if($event->capacity && (int) $data['count'] > $event->capacity, 422, 'Seat count exceeds event capacity.');
-            $perRow = (int) ($data['seats_per_row'] ?? $data['count']);
-            $layout = DB::table('venue_layouts')->insertGetId([
-                'organization_id' => $event->organization_id, 'name' => $event->title,
-                'venue' => $event->venue ?? 'Campus', 'layout' => json_encode(['type' => 'numbered', 'count' => $data['count'], 'seats_per_row' => $perRow]),
-            ]);
-            for ($i = 1; $i <= $data['count']; $i++) {
-                $seat = DB::table('seats')->insertGetId(['venue_layout_id' => $layout, 'label' => 'Seat '.$i,
-                    'row_code' => sprintf('%03d', intdiv($i - 1, $perRow) + 1), 'row_position' => (($i - 1) % $perRow) + 1]);
-                $event->eventSeats()->create(['seat_id' => $seat, 'status' => 'available']);
+            abort_unless($event->status === 'draft' && ! $event->eventSeats()->exists(), 409, __('Only a draft without a layout can be assigned seats.'));
+            $reused = isset($data['layout_id']);
+            if ($reused) {
+                $layout = DB::table('venue_layouts')->where(['id' => $data['layout_id'], 'organization_id' => $event->organization_id])->first(['id']);
+                abort_unless($layout !== null, 404);
+                $layoutId = (int) $layout->id;
+                $seats = DB::table('seats')->where(['venue_layout_id' => $layoutId, 'active' => true])->orderBy('id')->limit(201)->pluck('id');
+                abort_unless($seats->count() >= 1 && $seats->count() <= 200, 422, __('Choose a layout with 1 to 200 active seats.'));
+                $seatIds = $seats->map(fn ($id) => (int) $id)->all();
+            } else {
+                $perRow = (int) ($data['seats_per_row'] ?? $data['count']);
+                $layoutId = DB::table('venue_layouts')->insertGetId([
+                    'organization_id' => $event->organization_id, 'name' => $event->title,
+                    'venue' => $event->venue ?? 'Campus', 'layout' => json_encode(['type' => 'numbered', 'count' => $data['count'], 'seats_per_row' => $perRow]),
+                ]);
+                $seatIds = [];
+                for ($i = 1; $i <= $data['count']; $i++) {
+                    $seatIds[] = DB::table('seats')->insertGetId(['venue_layout_id' => $layoutId, 'label' => 'Seat '.$i,
+                        'row_code' => sprintf('%03d', intdiv($i - 1, $perRow) + 1), 'row_position' => (($i - 1) % $perRow) + 1]);
+                }
             }
+            $count = count($seatIds);
+            abort_if($event->capacity && $count > $event->capacity, 422, __('Seat count exceeds event capacity.'));
+            foreach ($seatIds as $seatId) {
+                $event->eventSeats()->create(['seat_id' => $seatId, 'status' => 'available']);
+            }
+            $audit->record('event.seating.assigned', Event::class, $event->id, null, [
+                'venue_layout_id' => $layoutId, 'seats' => $count, 'reused' => $reused,
+            ], (int) $event->organization_id);
 
-            return response()->json(['seats' => (int) $data['count']], 201);
-        });
+            return response()->json(['seats' => $count, 'layout_id' => $layoutId], 201);
+        }, 3);
     }
 
     public function category(Request $request, Event $event, OrganizationAuthorization $authorization, AuditRecorder $audit): JsonResponse

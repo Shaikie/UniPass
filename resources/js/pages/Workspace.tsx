@@ -7,13 +7,14 @@ import { dateInDar, money, write } from '../http';
 
 type Tenant = { id:number; name:string; type?:string };
 type Event = { id:number; title:string; fee_type?:string; description?:string; venue?:string; status:string; starts_at?:string; ends_at?:string; visibility?:string; capacity?:number; event_seats_count?:number; attendance_certificates?:boolean; cover_available?:boolean; ticket_categories?:{id:number; name:string; sold:number; inventory:number; price_minor:number; currency:string; sales_start?:string; sales_end?:string}[] };
+type VenueLayout = {id:number; name:string; venue:string};
 type Campaign = { id:number; title:string; status:string; fee_type:string; description:string|null; target_minor:number|null; fixed_amount_minor:number|null; deadline:string|null; allow_anonymous:boolean; currency:string; net_confirmed_minor:number; accepts_contributions:boolean; overdue_minor:number; today_minor:number; upcoming_minor:number; processing_minor:number; last_review_reason?:string|null };
 type CampaignReview = Pick<Campaign,'id'|'title'|'description'|'fee_type'|'target_minor'|'fixed_amount_minor'|'deadline'|'allow_anonymous'|'currency'>;
 type Expense = { id:number; description:string; status:string; created_by:number; amount_minor:number; currency:string };
 type Refund = { id: number; amount_minor: number; currency: string; payment_status?:string };
 type Entry = { id:number; name:string; direction:string; amount_minor:number; currency:string; description:string; posted_at:string };
 type Handover = { id:number; from_user_id:number; to_user_id:number; status:string; payload?:{note?:string} };
-type Props = { user:{name:string;id:number}; organization:Tenant; marketplace:boolean; eventModeration?:boolean; eventReviews?:Event[]; campaignReviews?:CampaignReview[]; abilities:Record<string,boolean>; events:Event[]; campaigns:Campaign[]; expenses:Expense[]; refunds:Refund[]; latePayments:Refund[]; ledger:Entry[]; handovers:Handover[]; successors:Tenant[]; verifications:{id:number; name:string; student_number:string}[] };
+type Props = { user:{name:string;id:number}; organization:Tenant; marketplace:boolean; eventModeration?:boolean; eventReviews?:Event[]; campaignReviews?:CampaignReview[]; abilities:Record<string,boolean>; events:Event[]; venueLayouts?:VenueLayout[]; campaigns:Campaign[]; expenses:Expense[]; refunds:Refund[]; latePayments:Refund[]; ledger:Entry[]; handovers:Handover[]; successors:Tenant[]; verifications:{id:number; name:string; student_number:string}[] };
 const value = (data:FormData, key:string) => String(data.get(key) ?? '').trim();
 const number = (data:FormData, key:string) => Number(data.get(key));
 const optional = (data:FormData, key:string) => value(data,key) || null;
@@ -62,7 +63,7 @@ function SalesWindowFields({start, end}: {start?:string;end?:string}) {
     <Input name="sales_end" label="Sales close (EAT, optional)" type="datetime-local" required={false} value={toLocal(end)}/>
   </div>;
 }
-function EventEditor({event, moderation}: {event:Event; moderation:boolean}) {
+function EventEditor({event, moderation, venueLayouts}: {event:Event; moderation:boolean; venueLayouts:VenueLayout[]}) {
   const {t, status} = useText();
   return <details className="rounded-xl border border-slate-200 p-4"><summary className="cursor-pointer font-semibold">{event.title} · {status(event.status)}</summary>
     <div className="my-3 space-y-3">
@@ -103,7 +104,9 @@ function EventEditor({event, moderation}: {event:Event; moderation:boolean}) {
           </TaskForm>
         </details>
         {Number(event.event_seats_count ?? 0) > 0 && <p className="text-sm">{t("{count} assigned seats", undefined, {count:event.event_seats_count ?? 0})}</p>}
-        {event.status === 'draft' && !event.event_seats_count && <details><summary className="cursor-pointer text-sm font-semibold">{t("Add optional assigned seating")}</summary><TaskForm label="Create numbered seats" onSubmit={data => save(`/api/events/${event.id}/seating`, {count:number(data,'count'), ...(value(data,'seats_per_row') ? {seats_per_row:number(data,'seats_per_row')} : {})}, 'Seating layout created.')}><Input name="count" label="Number of seats (up to 200)" type="number" min={1}/><Input name="seats_per_row" label="Seats per row (optional)" type="number" min={1} required={false}/></TaskForm></details>}
+        {event.status === 'draft' && !event.event_seats_count && <details><summary className="cursor-pointer text-sm font-semibold">{t("Add optional assigned seating")}</summary><TaskForm label="Create numbered seats" onSubmit={data => save(`/api/events/${event.id}/seating`, {count:number(data,'count'), ...(value(data,'seats_per_row') ? {seats_per_row:number(data,'seats_per_row')} : {})}, 'Seating layout created.')}><Input name="count" label="Number of seats (up to 200)" type="number" min={1}/><Input name="seats_per_row" label="Seats per row (optional)" type="number" min={1} required={false}/></TaskForm>
+          {venueLayouts.length > 0 && <TaskForm label="Reuse a seating layout" onSubmit={data => save(`/api/events/${event.id}/seating`, {layout_id:number(data,'layout_id')}, 'Seating layout assigned.')}><label className="block text-sm font-medium">{t("Saved venue layout")}<select name="layout_id" className={field} required defaultValue=""><option value="">{t("Select a layout")}</option>{venueLayouts.map(layout => <option key={layout.id} value={layout.id}>{layout.name} · {layout.venue}</option>)}</select></label></TaskForm>}
+        </details>}
         {event.status === 'draft' && <TaskForm label={moderation ? "Submit for review" : "Publish event"} onSubmit={() => save(`/api/events/${event.id}/publish`, {}, moderation ? "Sent for independent review." : "Event published.")} />}
         {['published','registration_open'].includes(event.status) && event.starts_at && event.ends_at && Date.parse(event.starts_at) <= Date.now() && Date.parse(event.ends_at) > Date.now() && <TaskForm label="Mark event as ongoing" onSubmit={() => save(`/api/events/${event.id}/lifecycle`, {action:'start'}, 'Event marked as ongoing.')} />}
         {['published','registration_open','ongoing'].includes(event.status) && <TaskForm label="Close ticket sales" onSubmit={() => save(`/api/events/${event.id}/lifecycle`, {action:'close_registration'}, 'Ticket sales closed. Valid tickets can still be checked in.')} />}
@@ -234,7 +237,7 @@ function Scanner({events}: {events:Event[]}) {
   </section>;
 }
 
-export default function Workspace({user, organization, marketplace, eventModeration = false, eventReviews = [], campaignReviews = [], abilities, events, campaigns, expenses, refunds, latePayments = [], ledger, handovers, successors, verifications}:Props) {
+export default function Workspace({user, organization, marketplace, eventModeration = false, eventReviews = [], campaignReviews = [], abilities, events, venueLayouts = [], campaigns, expenses, refunds, latePayments = [], ledger, handovers, successors, verifications}:Props) {
   const {t, status} = useText();
   const id = organization.id;
   return <PortalLayout name={user.name}><Head title={organization.name}/>
@@ -250,7 +253,7 @@ export default function Workspace({user, organization, marketplace, eventModerat
         <details className="mb-5 rounded-xl bg-slate-50 p-4"><summary className="cursor-pointer font-semibold">{t("Create an event")}</summary><div className="mt-4"><TaskForm label="Create draft" onSubmit={data => { const slug = value(data,'slug'); return save('/api/events', {...eventValues(data), slug, organization_id:id}, 'Draft created.'); }}>
           <EventFields/><Input name="slug" label="Short URL name (example: campus-night)"/>
         </TaskForm></div></details>
-        <div className="space-y-3">{events.map(event => <EventEditor key={event.id} moderation={eventModeration} event={event}/>)}</div>
+        <div className="space-y-3">{events.map(event => <EventEditor venueLayouts={venueLayouts} key={event.id} moderation={eventModeration} event={event}/>)}</div>
       </section>}
       {abilities.scan && <Scanner events={events.filter(event => ['published','registration_open','ongoing'].includes(event.status))}/>}
       {abilities.campaigns && <section className={panel}><h2 className="mb-4 text-xl font-bold">{t("Contribution campaigns")}</h2>

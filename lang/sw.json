@@ -1,4 +1,7 @@
 {
+  "Only a draft without a layout can be assigned seats.": "Ni rasimu isiyo na mpangilio pekee inayoweza kupewa viti.",
+  "Choose a layout with 1 to 200 active seats.": "Chagua mpangilio wenye kiti 1 hadi viti 200 vinavyotumika.",
+  "Seat count exceeds event capacity.": "Idadi ya viti inazidi uwezo wa tukio.",
   "You already have an application in this organization.": "Tayari una ombi katika jumuiya hii.",
   "Select an upcoming event in this organization.": "Chagua tukio lijalo katika jumuiya hii.",
   "Vendor approval is required.": "Lazima uidhinishwe kuwa muuzaji.",

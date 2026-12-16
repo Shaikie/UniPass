@@ -400,7 +400,16 @@ test('a student claims an adjacent seat group and pays from a single wallet card
   const title = 'Adjacent group fixture ' + Date.now();
   const {data:event} = await postJson(page,'/api/events',{organization_id:Number(workspace.split('/').pop()),title,slug:'adjacent-'+Date.now(),starts_at:new Date(Date.now()+86_400_000).toISOString(),ends_at:new Date(Date.now()+172_800_000).toISOString()});
   expect((await postJson(page,`/api/events/${event.id}/ticket-categories`,{name:'Group admission',price_minor:5000,inventory:4,per_order_limit:2})).status).toBe(201);
-  expect((await postJson(page,`/api/events/${event.id}/seating`,{count:4,seats_per_row:2})).status).toBe(201);
+  const {data:source} = await postJson(page,'/api/events',{organization_id:Number(workspace.split('/').pop()),title:'Saved group room '+Date.now(),slug:'saved-room-'+Date.now(),starts_at:new Date(Date.now()+259_200_000).toISOString(),ends_at:new Date(Date.now()+345_600_000).toISOString()});
+  const saved = await postJson(page,`/api/events/${source.id}/seating`,{count:4,seats_per_row:2});
+  expect(saved.status).toBe(201);
+  await page.goto(workspace);
+  const editor = page.locator('details').filter({has:page.locator('summary').filter({hasText:title})}).first();
+  await editor.locator('summary').first().click();
+  await editor.getByText('Add optional assigned seating',{exact:true}).click();
+  await editor.getByLabel('Saved venue layout').selectOption(String(saved.data.layout_id));
+  await editor.getByRole('button',{name:'Reuse a seating layout'}).click();
+  await expect(editor.getByText('4 assigned seats',{exact:true})).toBeVisible();
   expect((await postJson(page,`/api/events/${event.id}/publish`,{})).status).toBe(200);
   const member = await browser.newPage({baseURL});
   try {
