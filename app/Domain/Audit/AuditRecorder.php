@@ -1,18 +1,25 @@
 <?php
+
 namespace App\Domain\Audit;
 
 use App\Domain\Organizations\TenantContext;
-use Illuminate\Support\Facades\DB;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 
 final class AuditRecorder
 {
-    public function record(string $action, string $entityType, string|int|null $entityId = null, ?array $before = null, ?array $after = null): void
+    /**
+     * @param  array<array-key, mixed>|null  $before
+     * @param  array<array-key, mixed>|null  $after
+     */
+    public function record(string $action, string $entityType, string|int|null $entityId = null, ?array $before = null, ?array $after = null, ?int $organizationId = null): void
     {
         $request = app()->bound('request') ? app(Request::class) : null;
-        $organizationId = null;
-        if (app()->bound(TenantContext::class)) {
-            try { $organizationId = app(TenantContext::class)->id(); } catch (\Throwable) { }
+        if ($organizationId === null && app()->bound(TenantContext::class)) {
+            try {
+                $organizationId = app(TenantContext::class)->id();
+            } catch (\Throwable) {
+            }
         }
         DB::table('audit_logs')->insert([
             'organization_id' => $organizationId,

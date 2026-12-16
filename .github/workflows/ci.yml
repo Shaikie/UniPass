@@ -1,8 +1,10 @@
 name: Foundation CI
 on: [push, pull_request]
+permissions:
+  contents: read
 jobs:
   checks:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     services:
       mysql:
         image: mysql:8.0
@@ -11,7 +13,12 @@ jobs:
           MYSQL_DATABASE: unipass
         ports: ['3306:3306']
         options: --health-cmd="mysqladmin ping" --health-interval=10s --health-timeout=5s --health-retries=10
+      redis:
+        image: redis:7-alpine
+        ports: ['6379:6379']
+        options: --health-cmd="redis-cli ping" --health-interval=5s --health-timeout=3s --health-retries=10
     env:
+      APP_ENV: testing
       DB_CONNECTION: mysql
       DB_HOST: 127.0.0.1
       DB_PORT: 3306
@@ -19,23 +26,132 @@ jobs:
       DB_USERNAME: root
       DB_PASSWORD: test-root
       CACHE_STORE: array
-      SESSION_DRIVER: array
+      SESSION_DRIVER: database
       QUEUE_CONNECTION: sync
+      UNIPASS_DEMO_SEED: 'true'
+      UNIPASS_PAYMENT_MODE: sandbox
     steps:
       - uses: actions/checkout@v4
       - uses: shivammathur/setup-php@v2
         with:
           php-version: '8.3'
-          extensions: mbstring, pdo_mysql, redis
+          extensions: mbstring, pdo_mysql, redis, gd, zip
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
+          cache: npm
+      - run: composer validate --no-check-publish
       - run: composer install --no-interaction --prefer-dist
+      - run: composer audit --locked
       - run: cp .env.example .env && php artisan key:generate
+      - name: Rehearse upgrade from main with synthetic historical records
+        run: |
+          docker exec -e MYSQL_PWD=test-root "${{ job.services.mysql.id }}" mysql -uroot -e 'CREATE DATABASE unipass_upgrade_test'
+          DB_DATABASE=unipass_upgrade_test php tests/Acceptance/schema-upgrade.php
       - run: php artisan migrate --seed --force
-      - run: vendor/bin/pest
-      - run: vendor/bin/phpstan analyse app --no-progress
-      - run: vendor/bin/pint
-      - run: npm install
+      - run: SESSION_DRIVER=array vendor/bin/pest
+      - run: php tests/Acceptance/checkout-load.php
+      - run: php tests/Acceptance/async-ticket-concurrency.php
+      - name: Rehearse MySQL backup and restore with disposable data
+        env:
+          UNIPASS_DISPOSABLE_MYSQL_REHEARSAL: '1'
+        run: bash tests/Acceptance/mysql-backup-restore.sh "${{ job.services.mysql.id }}"
+      - name: Exercise scheduler and worker using Redis
+        env:
+          REDIS_HOST: 127.0.0.1
+          CACHE_STORE: redis
+          QUEUE_CONNECTION: redis
+          UNIPASS_RUNTIME_HEARTBEAT: 'true'
+        run: |
+          php artisan schedule:run
+          php artisan queue:work --stop-when-empty --tries=1 --timeout=15
+          php artisan unipass:runtime-heartbeat
+      - name: Baseline-free Larastan level 8 across the application
+        run: vendor/bin/phpstan analyse --no-progress --memory-limit=512M
+      - run: vendor/bin/pint --test
+      - run: npm ci
+      - run: npm run typecheck
       - run: npm run build
-      - run: php artisan serve --host=127.0.0.1 --port=8000 > /tmp/unipass.log 2>&1 & sleep 3; curl --fail http://127.0.0.1:8000/up; curl --fail http://127.0.0.1:8000/
+      - name: Exercise 200 authenticated buyers over localhost HTTP
+        env:
+          UNIPASS_DISPOSABLE_HTTP_LOAD: '1'
+          REDIS_HOST: 127.0.0.1
+          CACHE_STORE: redis
+          BCRYPT_ROUNDS: '4'
+        run: |
+          PHP_CLI_SERVER_WORKERS=16 php artisan serve --host=127.0.0.1 --port=8094 --no-reload > /tmp/unipass-load.log 2>&1 &
+          server=$!
+          trap 'kill "$server" 2>/dev/null || true' EXIT
+          curl --retry 5 --retry-connrefused --retry-delay 1 --fail-with-body http://127.0.0.1:8094/ready || { tail -n 30 /tmp/unipass-load.log; exit 1; }
+          php tests/Acceptance/checkout-load.php --http
+      - name: Browser acceptance and HTTP smoke test
+        env:
+          UNIPASS_SANDBOX_RECURRING_CONTRIBUTIONS: 'true'
+        run: |
+          php artisan db:seed --force
+          PHP_CLI_SERVER_WORKERS=4 php artisan serve --host=127.0.0.1 --port=8000 --no-reload > /tmp/unipass.log 2>&1 &
+          curl --retry 5 --retry-connrefused --retry-delay 1 --fail http://127.0.0.1:8000/up
+          curl --fail http://127.0.0.1:8000/ready
+          curl --fail http://127.0.0.1:8000/ >/tmp/unipass-home.html
+          curl --fail http://127.0.0.1:8000/login >/tmp/unipass-login.html
+          grep -q 'CoICT Innovation Week' /tmp/unipass-home.html
+          export PLAYWRIGHT_CHROMIUM_EXECUTABLE="$(command -v google-chrome)"
+          test -x "$PLAYWRIGHT_CHROMIUM_EXECUTABLE"
+          npm run test:e2e
+
+  compose-smoke:
+    name: Fresh Docker Compose sandbox
+    runs-on: ubuntu-24.04
+    timeout-minutes: 22
+    env:
+      COMPOSE_PROJECT_NAME: unipass-ci-${{ github.run_id }}-${{ github.run_attempt }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Bootstrap a disposable checkout as a non-root user
+        shell: bash
+        run: |
+          printf 'LOCAL_UID=%s\nLOCAL_GID=%s\n' "$(id -u)" "$(id -g)" >> "$GITHUB_ENV"
+          cp .env.example .env
+          sed -i 's/^UNIPASS_RUNTIME_HEARTBEAT=false$/UNIPASS_RUNTIME_HEARTBEAT=true/' .env
+      - name: Start MySQL and Redis and install the application
+        run: |
+          docker compose config --quiet
+          docker compose --profile background build app worker scheduler
+          docker compose up -d --wait mysql redis
+          docker compose run --rm app composer install --no-interaction --prefer-dist
+          docker compose run --rm app php artisan key:generate
+          docker compose run --rm app php artisan migrate --seed --force
+          docker compose run --rm frontend npm ci
+          docker compose run --rm frontend npm run build
+          test -O composer.lock && test -O public/build/manifest.json
+      - name: Verify Nginx, PHP-FPM, asset build and background services
+        run: |
+          docker compose --profile background up -d app nginx worker scheduler
+          curl --retry 12 --retry-all-errors --retry-delay 2 --fail http://localhost:8080/up
+          curl --fail http://localhost:8080/ready | grep -F '"status":"ready"'
+          curl --fail http://localhost:8080/ > /tmp/unipass-compose-home.html
+          grep -F 'CoICT Innovation Week' /tmp/unipass-compose-home.html >/dev/null
+          for i in $(seq 1 20); do
+            if docker compose exec -T app php artisan unipass:runtime-heartbeat; then exit 0; fi
+            sleep 5
+          done
+          exit 1
+      - name: Buy and admit a sandbox ticket through Nginx
+        env:
+          UNIPASS_E2E_URL: http://localhost:8080
+        run: |
+          export PLAYWRIGHT_CHROMIUM_EXECUTABLE="$(command -v google-chrome)"
+          test -x "$PLAYWRIGHT_CHROMIUM_EXECUTABLE"
+          npm run test:e2e -- tests/E2E/pilot.spec.ts -g 'mobile student buys'
+      - name: Print container diagnostics after a failure
+        if: failure()
+        run: docker compose --profile background logs --no-color --tail=100
+      - name: Remove only this job's disposable containers and volumes
+        if: always()
+        run: |
+          if [ -f .env ]; then
+            docker compose --profile background down --volumes --remove-orphans
+          fi

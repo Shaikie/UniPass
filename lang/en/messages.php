@@ -1,1 +1,3 @@
-<?php return ['tagline' => 'One Campus. Endless Possibilities.'];
+<?php
+
+return ['tagline' => 'One Campus. Endless Possibilities.'];

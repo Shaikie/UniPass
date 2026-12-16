@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#134e4a">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self'; manifest-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'none'">
+<link rel="manifest" href="/scanner/manifest.webmanifest">
+<link rel="stylesheet" href="/scanner/scanner.css">
+<script defer src="/scanner/locale.js"></script>
+<script defer src="/scanner/scanner.js"></script>
+<title>UniPass Gate Scanner</title>
+</head>
+<body>
+<main>
+<label for="language" data-text="language">Language</label>
+<select id="language">
+<option value="en" lang="en">English</option>
+<option value="sw" lang="sw">Kiswahili</option>
+</select>
+<h1 data-text="title">UniPass Gate Scanner</h1>
+<p data-text="intro">Prepare online before losing connectivity. Offline matches are provisional until the server confirms them. Keep the same signed-in browser session for sync.</p>
+<p id="installation" role="status" data-text="loading">Preparing the offline app…</p>
+<section id="setup">
+<h2 data-text="setup">Prepare or restore</h2>
+<label><span data-text="event_id">Event ID from your workspace</span><input id="event" inputmode="numeric" pattern="[0-9]+" autocomplete="off"></label>
+<label><span data-text="passphrase">Offline passphrase (at least 16 characters; do not use your account password)</span><input type="password" id="passphrase" autocomplete="off" minlength="16"></label>
+<button type="button" id="prepare" data-text="prepare">Prepare online</button>
+<button type="button" id="unlock" data-text="unlock">Restore saved queue</button>
+<button type="button" id="forget" data-text="forget">Discard saved queue</button>
+</section>
+<section id="work" hidden>
+<h2 id="active-event"></h2>
+<label><span data-text="gate">Gate (optional)</span><input id="gate" maxlength="80"></label>
+<label><span data-text="code">Ticket code</span><textarea id="code" maxlength="300" autocomplete="off" spellcheck="false"></textarea></label>
+<label id="photo-label" hidden><span data-text="photo">Read a QR photo</span><input id="photo" type="file" accept="image/*" capture="environment"></label>
+<button type="button" id="scan" data-text="scan">Check offline</button>
+<button type="button" id="sync" data-text="sync">Sync queued scans</button>
+<button type="button" id="lock" data-text="lock">Lock</button>
+<button type="button" id="clear" data-text="clear">Discard saved list and queue</button>
+</section>
+<p id="status" role="status" aria-live="polite"></p>
+<a href="/dashboard" data-text="return">Return to UniPass</a>
+</main>
+</body>
+</html>

@@ -9,9 +9,13 @@
     "laravel/sanctum": "^4.0",
     "laravel/socialite": "^5.0",
     "laravel/horizon": "^5.0",
-    "spatie/laravel-permission": "^6.0"
+    "spatie/laravel-permission": "^6.0",
+    "dompdf/dompdf": "^3.1",
+    "maatwebsite/excel": "^4.0",
+    "bacon/bacon-qr-code": "^3.0"
   },
   "require-dev": {
+    "mockery/mockery": "^1.6",
     "pestphp/pest": "^3.0",
     "pestphp/pest-plugin-laravel": "^3.0",
     "larastan/larastan": "^3.0",
@@ -26,6 +30,9 @@
   "config": {
     "allow-plugins": {
       "pestphp/pest-plugin": true
+    },
+    "platform": {
+      "php": "8.3.0"
     }
   },
   "scripts": {

@@ -1,3 +1,18 @@
-import React from 'react';
+import {useText, LanguageSwitcher} from '../i18n';
 import { Head, Link, useForm } from '@inertiajs/react';
-export default function Register() { const form=useForm({name:'',email:'',password:'',password_confirmation:''}); return <main className="flex min-h-screen items-center justify-center bg-slate-950 px-6 text-white"><form onSubmit={e=>{e.preventDefault();form.post('/register')}} className="w-full max-w-md rounded-2xl bg-slate-900 p-8"><Head title="Create account"/><p className="text-cyan-300">UniPass</p><h1 className="mt-3 text-3xl font-bold">Create account</h1>{(['name','email','password','password_confirmation'] as const).map(field=><label key={field} className="mt-4 block text-sm">{field.replace('_',' ')}<input className="mt-2 w-full rounded-lg bg-slate-800 p-3" type={field.includes('password')?'password':field==='email'?'email':'text'} value={form.data[field]} onChange={e=>form.setData(field,e.target.value)}/></label>)}<button disabled={form.processing} className="mt-6 w-full rounded-lg bg-cyan-300 px-4 py-3 font-semibold text-slate-950">Create account</button><Link className="mt-5 block text-center text-sm text-slate-400" href="/">Back home</Link></form></main> }
+import { button, field, panel } from '../components/TaskForm';
+
+export default function Register() {
+  const {t} = useText();
+  const form = useForm({name:'',email:'',password:'',password_confirmation:''});
+  const fields = [{name:'name',label:t('Full name'),type:'text',autocomplete:'name'},{name:'email',label:t('Email'),type:'email',autocomplete:'email'},{name:'password',label:t('Password (at least 12 characters)'),type:'password',autocomplete:'new-password'},{name:'password_confirmation',label:t('Confirm password'),type:'password',autocomplete:'new-password'}] as const;
+  return <main className="grid min-h-screen place-items-center bg-slate-50 px-5"><Head title={t('Create account')}/>
+    <div className={`w-full max-w-md ${panel}`}><Link href="/" className="font-bold text-teal-800">UniPass</Link><div className="float-right"><LanguageSwitcher/></div><h1 className="my-4 text-2xl font-bold">{t('Create account')}</h1>
+      <form className="space-y-4" onSubmit={event => { event.preventDefault(); form.post('/register',{onFinish:()=>form.reset('password','password_confirmation')}); }}>
+        {fields.map(item => <label key={item.name} className="block text-sm">{t(item.label)}<input className={field} required type={item.type} autoComplete={item.autocomplete} value={form.data[item.name]} onChange={event => form.setData(item.name,event.target.value)} />{form.errors[item.name] && <span role="alert" className="text-red-700">{t(form.errors[item.name] ?? '')}</span>}</label>)}
+        <button disabled={form.processing} className={button} type="submit">{t('Create account')}</button>
+      </form>
+      <Link href="/login" className="mt-4 inline-block text-sm font-semibold text-teal-800 underline">{t('Already have an account?')}</Link>
+    </div>
+  </main>;
+}

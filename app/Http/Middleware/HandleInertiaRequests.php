@@ -1,5 +1,10 @@
 <?php
+
 namespace App\Http\Middleware;
-class HandleInertiaRequests extends \Inertia\Middleware {
+
+use Inertia\Middleware;
+
+class HandleInertiaRequests extends Middleware
+{
     protected $rootView = 'app';
 }

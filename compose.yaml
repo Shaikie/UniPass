@@ -1,7 +1,11 @@
 services:
   app:
     build: .
-    volumes: [".:/app"]
+    user: "${LOCAL_UID:-1000}:${LOCAL_GID:-1000}"
+    environment:
+      HOME: /tmp
+      COMPOSER_HOME: /tmp/unipass-composer
+    volumes: [".:/app:z"]
     depends_on:
       mysql:
         condition: service_healthy
@@ -9,24 +13,30 @@ services:
         condition: service_healthy
   frontend:
     image: node:22
+    user: "${LOCAL_UID:-1000}:${LOCAL_GID:-1000}"
+    environment:
+      HOME: /tmp
+      npm_config_cache: /tmp/unipass-npm
     working_dir: /app
-    volumes: [".:/app"]
+    volumes: [".:/app:z"]
     profiles: ["tools"]
   nginx:
     image: nginx:alpine
-    ports: ["8080:80"]
-    volumes: [".:/app:ro", "./docker/nginx.conf:/etc/nginx/conf.d/default.conf:ro"]
+    ports: ["127.0.0.1:8080:80"]
+    volumes: [".:/app:ro,z", "./docker/nginx.conf:/etc/nginx/conf.d/default.conf:ro,z"]
     depends_on: [app]
   mysql:
     image: mysql:8.0
+    # Local sandbox only. Production uses separately managed MySQL with binlogs.
+    command: ["--skip-log-bin"]
     environment:
       MYSQL_DATABASE: unipass
       MYSQL_USER: unipass
-      MYSQL_PASSWORD: ${DB_PASSWORD}
-      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-local-root-only}
+      MYSQL_PASSWORD: "${DB_PASSWORD:?Copy .env.example to .env first}"
+      MYSQL_ROOT_PASSWORD: "${MYSQL_ROOT_PASSWORD:-local-root-only}"
     volumes: ["mysql-data:/var/lib/mysql"]
     healthcheck:
-      test: ["CMD", "mysqladmin", "ping", "-h", "localhost"]
+      test: ["CMD", "mysqladmin", "ping", "--protocol=TCP", "-h", "127.0.0.1"]
       interval: 5s
       timeout: 5s
       retries: 30
@@ -37,5 +47,27 @@ services:
       interval: 5s
       timeout: 3s
       retries: 10
+  worker:
+    build: .
+    user: "${LOCAL_UID:-1000}:${LOCAL_GID:-1000}"
+    command: ["php", "artisan", "queue:work", "--tries=3"]
+    volumes: [".:/app:z"]
+    profiles: ["background"]
+    depends_on:
+      mysql:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+  scheduler:
+    build: .
+    user: "${LOCAL_UID:-1000}:${LOCAL_GID:-1000}"
+    command: ["php", "artisan", "schedule:work"]
+    volumes: [".:/app:z"]
+    profiles: ["background"]
+    depends_on:
+      mysql:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
 volumes:
   mysql-data:
