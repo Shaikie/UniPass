@@ -85,7 +85,8 @@ class WorkspaceController extends Controller
                 ->join('users', 'users.id', '=', 'student_verifications.user_id')->where('student_verifications.organization_id', $id)
                 ->where('student_verifications.status', 'pending')->where('student_verifications.user_id', '!=', $user->id)
                 ->orderBy('student_verifications.id')->limit(50)
-                ->get(['student_verifications.id', 'student_verifications.student_number', 'users.name']) : [],
+                ->get(['student_verifications.id', 'student_verifications.student_number', 'users.name'])
+                ->map(fn (StudentVerification $row) => ['id' => $row->id, 'student_number' => $row->student_number, 'name' => $row->getAttribute('name')]) : [],
             'campaignReviews' => $abilities['staff'] ? DB::table('campaign_reviews as r')
                 ->join('campaigns as c', fn ($q) => $q->on('c.id', '=', 'r.campaign_id')->on('c.organization_id', '=', 'r.organization_id'))
                 ->where(['r.organization_id' => $id, 'r.status' => 'pending', 'c.status' => 'pending_approval'])

@@ -40,8 +40,11 @@ it('opens the student portal for an account awaiting membership and lets a revie
     $student = User::create(['name' => 'Student', 'email' => 'student@example.test', 'password' => 'test-password-123']);
     $this->withoutVite()->actingAs($student)->get('/dashboard')->assertInertia(fn (AssertableInertia $page) => $page->component('Dashboard')->has('memberships', 0));
     $data = ['organization_id' => $org, 'student_number' => 'TEST-001'];
-    $request = $this->postJson('/api/student-verifications', $data)->assertCreated()->json('id');
+    $request = $this->postJson('/api/student-verifications', $data)->assertCreated()->assertJsonPath('student_number', 'TEST-001')->json('id');
+    expect(DB::table('student_verifications')->where('id', $request)->value('student_number'))->not->toBe('TEST-001');
     $this->postJson('/api/student-verifications', $data)->assertConflict();
+    $this->withoutVite()->actingAs($reviewer)->get("/workspaces/$org")->assertOk()
+        ->assertInertia(fn (AssertableInertia $page) => $page->where('verifications.0.student_number', 'TEST-001'));
     $this->actingAs($reviewer)->postJson("/api/student-verifications/$request/review", ['status' => 'approved'])->assertOk();
     $this->assertDatabaseHas('memberships', ['organization_id' => $org, 'user_id' => $student->id, 'status' => 'active']);
 });

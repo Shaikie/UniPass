@@ -7,6 +7,12 @@ identifiers and secrets, payment references and provider data, staff notes,
 session metadata, and anyone else's records. Users should store downloads
 privately; UniPass does not retain export copies.
 
+Student registration numbers are encrypted in storage and visible only to the
+account owner and authorized reviewers of that request. The upgrade replaces
+legacy plaintext in active rows; older backups still require protected access
+and retirement under the retention schedule. Do not change the application key
+during migration.
+
 Optional programme and year of study are owner-only, encrypted in storage with
 the application key, and included in the authenticated export. They do not
 alter approved membership or registration evidence. A user can clear them in

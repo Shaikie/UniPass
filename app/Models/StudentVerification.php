@@ -14,7 +14,7 @@ class StudentVerification extends Model
 
     protected function casts(): array
     {
-        return ['reviewed_at' => 'datetime', 'metadata' => 'array'];
+        return ['reviewed_at' => 'datetime', 'metadata' => 'array', 'student_number' => 'encrypted'];
     }
 
     /** @return BelongsTo<User, $this> */

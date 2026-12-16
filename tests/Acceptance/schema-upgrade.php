@@ -9,6 +9,7 @@ use App\Domain\Ticketing\PurchaseTicket;
 use App\Models\PaymentIntent;
 use App\Models\TicketCategory;
 use Illuminate\Contracts\Console\Kernel;
+use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 
@@ -134,6 +135,10 @@ $metadata['seat_hold_id'] = $hold->id;
 $payment->update(['metadata' => $metadata]);
 
 $migrate();
+$registration = DB::table('student_verifications')->where('user_id', $user)->value('student_number');
+if (! is_string($registration) || $registration === 'FIXTURE-001' || Crypt::decryptString($registration) !== 'FIXTURE-001') {
+    throw new RuntimeException('Student registration evidence was not preserved as ciphertext.');
+}
 if (! DB::table('expenses')->where(['id' => $legacyExpense, 'created_by' => $user, 'amount_minor' => 700, 'status' => 'approved', 'required_approvals' => 1])->exists()
     || ! DB::table('expense_approvals')->where(['id' => $legacyApproval, 'approver_id' => $legacyApprover, 'decision' => 'approved', 'stage' => 1])->exists()) {
     throw new RuntimeException('The expense approval upgrade did not preserve the legacy approval.');
@@ -160,7 +165,8 @@ if ($gateway->receive($body, $signature, $timestamp) !== 'confirmed'
 }
 $migrationCount = DB::table('migrations')->count();
 $migrate();
-if (DB::table('migrations')->count() !== $migrationCount || $checkout->tickets()->count() !== 1) {
+if (DB::table('migrations')->count() !== $migrationCount || $checkout->tickets()->count() !== 1
+    || DB::table('student_verifications')->where('user_id', $user)->value('student_number') !== $registration) {
     throw new RuntimeException('A repeated migration changed the upgraded database.');
 }
 

@@ -6,6 +6,7 @@ use App\Domain\Privacy\AccountErasure;
 use App\Models\AcademicProfile;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
 use Inertia\Inertia;
 use Inertia\Response as InertiaResponse;
@@ -45,6 +46,9 @@ final class AccountPrivacyController extends Controller
                 $separator = '';
                 foreach (DB::table($table)->where('user_id', $id)->select(['id', ...$fields])->lazyById(250) as $row) {
                     unset($row->id);
+                    if ($table === 'student_verifications') {
+                        $row->student_number = Crypt::decryptString($row->student_number);
+                    }
                     echo $separator.json_encode($row, $flags);
                     $separator = ',';
                 }

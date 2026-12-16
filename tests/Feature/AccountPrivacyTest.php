@@ -2,6 +2,7 @@
 
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
 
 uses(RefreshDatabase::class);
@@ -11,7 +12,7 @@ it('streams only the signed-in user’s allowlisted data after password confirma
     $foreign = User::create(['name' => 'Foreign', 'email' => 'foreign@example.test', 'password' => 'known-test-password']);
     foreach ([$user, $foreign] as $owner) {
         DB::table('student_verifications')->insert([
-            'user_id' => $owner->id, 'institution' => 'College', 'student_number' => 'student-'.$owner->id,
+            'user_id' => $owner->id, 'institution' => 'College', 'student_number' => Crypt::encryptString('student-'.$owner->id),
             'reviewed_by' => $foreign->id, 'review_note' => 'Private review note', 'metadata' => '{"private":"data"}',
         ]);
     }
