@@ -157,4 +157,6 @@ test('an organizer can edit and publish a campaign with an EAT deadline in Kiswa
   const edited = page.locator('div.rounded-lg').filter({has:page.getByText(title+' updated · Rasimu',{exact:true})});
   await edited.getByRole('button',{name:'Chapisha kampeni'}).click();
   await expect(page.getByText(title+' updated · Imechapishwa',{exact:true})).toBeVisible();
+  await expect(page.getByText('Michango iliyothibitishwa baada ya marejesho',{exact:true}).first()).toBeVisible();
+  await expect(page.getByText('Michango iliyopangwa ni ya hiari na haihesabiwi kama fedha zilizopokelewa.',{exact:true}).first()).toBeVisible();
 });

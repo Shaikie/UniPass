@@ -132,3 +132,46 @@ it('only starts expressly opted-in capped monthly sandbox installments on their 
     $this->postJson($url, [...$body, 'key' => 'disabled-auto', 'sandbox_auto_limit_minor' => 2500])->assertUnprocessable();
     $this->travelBack();
 });
+
+it('shows only tenant campaign aggregates and separates net receipts from voluntary unpaid installments', function () {
+    config(['unipass.payment_mode' => 'sandbox']);
+    $organization = Organization::create(['slug' => 'pledge-summary', 'name' => 'Summary college', 'type' => 'college']);
+    $other = Organization::create(['slug' => 'pledge-other', 'name' => 'Other college', 'type' => 'college']);
+    $owner = User::create(['name' => 'An anonymous donor', 'email' => 'summary-donor@example.test', 'password' => 'fixture-password']);
+    $manager = User::create(['name' => 'Organizer', 'email' => 'summary-organizer@example.test', 'password' => 'fixture-password']);
+    $this->withoutVite();
+    foreach ([$owner, $manager] as $user) {
+        DB::table('memberships')->insert(['organization_id' => $organization->id, 'user_id' => $user->id, 'status' => 'active']);
+    }
+    PilotRoles::grant($organization->id, $manager->id, 'organizer');
+    $campaign = Campaign::create(['organization_id' => $organization->id, 'title' => 'Library drive', 'status' => 'published', 'currency' => 'TZS']);
+    $foreign = Campaign::create(['organization_id' => $other->id, 'title' => 'The other drive', 'status' => 'published', 'currency' => 'TZS']);
+    $this->actingAs($owner)->postJson("/api/campaigns/{$campaign->id}/contribute", ['amount_minor' => 250, 'anonymous' => true], ['Idempotency-Key' => 'summary-contribution'])->assertCreated();
+    $this->postJson("/api/campaigns/{$foreign->id}/contribute", ['amount_minor' => 9000], ['Idempotency-Key' => 'summary-other'])->assertCreated();
+    DB::table('contributions')->where('campaign_id', $campaign->id)->update(['refunded_principal_minor' => 40]);
+
+    $scheduleUrl = "/api/campaigns/{$campaign->id}/schedules";
+    $payload = ['kind' => 'installments', 'count' => 3, 'amount_minor' => 3000];
+    $this->postJson($scheduleUrl, [...$payload, 'key' => 'summary-regular'])->assertCreated();
+    $cancelled = $this->postJson($scheduleUrl, [...$payload, 'key' => 'summary-cancelled'])->assertCreated()->json('id');
+    $pending = $this->postJson($scheduleUrl, [...$payload, 'key' => 'summary-processing'])->assertCreated()->json('id');
+    $this->deleteJson("/contribution-schedules/$cancelled")->assertNoContent();
+    $first = DB::table('contribution_installments')->where('contribution_schedule_id', $pending)->orderBy('sequence')->value('id');
+    config(['unipass.sandbox_async_contributions' => true]);
+    $this->postJson("/contribution-schedules/$pending/installments/$first/pay", ['expected_total_minor' => 1000])
+        ->assertCreated()->assertJsonPath('status', 'pending');
+    $this->deleteJson("/contribution-schedules/$pending")->assertNoContent();
+    $this->travel(7)->days();
+    $workspace = "/workspaces/{$organization->id}";
+    $this->get($workspace)->assertInertia(fn (AssertableInertia $p) => $p->has('campaigns', 0));
+    $this->actingAs($manager)->get("/workspaces/{$other->id}")->assertForbidden();
+    $this->get($workspace)->assertInertia(fn (AssertableInertia $p) => $p->has('campaigns', 1)
+        ->where('campaigns.0.id', $campaign->id)->where('campaigns.0.net_confirmed_minor', 210)
+        ->where('campaigns.0.overdue_minor', 1000)->where('campaigns.0.today_minor', 1000)
+        ->where('campaigns.0.upcoming_minor', 1000)->where('campaigns.0.processing_minor', 1000)
+        ->missing('campaigns.0.user_id')->missing('campaigns.0.contributions')->missing('campaigns.0.installments'));
+    $this->postJson("/api/campaigns/{$campaign->id}/close")->assertOk();
+    $this->get($workspace)->assertInertia(fn (AssertableInertia $p) => $p
+        ->where('campaigns.0.accepts_contributions', false)->where('campaigns.0.overdue_minor', 0)
+        ->where('campaigns.0.processing_minor', 1000)->where('campaigns.0.net_confirmed_minor', 210));
+});

@@ -7,7 +7,7 @@ import { dateInDar, money, write } from '../http';
 
 type Tenant = { id:number; name:string; type?:string };
 type Event = { id:number; title:string; fee_type?:string; description?:string; venue?:string; status:string; starts_at?:string; ends_at?:string; visibility?:string; capacity?:number; event_seats_count?:number; attendance_certificates?:boolean; cover_available?:boolean; ticket_categories?:{id:number; name:string; sold:number; inventory:number; price_minor:number; currency:string; sales_start?:string; sales_end?:string}[] };
-type Campaign = { id:number; title:string; status:string; fee_type:string; description:string|null; target_minor:number|null; fixed_amount_minor:number|null; deadline:string|null; allow_anonymous:boolean };
+type Campaign = { id:number; title:string; status:string; fee_type:string; description:string|null; target_minor:number|null; fixed_amount_minor:number|null; deadline:string|null; allow_anonymous:boolean; currency:string; net_confirmed_minor:number; accepts_contributions:boolean; overdue_minor:number; today_minor:number; upcoming_minor:number; processing_minor:number };
 type Expense = { id:number; description:string; status:string; created_by:number; amount_minor:number; currency:string };
 type Refund = { id: number; amount_minor: number; currency: string; payment_status?:string };
 type Entry = { id:number; name:string; direction:string; amount_minor:number; currency:string; description:string; posted_at:string };
@@ -255,6 +255,16 @@ export default function Workspace({user, organization, marketplace, eventModerat
       {abilities.campaigns && <section className={panel}><h2 className="mb-4 text-xl font-bold">{t("Contribution campaigns")}</h2>
         <TaskForm label="Create campaign draft" onSubmit={data => save('/api/campaigns', {...campaignValues(data), organization_id:id}, 'Campaign drafted.')}><CampaignFields/></TaskForm>
         <div className="mt-4 space-y-3">{campaigns.map(campaign => <div key={campaign.id} className="space-y-3 rounded-lg border border-slate-200 p-3"><p className="font-medium">{campaign.title} · {status(campaign.status)}</p>
+          <dl className="grid grid-cols-2 gap-2 text-sm sm:grid-cols-5">
+            <div><dt>{t("Net confirmed contributions")}</dt><dd className="font-semibold">{money(campaign.net_confirmed_minor,campaign.currency)}</dd></div>
+            {campaign.accepts_contributions && <>
+              <div><dt>{t("Unpaid past scheduled date")}</dt><dd className="font-semibold">{money(campaign.overdue_minor,campaign.currency)}</dd></div>
+              <div><dt>{t("Unpaid and scheduled today")}</dt><dd className="font-semibold">{money(campaign.today_minor,campaign.currency)}</dd></div>
+              <div><dt>{t("Unpaid future installments")}</dt><dd className="font-semibold">{money(campaign.upcoming_minor,campaign.currency)}</dd></div>
+            </>}
+            <div><dt>{t("Processing or under review")}</dt><dd className="font-semibold">{money(campaign.processing_minor,campaign.currency)}</dd></div>
+          </dl>
+          {campaign.accepts_contributions && <p className="text-xs text-slate-600">{t("Scheduled contributions are voluntary and do not count as money received.")}</p>}
           {campaign.deadline && <p className="text-sm">{t("Deadline: {date} EAT", undefined, {date:dateInDar(campaign.deadline)})}</p>}
           {campaign.status === 'draft' && <details><summary className="cursor-pointer font-semibold">{t("Edit campaign draft")}</summary><div className="pt-3">
             <TaskForm label="Save campaign draft" reset={false} onSubmit={data => save(`/api/campaigns/${campaign.id}`, campaignValues(data), 'Campaign updated.', 'PATCH')}><CampaignFields campaign={campaign}/></TaskForm>

@@ -6,7 +6,7 @@ use App\Domain\Audit\AuditRecorder;
 use App\Domain\Events\ModerateEvent;
 use App\Domain\Marketplace\MarketAccess;
 use App\Domain\Organizations\OrganizationAuthorization;
-use App\Models\Campaign;
+use App\Domain\Reporting\CampaignProgress;
 use App\Models\Event;
 use App\Models\Expense;
 use App\Models\Handover;
@@ -23,7 +23,7 @@ use Inertia\Response as InertiaResponse;
 
 class WorkspaceController extends Controller
 {
-    public function show(Request $request, Organization $organization, OrganizationAuthorization $authorization, MarketAccess $market): InertiaResponse
+    public function show(Request $request, Organization $organization, OrganizationAuthorization $authorization, MarketAccess $market, CampaignProgress $progress): InertiaResponse
     {
         $user = $this->authenticatedUser($request);
         $id = (int) $organization->id;
@@ -75,7 +75,7 @@ class WorkspaceController extends Controller
                 ->where('student_verifications.status', 'pending')->where('student_verifications.user_id', '!=', $user->id)
                 ->orderBy('student_verifications.id')->limit(50)
                 ->get(['student_verifications.id', 'student_verifications.student_number', 'users.name']) : [],
-            'campaigns' => $abilities['campaigns'] ? Campaign::query()->where('organization_id', $id)->latest()->limit(50)->get() : [],
+            'campaigns' => $abilities['campaigns'] ? $progress->forWorkspace($id) : [],
             'expenses' => $abilities['finance'] ? Expense::query()->where('organization_id', $id)->latest()->limit(30)->get() : [],
             'latePayments' => $abilities['finance'] && app()->environment(['local', 'testing']) && config('unipass.payment_mode') === 'sandbox'
                 ? DB::table('payment_intents as p')->where('p.organization_id', $id)->where('p.provider', 'sandbox')->where('p.status', 'review_required')
