@@ -34,6 +34,7 @@ use App\Models\UserNotification;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Inertia\Inertia;
@@ -357,10 +358,42 @@ class PlatformController extends Controller
 
     public function createCampaign(Request $request, ManageCampaigns $campaigns): JsonResponse
     {
-        abort_unless(Auth::check(), 401);
-        $data = $request->validate(['fee_type' => 'sometimes|in:general,welfare,medical,funeral', 'organization_id' => 'required|integer|min:1', 'title' => 'required|string|max:180', 'description' => 'nullable|string', 'target_minor' => 'nullable|integer|min:1', 'fixed_amount_minor' => 'nullable|integer|min:1', 'deadline' => 'nullable|date', 'allow_anonymous' => 'sometimes|boolean', 'currency' => 'sometimes|in:TZS']);
+        $data = $this->campaignInput($request, true);
 
-        return response()->json($campaigns->create((int) $data['organization_id'], (int) Auth::id(), $data), 201);
+        return response()->json($campaigns->create((int) $data['organization_id'], $this->authenticatedUser($request)->id, $data), 201);
+    }
+
+    public function updateCampaign(Request $request, Campaign $campaign, ManageCampaigns $campaigns): JsonResponse
+    {
+        return response()->json($campaigns->update($campaign, $this->authenticatedUser($request)->id, $this->campaignInput($request, false)));
+    }
+
+    /** @return array<string, mixed> */
+    private function campaignInput(Request $request, bool $create): array
+    {
+        $rules = [
+            'fee_type' => 'sometimes|in:general,welfare,medical,funeral',
+            'title' => ($create ? 'required' : 'sometimes|required').'|string|max:180',
+            'description' => 'nullable|string|max:2000',
+            'target_minor' => 'nullable|integer|min:1|max:10000000000',
+            'fixed_amount_minor' => 'nullable|integer|min:1|max:100000000',
+            'deadline' => 'nullable|date',
+            'allow_anonymous' => 'sometimes|boolean',
+        ];
+        if ($create) {
+            $rules['organization_id'] = 'required|integer|min:1';
+            $rules['currency'] = 'sometimes|in:TZS';
+        } else {
+            foreach (['organization_id', 'currency', 'status'] as $immutable) {
+                $rules[$immutable] = 'missing';
+            }
+        }
+        $data = $request->validate($rules);
+        if (isset($data['deadline'])) {
+            $data['deadline'] = Carbon::parse((string) $data['deadline'], 'Africa/Dar_es_Salaam')->utc();
+        }
+
+        return $data;
     }
 
     public function publishCampaign(Campaign $campaign, ManageCampaigns $campaigns): JsonResponse

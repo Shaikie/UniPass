@@ -70,7 +70,7 @@ final class ContributionScheduleController extends Controller
 
                 return response()->json(['id' => $prior->id]);
             }
-            abort_unless($campaign->status === 'published' && (! $campaign->deadline || ! now()->isAfter($campaign->deadline)), 409, 'The campaign is closed.');
+            abort_unless($campaign->status === 'published' && (! $campaign->deadline || ! now()->gte($campaign->deadline)), 409, __('The campaign is closed.'));
             $count = (int) $data['count'];
             $amount = (int) $data['amount_minor'];
             $monthly = $data['kind'] === 'monthly';
@@ -79,7 +79,7 @@ final class ContributionScheduleController extends Controller
             abort_if(! $monthly && $amount < $count, 422, 'Each installment must be at least one shilling.');
             $first = CarbonImmutable::today('Africa/Dar_es_Salaam');
             $due = fn (int $i) => $monthly ? $first->addMonthsNoOverflow($i) : $first->addWeeks($i);
-            abort_if($campaign->deadline && $due($count - 1)->gt($campaign->deadline), 422, 'The final due date must be before the campaign closes.');
+            abort_if($campaign->deadline && $due($count - 1)->gte($campaign->deadline), 422, __('The final due date must be before the campaign closes.'));
             $id = DB::table('contribution_schedules')->insertGetId([...$base,
                 'campaign_id' => $campaign->id, 'kind' => $data['kind'], 'currency' => $campaign->currency,
                 'request_fingerprint' => $fingerprint, 'sandbox_auto_limit_minor' => $limit, 'created_at' => now(), 'updated_at' => now(),

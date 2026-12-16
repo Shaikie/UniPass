@@ -45,6 +45,9 @@
   "Check the event dates.": "Kagua tarehe za tukio.",
   "A different staff administrator must review the event.": "Msimamizi mwingine lazima akague tukio.",
   "An ended event cannot be published.": "Tukio lililokwisha haliwezi kuchapishwa.",
+  "The campaign is closed.": "Kampeni imefungwa.",
+  "The final due date must be before the campaign closes.": "Tarehe ya malipo ya mwisho lazima iwe kabla ya kampeni kufungwa.",
+  "Only draft campaigns can be edited.": "Kampeni zilizo katika rasimu pekee zinaweza kuhaririwa.",
   "Only draft campaigns can be published.": "Kampeni zilizo katika rasimu pekee zinaweza kuchapishwa.",
   "Campaign deadline must be in the future.": "Tarehe ya mwisho ya kampeni lazima iwe ya baadaye.",
   "Only active campaigns can be closed.": "Kampeni zinazoendelea pekee zinaweza kufungwa."

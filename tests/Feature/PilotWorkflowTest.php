@@ -329,3 +329,31 @@ it('holds a released assigned seat and category inventory together for the next 
     $this->assertDatabaseHas('seat_holds', ['id' => $seatHold->id, 'status' => 'consumed']);
     $this->assertDatabaseHas('reservations', ['id' => $reservation->id, 'status' => 'consumed']);
 });
+
+it('audits campaign draft edits, uses an exclusive EAT deadline and freezes published terms', function () {
+    [$student, $organizer, , $org] = pilotSetup();
+    $this->travelTo(now()->startOfDay()->setDate(2027, 1, 2));
+    $id = $this->actingAs($organizer)->postJson('/api/campaigns', [
+        'organization_id' => $org, 'title' => 'Campaign draft', 'currency' => 'TZS',
+    ])->assertCreated()->json('id');
+
+    $this->actingAs($student)->patchJson("/api/campaigns/$id", ['title' => 'Unauthorized'])->assertForbidden();
+    $this->actingAs($organizer)->patchJson("/api/campaigns/$id", ['organization_id' => $org + 1])->assertUnprocessable();
+    $this->patchJson("/api/campaigns/$id", ['fixed_amount_minor' => 100000001])->assertUnprocessable();
+    $this->patchJson("/api/campaigns/$id", [
+        'title' => 'Books fund', 'fixed_amount_minor' => 1000, 'deadline' => '2027-01-03T00:00:00+03:00',
+        'allow_anonymous' => true,
+    ])->assertOk()->assertJsonPath('deadline', '2027-01-02T21:00:00.000000Z');
+    $this->assertDatabaseHas('audit_logs', ['entity_id' => $id, 'organization_id' => $org, 'action' => 'campaign.updated', 'actor_id' => $organizer->id]);
+    expect(collect($this->getJson('/api/campaigns')->assertOk()->json('data'))->pluck('id')->all())->not->toContain($id);
+    $this->postJson("/api/campaigns/$id/publish")->assertOk();
+    $this->patchJson("/api/campaigns/$id", ['title' => 'Do not edit'])->assertConflict();
+    expect(collect($this->getJson('/api/campaigns')->assertOk()->json('data'))->pluck('id')->all())->toContain($id);
+
+    $this->travelTo(now()->setTime(21, 0));
+    expect(collect($this->getJson('/api/campaigns')->assertOk()->json('data'))->pluck('id')->all())->not->toContain($id);
+    $this->actingAs($student)->postJson("/api/campaigns/$id/contribute", [
+        'amount_minor' => 1000,
+    ], ['Idempotency-Key' => 'books-closed-at-cutoff'])->assertConflict();
+    $this->actingAs($organizer)->postJson("/api/campaigns/$id/close")->assertOk()->assertJsonPath('status', 'closed');
+});

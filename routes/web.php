@@ -87,6 +87,7 @@ Route::post('/api/events/{event}/announcements', [EventOperationsController::cla
 Route::get('/api/events/{event}/announcements', [EventOperationsController::class, 'list'])->middleware('auth');
 Route::post('/api/events/{event}/publish', [PlatformController::class, 'publishEvent'])->middleware(['auth', 'throttle:checkout']);
 Route::post('/api/campaigns', [PlatformController::class, 'createCampaign'])->middleware(['auth', 'throttle:checkout']);
+Route::patch('/api/campaigns/{campaign}', [PlatformController::class, 'updateCampaign'])->middleware(['auth', 'throttle:checkout']);
 Route::post('/api/campaigns/{campaign}/publish', [PlatformController::class, 'publishCampaign'])->middleware(['auth', 'throttle:checkout']);
 Route::post('/api/campaigns/{campaign}/close', [PlatformController::class, 'closeCampaign'])->middleware(['auth', 'throttle:checkout']);
 

@@ -7,7 +7,7 @@ import { dateInDar, money, write } from '../http';
 
 type Tenant = { id:number; name:string; type?:string };
 type Event = { id:number; title:string; fee_type?:string; description?:string; venue?:string; status:string; starts_at?:string; ends_at?:string; visibility?:string; capacity?:number; event_seats_count?:number; attendance_certificates?:boolean; cover_available?:boolean; ticket_categories?:{id:number; name:string; sold:number; inventory:number; price_minor:number; currency:string; sales_start?:string; sales_end?:string}[] };
-type Campaign = { id:number; title:string; status:string };
+type Campaign = { id:number; title:string; status:string; fee_type:string; description:string|null; target_minor:number|null; fixed_amount_minor:number|null; deadline:string|null; allow_anonymous:boolean };
 type Expense = { id:number; description:string; status:string; created_by:number; amount_minor:number; currency:string };
 type Refund = { id: number; amount_minor: number; currency: string; payment_status?:string };
 type Entry = { id:number; name:string; direction:string; amount_minor:number; currency:string; description:string; posted_at:string };
@@ -23,6 +23,21 @@ async function save(url:string, data:Record<string,unknown>, result:string, meth
   await write(url, data, method);
   router.reload();
   return result;
+}
+
+function CampaignFields({campaign}: {campaign?:Campaign}) {
+  const {t} = useText();
+  return <>
+    <Input label="Campaign title" name="title" value={campaign?.title}/>
+    <label className="block text-sm font-medium">{t("Campaign type")}<select className={field} name="fee_type" defaultValue={campaign?.fee_type ?? 'general'}><option value="general">{t("General")}</option><option value="welfare">{t("Welfare (no platform fee)")}</option><option value="medical">{t("Medical (no platform fee)")}</option><option value="funeral">{t("Funeral (no platform fee)")}</option></select></label>
+    <label className="block text-sm font-medium">{t("Description")}<textarea className={field} name="description" maxLength={2000} defaultValue={campaign?.description ?? ''}/></label>
+    <div className="grid gap-3 sm:grid-cols-2"><Input label="Target (TZS)" name="target" type="number" min={1} required={false} value={campaign?.target_minor ?? undefined}/><Input label="Fixed donation (optional)" name="fixed" type="number" min={1} required={false} value={campaign?.fixed_amount_minor ?? undefined}/></div>
+    <Input label="Campaign deadline (EAT, optional)" name="deadline" type="datetime-local" required={false} value={toLocal(campaign?.deadline ?? undefined)}/>
+    <label className="flex items-center gap-2 text-sm"><input name="anonymous" type="checkbox" defaultChecked={campaign?.allow_anonymous ?? false}/> {t("Allow anonymous contributions")}</label>
+  </>;
+}
+function campaignValues(data:FormData) {
+  return {title:value(data,'title'), fee_type:value(data,'fee_type'), description:optional(data,'description'), target_minor:optional(data,'target'), fixed_amount_minor:optional(data,'fixed'), deadline:value(data,'deadline') ? cutoff(data,'deadline') : null, allow_anonymous:data.has('anonymous')};
 }
 
 function EventFields({event}: {event?:Event}) {
@@ -238,12 +253,13 @@ export default function Workspace({user, organization, marketplace, eventModerat
       </section>}
       {abilities.scan && <Scanner events={events.filter(event => ['published','registration_open','ongoing'].includes(event.status))}/>}
       {abilities.campaigns && <section className={panel}><h2 className="mb-4 text-xl font-bold">{t("Contribution campaigns")}</h2>
-        <TaskForm label="Create campaign draft" onSubmit={data => save('/api/campaigns', { organization_id:id,title:value(data,'title'),fee_type:value(data,'fee_type'),description:optional(data,'description'),target_minor:optional(data,'target'),fixed_amount_minor:optional(data,'fixed'),allow_anonymous:data.has('anonymous') }, 'Campaign drafted.')}>
-          <Input label="Campaign title" name="title"/><label className="block text-sm font-medium">{t("Campaign type")}<select className={field} name="fee_type"><option value="general">{t("General")}</option><option value="welfare">{t("Welfare (no platform fee)")}</option><option value="medical">{t("Medical (no platform fee)")}</option><option value="funeral">{t("Funeral (no platform fee)")}</option></select></label><Input label="Description" name="description" required={false}/><div className="grid gap-3 sm:grid-cols-2"><Input label="Target (TZS)" name="target" type="number" min={1} required={false}/><Input label="Fixed donation (optional)" name="fixed" type="number" min={1} required={false}/></div>
-          <label className="flex items-center gap-2 text-sm"><input name="anonymous" type="checkbox"/> {t("Allow anonymous contributions")}</label>
-        </TaskForm>
-        <div className="mt-4 space-y-3">{campaigns.map(campaign => <div key={campaign.id} className="rounded-lg border border-slate-200 p-3"><p className="mb-2 font-medium">{campaign.title} · {status(campaign.status)}</p>
-          {['draft','published'].includes(campaign.status) && <TaskForm label={campaign.status === 'draft' ? 'Publish campaign' : 'Close campaign'} onSubmit={() => save(`/api/campaigns/${campaign.id}/${campaign.status === 'draft' ? 'publish' : 'close'}`, {}, 'Campaign updated.')}/>}</div>)}</div>
+        <TaskForm label="Create campaign draft" onSubmit={data => save('/api/campaigns', {...campaignValues(data), organization_id:id}, 'Campaign drafted.')}><CampaignFields/></TaskForm>
+        <div className="mt-4 space-y-3">{campaigns.map(campaign => <div key={campaign.id} className="space-y-3 rounded-lg border border-slate-200 p-3"><p className="font-medium">{campaign.title} · {status(campaign.status)}</p>
+          {campaign.deadline && <p className="text-sm">{t("Deadline: {date} EAT", undefined, {date:dateInDar(campaign.deadline)})}</p>}
+          {campaign.status === 'draft' && <details><summary className="cursor-pointer font-semibold">{t("Edit campaign draft")}</summary><div className="pt-3">
+            <TaskForm label="Save campaign draft" reset={false} onSubmit={data => save(`/api/campaigns/${campaign.id}`, campaignValues(data), 'Campaign updated.', 'PATCH')}><CampaignFields campaign={campaign}/></TaskForm>
+          </div></details>}
+          {['draft','published','active'].includes(campaign.status) && <TaskForm label={campaign.status === 'draft' ? 'Publish campaign' : 'Close campaign'} onSubmit={() => save(`/api/campaigns/${campaign.id}/${campaign.status === 'draft' ? 'publish' : 'close'}`, {}, 'Campaign updated.')}/>}</div>)}</div>
       </section>}
       {eventReviews.length > 0 && <section className={panel}><h2 className="text-xl font-bold">{t("Events awaiting approval")}</h2>
         {eventReviews.map(event => <details key={event.id} className="mb-3"><summary>{event.title}</summary>

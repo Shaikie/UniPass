@@ -33,7 +33,7 @@ final class MakeContribution
                 return $contribution;
             }
             abort_if($anonymous && ! $campaign->allow_anonymous, 422, 'This campaign does not accept anonymous contributions.');
-            if ($campaign->status !== 'published' || ($campaign->deadline && now()->isAfter($campaign->deadline))) {
+            if ($campaign->status !== 'published' || ($campaign->deadline && now()->gte($campaign->deadline))) {
                 abort(409, 'This campaign is not accepting contributions.');
             }
             if ($campaign->fixed_amount_minor !== null && $campaign->fixed_amount_minor !== $amountMinor) {

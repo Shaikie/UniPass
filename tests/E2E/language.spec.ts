@@ -135,3 +135,26 @@ test('an organizer can create a draft and see duplicate-link errors in Kiswahili
   await form.getByRole('button',{name:'Unda rasimu'}).click();
   await expect(form.getByRole('alert')).toHaveText('Jina hilo fupi la kiungo cha tukio tayari linatumika.');
 });
+
+test('an organizer can edit and publish a campaign with an EAT deadline in Kiswahili', async ({page}) => {
+  await page.goto('/login');
+  await page.getByLabel('Email').fill('organizer@unipass.test');
+  await page.getByLabel('Password').fill('ChangeMe123!');
+  await page.getByRole('button',{name:'Sign in',exact:true}).click();
+  await page.getByRole('link',{name:'CoICT',exact:true}).click();
+  await page.getByLabel('Language',{exact:true}).selectOption('sw');
+  const title = 'Campaign browser ' + Date.now();
+  const deadline = new Date(Date.now() + 3 * 86_400_000 + 10_800_000).toISOString().slice(0,16);
+  const create = page.locator('form').filter({has:page.getByRole('button',{name:'Unda rasimu ya kampeni',exact:true})});
+  await create.getByLabel('Jina la kampeni').fill(title);
+  await create.getByLabel(/Mwisho wa kampeni/).fill(deadline);
+  await create.getByRole('button',{name:'Unda rasimu ya kampeni'}).click();
+  const card = page.locator('div.rounded-lg').filter({has:page.getByText(title+' · Rasimu',{exact:true})});
+  await card.getByText('Hariri rasimu ya kampeni',{exact:true}).click();
+  await expect(card.getByLabel(/Mwisho wa kampeni/)).toHaveValue(deadline);
+  await card.getByLabel('Jina la kampeni').fill(title+' updated');
+  await card.getByRole('button',{name:'Hifadhi rasimu ya kampeni'}).click();
+  const edited = page.locator('div.rounded-lg').filter({has:page.getByText(title+' updated · Rasimu',{exact:true})});
+  await edited.getByRole('button',{name:'Chapisha kampeni'}).click();
+  await expect(page.getByText(title+' updated · Imechapishwa',{exact:true})).toBeVisible();
+});
