@@ -16,7 +16,7 @@ final class ManageEvents
     public function create(int $organizationId, int $userId, array $data): Event
     {
         $this->assertMember($organizationId, $userId);
-        abort_if(Event::query()->where('organization_id', $organizationId)->where('slug', $data['slug'])->exists(), 422, 'That event URL name is already in use.');
+        abort_if(Event::query()->where('organization_id', $organizationId)->where('slug', $data['slug'])->exists(), 422, __('That event URL name is already in use.'));
         $event = Event::create(array_merge($data, ['organization_id' => $organizationId, 'status' => 'draft']));
         $this->audit->record('event.created', Event::class, $event->id, null, $event->toArray(), (int) $event->organization_id);
 
@@ -32,12 +32,12 @@ final class ManageEvents
             $event = Event::query()->whereKey($event->id)->lockForUpdate()->firstOrFail();
             if (in_array($event->status, ['pending_approval', 'completed', 'cancelled'], true)
                 || ($event->status !== 'draft' && ModerateEvent::required((int) $event->organization_id))) {
-                abort(409, 'Events under review, approved, or closed cannot be edited.');
+                abort(409, __('Events under review, approved, or closed cannot be edited.'));
             }
             $start = isset($data['starts_at']) ? Carbon::parse($data['starts_at']) : $event->starts_at;
             $end = isset($data['ends_at']) ? Carbon::parse($data['ends_at']) : $event->ends_at;
-            abort_if($end <= $start, 422, 'Event end must be after start.');
-            abort_if(isset($data['capacity']) && $event->ticketCategories()->sum('inventory') > (int) $data['capacity'], 422, 'Capacity cannot be less than the allocated ticket inventory.');
+            abort_if($end <= $start, 422, __('Event end must be after start.'));
+            abort_if(isset($data['capacity']) && $event->ticketCategories()->sum('inventory') > (int) $data['capacity'], 422, __('Capacity cannot be less than the allocated ticket inventory.'));
             $before = $event->toArray();
             $event->update($data);
             $event->refresh();
@@ -53,8 +53,8 @@ final class ManageEvents
 
         return DB::transaction(function () use ($event, $userId) {
             $event = Event::query()->whereKey($event->id)->lockForUpdate()->firstOrFail();
-            abort_unless($event->status === 'draft', 409, 'Only draft events can be submitted.');
-            abort_unless($event->ends_at > $event->starts_at && $event->ends_at->isFuture(), 422, 'Check the event dates.');
+            abort_unless($event->status === 'draft', 409, __('Only draft events can be submitted.'));
+            abort_unless($event->ends_at > $event->starts_at && $event->ends_at->isFuture(), 422, __('Check the event dates.'));
             $status = ModerateEvent::required((int) $event->organization_id) ? 'pending_approval' : 'published';
             $event->update(['status' => $status]);
             if ($status === 'pending_approval') {

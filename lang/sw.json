@@ -32,5 +32,20 @@
   "This handover cannot be changed now.": "Makabidhiano haya hayawezi kubadilishwa sasa.",
   "The position holder changed.": "Mwenye nafasi amebadilika.",
   "Select a current term for this organization.": "Chagua muhula wa sasa wa jumuiya hii.",
-  "Choose an active, verified member of this organization.": "Chagua mwanachama hai aliyethibitishwa katika jumuiya hii."
+  "Choose an active, verified member of this organization.": "Chagua mwanachama hai aliyethibitishwa katika jumuiya hii.",
+  "Unknown event transition.": "Hatua hii ya tukio haitambuliki.",
+  "This transition is unavailable for the current event status or dates.": "Hatua hii haiwezekani kwa hali au tarehe za sasa za tukio.",
+  "Resolve all open or paid orders before postponing or cancelling.": "Shughulikia oda zote zilizo wazi au zilizolipiwa kabla ya kuahirisha au kughairi.",
+  "Choose new start and end dates.": "Chagua tarehe mpya ya mwanzo na ya mwisho.",
+  "That event URL name is already in use.": "Jina hilo fupi la kiungo cha tukio tayari linatumika.",
+  "Events under review, approved, or closed cannot be edited.": "Matukio yanayokaguliwa, yaliyoidhinishwa au yaliyofungwa hayawezi kuhaririwa.",
+  "Event end must be after start.": "Muda wa mwisho wa tukio lazima uwe baada ya muda wa mwanzo.",
+  "Capacity cannot be less than the allocated ticket inventory.": "Uwezo hauwezi kuwa mdogo kuliko idadi ya tiketi zilizotengwa.",
+  "Only draft events can be submitted.": "Matukio yaliyo katika rasimu pekee yanaweza kuwasilishwa.",
+  "Check the event dates.": "Kagua tarehe za tukio.",
+  "A different staff administrator must review the event.": "Msimamizi mwingine lazima akague tukio.",
+  "An ended event cannot be published.": "Tukio lililokwisha haliwezi kuchapishwa.",
+  "Only draft campaigns can be published.": "Kampeni zilizo katika rasimu pekee zinaweza kuchapishwa.",
+  "Campaign deadline must be in the future.": "Tarehe ya mwisho ya kampeni lazima iwe ya baadaye.",
+  "Only active campaigns can be closed.": "Kampeni zinazoendelea pekee zinaweza kufungwa."
 }

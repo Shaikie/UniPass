@@ -109,3 +109,29 @@ test('Kiswahili covers institution onboarding and contribution schedules', async
   await expect(page.getByRole('heading',{name:'Ratiba zangu za michango'})).toBeVisible();
   await expect(page.getByText(/Ratiba hazikati pesa halisi/)).toBeVisible();
 });
+
+test('an organizer can create a draft and see duplicate-link errors in Kiswahili', async ({page}) => {
+  await page.goto('/login');
+  await page.getByLabel('Email').fill('organizer@unipass.test');
+  await page.getByLabel('Password').fill('ChangeMe123!');
+  await page.getByRole('button',{name:'Sign in',exact:true}).click();
+  await page.getByRole('link',{name:'CoICT',exact:true}).click();
+  await page.getByLabel('Language',{exact:true}).selectOption('sw');
+  await page.getByText('Unda tukio',{exact:true}).click();
+  const form = page.locator('form').filter({has:page.getByRole('button',{name:'Unda rasimu',exact:true})});
+  const local = (days:number) => new Date(Date.now() + days * 86_400_000 + 10_800_000).toISOString().slice(0,16);
+  const slug = 'sw-organizer-draft-' + Date.now();
+  const fill = async () => {
+    await form.getByLabel('Jina la tukio',{exact:true}).fill('Organizer language fixture');
+    await form.getByLabel('Mwanzo (saa za Dar es Salaam)',{exact:true}).fill(local(3));
+    await form.getByLabel('Mwisho (saa za Dar es Salaam)',{exact:true}).fill(local(4));
+    await form.getByLabel(/Jina fupi la kiungo/).fill(slug);
+  };
+  await fill();
+  await form.getByRole('button',{name:'Unda rasimu'}).click();
+  await expect(form.getByRole('status')).toHaveText('Rasimu imeundwa.');
+  await expect(page.getByText(/Organizer language fixture.*Rasimu/)).toBeVisible();
+  await fill();
+  await form.getByRole('button',{name:'Unda rasimu'}).click();
+  await expect(form.getByRole('alert')).toHaveText('Jina hilo fupi la kiungo cha tukio tayari linatumika.');
+});

@@ -24,10 +24,10 @@ final class ManageCampaigns
     {
         $this->assertMember($campaign->organization_id, $userId);
         if ($campaign->status !== 'draft') {
-            abort(409, 'Only draft campaigns can be published.');
+            abort(409, __('Only draft campaigns can be published.'));
         }
         if ($campaign->deadline && $campaign->deadline->isPast()) {
-            abort(422, 'Campaign deadline must be in the future.');
+            abort(422, __('Campaign deadline must be in the future.'));
         }
         $campaign->update(['status' => 'published']);
         $this->audit->record('campaign.published', Campaign::class, $campaign->id, ['status' => 'draft'], ['status' => 'published'], (int) $campaign->organization_id);
@@ -39,7 +39,7 @@ final class ManageCampaigns
     {
         $this->assertMember($campaign->organization_id, $userId);
         if (! in_array($campaign->status, ['published', 'active'], true)) {
-            abort(409, 'Only active campaigns can be closed.');
+            abort(409, __('Only active campaigns can be closed.'));
         }
         $before = $campaign->status;
         $campaign->update(['status' => 'closed']);

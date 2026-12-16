@@ -26,7 +26,7 @@ final class TransitionEvent
                 'cancel' => ['status' => 'cancelled'],
                 'postpone' => ['status' => 'postponed'],
                 'reschedule' => $this->reschedule($input['starts_at'] ?? null, $input['ends_at'] ?? null),
-                default => abort(422, 'Unknown event transition.'),
+                default => abort(422, __('Unknown event transition.')),
             };
             $allowed = match ($input['action']) {
                 'close_registration' => in_array($before, ['published', 'registration_open', 'ongoing'], true),
@@ -34,11 +34,11 @@ final class TransitionEvent
                 'cancel', 'postpone' => in_array($before, ['draft', 'published', 'registration_open', 'closed'], true) && $event->starts_at->isFuture(),
                 'reschedule' => $before === 'postponed',
             };
-            abort_unless($allowed, 409, 'This transition is unavailable for the current event status or dates.');
+            abort_unless($allowed, 409, __('This transition is unavailable for the current event status or dates.'));
             if (in_array($input['action'], ['cancel', 'postpone'], true)) {
                 $orders = DB::table('orders')->where(['organization_id' => $event->organization_id, 'event_id' => $event->id])
                     ->whereNotIn('status', ['expired', 'failed', 'refunded', 'compensated'])->lockForUpdate()->first();
-                abort_if($orders !== null, 409, 'Resolve all open or paid orders before postponing or cancelling.');
+                abort_if($orders !== null, 409, __('Resolve all open or paid orders before postponing or cancelling.'));
                 DB::table('reservations')->where(['organization_id' => $event->organization_id, 'event_id' => $event->id, 'status' => 'held'])
                     ->update(['status' => 'expired', 'updated_at' => now()]);
                 DB::table('seat_holds')->where(['event_id' => $event->id, 'status' => 'held'])
@@ -56,7 +56,7 @@ final class TransitionEvent
     private function reschedule(?string $startsAt, ?string $endsAt): array
     {
         if ($startsAt === null || $endsAt === null) {
-            abort(422, 'Choose new start and end dates.');
+            abort(422, __('Choose new start and end dates.'));
         }
 
         return ['status' => 'draft', 'starts_at' => Carbon::parse($startsAt), 'ends_at' => Carbon::parse($endsAt)];
