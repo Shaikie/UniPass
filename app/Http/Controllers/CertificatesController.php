@@ -4,41 +4,44 @@ namespace App\Http\Controllers;
 
 use App\Domain\Attendance\ManageCertificates;
 use App\Models\Event;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Symfony\Component\HttpFoundation\Response;
 
 class CertificatesController extends Controller
 {
-    public function close(Request $request, Event $event, ManageCertificates $service)
+    public function close(Request $request, Event $event, ManageCertificates $service): JsonResponse
     {
         $fields = $request->validate(['certificates' => 'required|boolean']);
 
-        return response()->json($service->closeEvent($event, (int) $request->user()->id, $fields['certificates']));
+        return response()->json($service->closeEvent($event, (int) $this->authenticatedUser($request)->id, $fields['certificates']));
     }
 
-    public function issue(Request $request, Event $event, ManageCertificates $service)
+    public function issue(Request $request, Event $event, ManageCertificates $service): RedirectResponse
     {
-        $certificate = $service->issue($event, $request->user());
+        $certificate = $service->issue($event, $this->authenticatedUser($request));
 
         return redirect()->route('certificate.print', ['code' => $certificate->public_code]);
     }
 
-    public function print(Request $request, string $code)
+    public function print(Request $request, string $code): Response
     {
         $certificate = DB::table('attendance_certificates')->where('public_code', $code)
-            ->where('user_id', $request->user()->id)->whereNull('revoked_at')->first();
-        abort_unless($certificate, 404);
+            ->where('user_id', $this->authenticatedUser($request)->id)->whereNull('revoked_at')->first();
+        abort_unless($certificate !== null, 404);
 
         return response()->view('certificate', compact('certificate'))->header('Cache-Control', 'private, no-store')->header('Referrer-Policy', 'no-referrer');
     }
 
-    public function verify(string $code)
+    public function verify(string $code): JsonResponse
     {
         $certificate = DB::table('attendance_certificates as c')->join('organizations as o', 'o.id', '=', 'c.organization_id')
             ->join('events as e', fn ($join) => $join->on('e.id', '=', 'c.event_id')->on('e.organization_id', '=', 'c.organization_id'))
             ->where('c.public_code', $code)->whereNull('c.revoked_at')->where('o.status', 'active')
             ->where('e.status', 'completed')->first(['e.visibility', 'c.event_title', 'c.issuer_name', 'c.issued_at']);
-        abort_unless($certificate, 404);
+        abort_unless($certificate !== null, 404);
         $public = $certificate->visibility === 'public';
 
         return response()->json([
@@ -49,9 +52,9 @@ class CertificatesController extends Controller
         ])->header('Cache-Control', 'no-store')->header('Referrer-Policy', 'no-referrer');
     }
 
-    public function revoke(Request $request, Event $event, string $code, ManageCertificates $service)
+    public function revoke(Request $request, Event $event, string $code, ManageCertificates $service): Response
     {
-        $service->revoke($event, $code, (int) $request->user()->id);
+        $service->revoke($event, $code, (int) $this->authenticatedUser($request)->id);
 
         return response()->noContent();
     }

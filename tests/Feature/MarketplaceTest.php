@@ -41,7 +41,7 @@ it('allows moderated tenant listings and stock-safe pickup holds without collect
     $this->actingAs($moderator)->postJson("$other/moderate/vendor/$vendorId", ['decision' => 'approved'])->assertNotFound();
     $this->postJson("$base/moderate/vendor/$vendorId", ['decision' => 'approved'])->assertNoContent();
     $offer = $this->actingAs($vendor)->postJson("$base/offers", ['name' => 'Club shirt', 'description' => 'At the campus stand', 'unit_price' => 10000, 'stock' => 1])->assertCreated()->json('id');
-    $this->actingAs($buyer)->withoutVite()->get($base)->assertInertia(fn (AssertableInertia $page) => $page->component('Marketplace')->has('catalog.data', 0));
+    $this->actingAs($buyer)->withoutVite()->get($base)->assertHeader('Cache-Control', 'no-store, private')->assertInertia(fn (AssertableInertia $page) => $page->component('Marketplace')->has('catalog.data', 0));
     $this->actingAs($moderator)->postJson("$base/moderate/offer/$offer", ['decision' => 'approved'])->assertNoContent();
     $key = ['Idempotency-Key' => 'marketplace-request-1'];
     $new = ['Idempotency-Key' => 'marketplace-request-2'];

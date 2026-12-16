@@ -3,24 +3,27 @@
 namespace App\Http\Controllers;
 
 use App\Domain\Privacy\AccountErasure;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Inertia\Inertia;
+use Inertia\Response as InertiaResponse;
+use Symfony\Component\HttpFoundation\StreamedResponse;
 
-final class AccountPrivacyController
+final class AccountPrivacyController extends Controller
 {
-    public function show(Request $request)
+    public function show(Request $request): InertiaResponse
     {
-        $user = $request->user();
+        $user = $this->authenticatedUser($request);
         $entry = DB::table('account_erasure_requests')->where('user_id', $user->id)->latest('id')->first(['id', 'status', 'created_at', 'reviewed_at']);
 
         return Inertia::render('AccountPrivacy', ['user' => $user->only('name'), 'entry' => $entry]);
     }
 
-    public function export(Request $request)
+    public function export(Request $request): StreamedResponse
     {
         $request->validate(['password' => 'required|string|current_password']);
-        $user = $request->user();
+        $user = $this->authenticatedUser($request);
         $profile = $user->only(['name', 'email', 'email_verified_at', 'created_at']);
         $id = (int) $user->id;
         $sections = [
@@ -49,17 +52,17 @@ final class AccountPrivacyController
         }, 'unipass-account-data.json', ['Content-Type' => 'application/json; charset=utf-8', 'Cache-Control' => 'private, no-store']);
     }
 
-    public function requestErasure(Request $request, AccountErasure $erasure)
+    public function requestErasure(Request $request, AccountErasure $erasure): JsonResponse
     {
         $request->validate(['password' => 'required|string|current_password']);
 
-        return response()->json($erasure->request((int) $request->user()->id), 201);
+        return response()->json($erasure->request((int) $this->authenticatedUser($request)->id), 201);
     }
 
-    public function withdraw(Request $request, int $entry, AccountErasure $erasure)
+    public function withdraw(Request $request, int $entry, AccountErasure $erasure): JsonResponse
     {
         $request->validate(['password' => 'required|string|current_password']);
-        abort_unless($erasure->withdraw((int) $request->user()->id, $entry), 404);
+        abort_unless($erasure->withdraw((int) $this->authenticatedUser($request)->id, $entry), 404);
 
         return response()->json(['status' => 'withdrawn']);
     }

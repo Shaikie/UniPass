@@ -32,3 +32,18 @@ parameters:
         - app/Http/Controllers/EventLifecycleController.php
         - app/Http/Middleware/SetRequestLocale.php
         - app/Http/Controllers/SandboxSettlementController.php
+        - app/Http/Controllers/CertificatesController.php
+        - app/Http/Controllers/FormalLeadershipController.php
+        - app/Http/Controllers/InstitutionAccessController.php
+        - app/Http/Controllers/MarketplaceController.php
+        - app/Http/Controllers/OfflineCheckinController.php
+        - app/Http/Controllers/PartnerEventsController.php
+        - app/Http/Controllers/PaymentReceiptController.php
+        - app/Http/Controllers/SandboxWebhookController.php
+        - app/Http/Controllers/TicketPromotionController.php
+        - app/Http/Controllers/TicketTransferController.php
+        - app/Http/Controllers/TicketWaitlistController.php
+        - app/Http/Controllers/AccountAccessController.php
+        - app/Http/Controllers/AccountPrivacyController.php
+        - app/Http/Controllers/RevenueAnalyticsController.php
+        - app/Models/TicketCategory.php

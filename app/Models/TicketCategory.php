@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 class TicketCategory extends Model
 {
@@ -10,7 +11,8 @@ class TicketCategory extends Model
 
     protected $casts = ['price_minor' => 'integer', 'inventory' => 'integer', 'sold' => 'integer', 'per_order_limit' => 'integer', 'sales_start' => 'datetime', 'sales_end' => 'datetime', 'active' => 'boolean'];
 
-    public function event()
+    /** @return BelongsTo<Event, $this> */
+    public function event(): BelongsTo
     {
         return $this->belongsTo(Event::class);
     }

@@ -5,11 +5,12 @@ namespace App\Http\Controllers;
 use App\Domain\Partners\PartnerKeys;
 use App\Models\Event;
 use App\Models\Organization;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
 class PartnerEventsController extends Controller
 {
-    public function __invoke(Request $request, Organization $organization, PartnerKeys $keys)
+    public function __invoke(Request $request, Organization $organization, PartnerKeys $keys): JsonResponse
     {
         if (! $keys->matches($request->bearerToken(), (int) $organization->id)) {
             return response()->json(['message' => 'A valid partner key for this organization is required.'], 401)
@@ -25,7 +26,7 @@ class PartnerEventsController extends Controller
 
         return response()->json([
             'organization' => $organization->slug, 'data' => $page,
-            'next_after' => $events->count() > $limit ? $page->last()->id : null,
+            'next_after' => $events->count() > $limit ? $page->last()?->id : null,
         ])->header('Cache-Control', 'no-store');
     }
 }

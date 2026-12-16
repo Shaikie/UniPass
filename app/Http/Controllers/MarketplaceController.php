@@ -8,17 +8,19 @@ use App\Domain\Marketplace\PayMarketReservation;
 use App\Domain\Marketplace\RefundMarketPayment;
 use App\Domain\Organizations\OrganizationAuthorization;
 use App\Models\Organization;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Inertia\Inertia;
+use Symfony\Component\HttpFoundation\Response;
 
 class MarketplaceController extends Controller
 {
     public function __construct(private readonly MarketAccess $access, private readonly ManageMarketplace $market) {}
 
-    public function show(Request $request, Organization $organization, OrganizationAuthorization $roles)
+    public function show(Request $request, Organization $organization, OrganizationAuthorization $roles): Response
     {
-        $user = $request->user();
+        $user = $this->authenticatedUser($request);
         $canBrowse = $this->access->canBrowse($organization, $user);
         $moderator = $this->access->canModerate($organization, $user);
         $org = $organization->id;
@@ -57,7 +59,7 @@ class MarketplaceController extends Controller
             return $item;
         });
 
-        return Inertia::render('Marketplace', [
+        $response = Inertia::render('Marketplace', [
             'user' => $user->only(['id', 'name']),
             'organization' => $organization->only(['id', 'name']),
             'enabled' => $canBrowse,
@@ -83,17 +85,20 @@ class MarketplaceController extends Controller
                 ->where('user_id', '!=', $user->id)->oldest()->limit(50)->get(['id', 'name']) : [],
             'pendingOffers' => $moderator ? (clone $offers)->where('p.status', 'pending')->where('v.user_id', '!=', $user->id)
                 ->orderBy('p.id')->limit(50)->get(['p.id', 'p.name', 'p.description', 'p.unit_price', 'p.currency', 'v.name as vendor_name']) : [],
-        ])->toResponse($request)->header('Cache-Control', 'private, no-store');
+        ])->toResponse($request);
+        $response->headers->set('Cache-Control', 'private, no-store');
+
+        return $response;
     }
 
-    public function apply(Request $request, Organization $organization)
+    public function apply(Request $request, Organization $organization): JsonResponse
     {
         $data = $request->validate(['name' => 'required|string|max:120']);
 
-        return response()->json(['id' => $this->market->applyVendor($organization, $request->user(), $data['name'])], 201);
+        return response()->json(['id' => $this->market->applyVendor($organization, $this->authenticatedUser($request), $data['name'])], 201);
     }
 
-    public function submit(Request $request, Organization $organization)
+    public function submit(Request $request, Organization $organization): JsonResponse
     {
         $data = $request->validate([
             'name' => 'required|string|max:120', 'description' => 'required|string|max:700',
@@ -101,23 +106,23 @@ class MarketplaceController extends Controller
             'event_id' => 'nullable|integer|min:1',
         ]);
 
-        return response()->json(['id' => $this->market->submitOffer($organization, $request->user(), $data)], 201);
+        return response()->json(['id' => $this->market->submitOffer($organization, $this->authenticatedUser($request), $data)], 201);
     }
 
-    public function moderate(Request $request, Organization $organization, string $target, int $id)
+    public function moderate(Request $request, Organization $organization, string $target, int $id): Response
     {
         $data = $request->validate(['decision' => 'required|in:approved,rejected']);
-        $this->market->moderate($organization, $request->user(), $target, $id, $data['decision'] === 'approved');
+        $this->market->moderate($organization, $this->authenticatedUser($request), $target, $id, $data['decision'] === 'approved');
 
         return response()->noContent();
     }
 
-    public function reserve(Request $request, Organization $organization, int $offer)
+    public function reserve(Request $request, Organization $organization, int $offer): JsonResponse
     {
         $data = $request->validate(['quantity' => 'required|integer|min:1|max:10']);
         $key = $request->header('Idempotency-Key');
         abort_unless(is_string($key) && preg_match('/^[a-zA-Z0-9_-]{12,100}$/D', $key), 422, __('Idempotency-Key is required.'));
-        $result = $this->market->reserve($organization, $request->user(), $offer, (int) $data['quantity'], $key);
+        $result = $this->market->reserve($organization, $this->authenticatedUser($request), $offer, (int) $data['quantity'], $key);
 
         return response()->json([
             'code' => $result->public_code, 'quantity' => $result->quantity,
@@ -126,31 +131,31 @@ class MarketplaceController extends Controller
         ], 201);
     }
 
-    public function checkout(Request $request, Organization $organization, string $code, PayMarketReservation $pay)
+    public function checkout(Request $request, Organization $organization, string $code, PayMarketReservation $pay): JsonResponse
     {
         $data = $request->validate(['expected_total_minor' => 'required|integer|min:1|max:100000000']);
         $key = $request->header('Idempotency-Key');
         abort_unless(is_string($key) && preg_match('/^[a-zA-Z0-9_-]{12,100}$/D', $key), 422, __('Idempotency-Key is required.'));
 
-        return response()->json($pay->execute($organization, $request->user(), $code, (int) $data['expected_total_minor'], $key));
+        return response()->json($pay->execute($organization, $this->authenticatedUser($request), $code, (int) $data['expected_total_minor'], $key));
     }
 
-    public function requestRefund(Request $request, Organization $organization, string $code, RefundMarketPayment $refund)
+    public function requestRefund(Request $request, Organization $organization, string $code, RefundMarketPayment $refund): JsonResponse
     {
-        return response()->json($refund->request($organization, $request->user(), $code), 201);
+        return response()->json($refund->request($organization, $this->authenticatedUser($request), $code), 201);
     }
 
-    public function decideRefund(Request $request, Organization $organization, int $id, RefundMarketPayment $refund)
+    public function decideRefund(Request $request, Organization $organization, int $id, RefundMarketPayment $refund): JsonResponse
     {
         $values = $request->validate(['decision' => 'required|in:approved,rejected']);
 
-        return response()->json($refund->decide($organization, $request->user(), $id, $values['decision'] === 'approved'));
+        return response()->json($refund->decide($organization, $this->authenticatedUser($request), $id, $values['decision'] === 'approved'));
     }
 
-    public function updateReservation(Request $request, Organization $organization, string $code)
+    public function updateReservation(Request $request, Organization $organization, string $code): Response
     {
         $data = $request->validate(['action' => 'required|in:fulfill,cancel']);
-        $this->market->transition($organization, $request->user(), $code, $data['action'] === 'fulfill');
+        $this->market->transition($organization, $this->authenticatedUser($request), $code, $data['action'] === 'fulfill');
 
         return response()->noContent();
     }

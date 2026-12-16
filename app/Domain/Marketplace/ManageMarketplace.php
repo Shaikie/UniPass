@@ -75,7 +75,7 @@ final class ManageMarketplace
         }, 3);
     }
 
-    public function reserve(Organization $org, User $user, int $offerId, int $quantity, string $requestKey): object
+    public function reserve(Organization $org, User $user, int $offerId, int $quantity, string $requestKey): \stdClass
     {
         abort_unless($this->access->canBrowse($org, $user), 403);
 

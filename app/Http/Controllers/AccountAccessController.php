@@ -6,20 +6,22 @@ use App\Domain\Notifications\EssentialNotices;
 use App\Models\User;
 use Illuminate\Auth\Events\PasswordReset;
 use Illuminate\Foundation\Auth\EmailVerificationRequest;
+use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Password;
 use Illuminate\Support\Str;
 use Inertia\Inertia;
+use Inertia\Response as InertiaResponse;
 
 class AccountAccessController extends Controller
 {
-    public function forgot()
+    public function forgot(): InertiaResponse
     {
         return Inertia::render('AccountAccess', ['mode' => 'forgot', 'status' => session('access_status')]);
     }
 
-    public function sendReset(Request $request)
+    public function sendReset(Request $request): RedirectResponse
     {
         $data = $request->validate(['email' => 'required|email|max:255']);
         Password::sendResetLink($data);
@@ -27,12 +29,12 @@ class AccountAccessController extends Controller
         return back()->with('access_status', 'If an account uses that email, a reset link will be sent.');
     }
 
-    public function reset(Request $request, string $token)
+    public function reset(Request $request, string $token): InertiaResponse
     {
         return Inertia::render('AccountAccess', ['mode' => 'reset', 'token' => $token, 'email' => $request->query('email', '')]);
     }
 
-    public function savePassword(Request $request)
+    public function savePassword(Request $request): RedirectResponse
     {
         $data = $request->validate(['email' => 'required|email', 'token' => 'required|string', 'password' => 'required|string|min:12|max:72|confirmed']);
         $status = Password::reset($data, function (User $user, string $password) {
@@ -50,21 +52,22 @@ class AccountAccessController extends Controller
         return $status === Password::PASSWORD_RESET ? redirect()->route('login') : back()->withErrors(['email' => 'The link is invalid or has expired. Request a new one.']);
     }
 
-    public function verification()
+    public function verification(): InertiaResponse
     {
         return Inertia::render('AccountAccess', ['mode' => 'verify', 'status' => session('access_status')]);
     }
 
-    public function sendVerification(Request $request)
+    public function sendVerification(Request $request): RedirectResponse
     {
-        if (! $request->user()->hasVerifiedEmail()) {
-            $request->user()->sendEmailVerificationNotification();
+        $user = $this->authenticatedUser($request);
+        if (! $user->hasVerifiedEmail()) {
+            $user->sendEmailVerificationNotification();
         }
 
         return back()->with('access_status', 'If your address is not verified, a verification link will be sent.');
     }
 
-    public function verify(EmailVerificationRequest $request)
+    public function verify(EmailVerificationRequest $request): RedirectResponse
     {
         $request->fulfill();
 

@@ -5,16 +5,18 @@ namespace App\Http\Controllers;
 use App\Domain\Handover\FormalLeadership;
 use App\Domain\Organizations\OrganizationAuthorization;
 use App\Models\Organization;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Inertia\Inertia;
+use Inertia\Response as InertiaResponse;
 
 final class FormalLeadershipController extends Controller
 {
-    public function show(Request $request, Organization $organization, OrganizationAuthorization $authorization)
+    public function show(Request $request, Organization $organization, OrganizationAuthorization $authorization): InertiaResponse
     {
         $org = (int) $organization->id;
-        $user = $request->user();
+        $user = $this->authenticatedUser($request);
         abort_unless($organization->status === 'active' && DB::table('memberships')->where(['organization_id' => $org, 'user_id' => $user->id, 'status' => 'active'])->exists(), 403);
         $admin = $authorization->forOrganization($org, $user->id, 'staff.manage');
         $manage = $authorization->forOrganization($org, $user->id, 'handovers.manage');
@@ -36,28 +38,28 @@ final class FormalLeadershipController extends Controller
         ]);
     }
 
-    public function position(Request $request, Organization $organization, FormalLeadership $action)
+    public function position(Request $request, Organization $organization, FormalLeadership $action): JsonResponse
     {
         $data = $request->validate(['term_id' => 'required|integer|min:1', 'holder_id' => 'required|integer|min:1', 'name' => 'required|string|max:120']);
 
-        return response()->json(['id' => $action->position($organization->id, $request->user()->id, $data['term_id'], $data['holder_id'], $data['name'])], 201);
+        return response()->json(['id' => $action->position($organization->id, $this->authenticatedUser($request)->id, $data['term_id'], $data['holder_id'], $data['name'])], 201);
     }
 
-    public function submit(Request $request, Organization $organization, FormalLeadership $action)
+    public function submit(Request $request, Organization $organization, FormalLeadership $action): JsonResponse
     {
         $data = $request->validate(['position_id' => 'required|integer|min:1', 'successor_id' => 'required|integer|min:1',
             'transition_summary' => 'required|string|min:10|max:2000', 'checklist_complete' => 'accepted']);
 
-        return response()->json(['id' => $action->submit($organization->id, $request->user()->id, $data['position_id'], $data['successor_id'], $data['transition_summary'])], 201);
+        return response()->json(['id' => $action->submit($organization->id, $this->authenticatedUser($request)->id, $data['position_id'], $data['successor_id'], $data['transition_summary'])], 201);
     }
 
-    public function decide(Request $request, Organization $organization, int $handover, FormalLeadership $action)
+    public function decide(Request $request, Organization $organization, int $handover, FormalLeadership $action): JsonResponse
     {
         $data = $request->validate([
             'action' => 'required|in:accept,decline,withdraw,approve,reject',
             'acknowledged' => 'exclude_unless:action,accept|required|accepted',
         ]);
 
-        return response()->json(['status' => $action->decide($organization->id, $request->user()->id, $handover, $data['action'])]);
+        return response()->json(['status' => $action->decide($organization->id, $this->authenticatedUser($request)->id, $handover, $data['action'])]);
     }
 }

@@ -6,12 +6,13 @@ use App\Domain\Checkin\ScanTicket;
 use App\Domain\Organizations\OrganizationAuthorization;
 use App\Models\Event;
 use Illuminate\Contracts\Encryption\DecryptException;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Crypt;
 
 final class OfflineCheckinController extends Controller
 {
-    public function manifest(Request $request, Event $event, OrganizationAuthorization $authorization)
+    public function manifest(Request $request, Event $event, OrganizationAuthorization $authorization): JsonResponse
     {
         $this->authorizeScanner($request, $event, $authorization);
         abort_unless(in_array($event->status, ['published', 'registration_open', 'ongoing'], true), 409, 'Event is closed.');
@@ -24,14 +25,14 @@ final class OfflineCheckinController extends Controller
         return response()->json([
             'fingerprints' => $fingerprints, 'expires' => $expires, 'reconcile_until' => $reconcileUntil,
             'grant' => Crypt::encryptString(json_encode([
-                'actor' => (int) $request->user()->id, 'event' => (int) $event->id, 'tenant' => (int) $event->organization_id,
+                'actor' => (int) $this->authenticatedUser($request)->id, 'event' => (int) $event->id, 'tenant' => (int) $event->organization_id,
                 'session' => hash('sha256', $request->session()->getId()), 'scan_until' => $expires, 'issued_at' => now()->getTimestamp(),
                 'reconcile_until' => $reconcileUntil,
             ], JSON_THROW_ON_ERROR)),
         ])->header('Cache-Control', 'private, no-store');
     }
 
-    public function synchronize(Request $request, Event $event, OrganizationAuthorization $authorization, ScanTicket $scanner)
+    public function synchronize(Request $request, Event $event, OrganizationAuthorization $authorization, ScanTicket $scanner): JsonResponse
     {
         $this->authorizeScanner($request, $event, $authorization);
         $data = $request->validate([
@@ -48,14 +49,14 @@ final class OfflineCheckinController extends Controller
         } catch (DecryptException|\JsonException) {
             abort(403, 'Invalid offline grant.');
         }
-        abort_unless(is_array($grant) && $grant['actor'] === (int) $request->user()->id
+        abort_unless(is_array($grant) && $grant['actor'] === (int) $this->authenticatedUser($request)->id
             && $grant['event'] === (int) $event->id && $grant['tenant'] === (int) $event->organization_id
             && hash_equals($grant['session'], hash('sha256', $request->session()->getId()))
             && $grant['reconcile_until'] >= now()->getTimestamp(), 403, 'Offline grant expired or does not match this session.');
         $receipts = [];
         foreach ($data['scans'] as $scan) {
             $result = $scan['scanned_unix'] >= $grant['issued_at'] && $scan['scanned_unix'] <= min(now()->getTimestamp(), $grant['scan_until'])
-                ? $scanner->execute($event->organization_id, $event->id, $scan['public_id'], $request->user()->id, $scan['gate'] ?? null, $scan['token'], $scan['id'])
+                ? $scanner->execute($event->organization_id, $event->id, $scan['public_id'], $this->authenticatedUser($request)->id, $scan['gate'] ?? null, $scan['token'], $scan['id'])
                 : 'offline_window_expired';
             $receipts[] = ['id' => $scan['id'], 'result' => $result];
         }
@@ -65,6 +66,6 @@ final class OfflineCheckinController extends Controller
 
     private function authorizeScanner(Request $request, Event $event, OrganizationAuthorization $authorization): void
     {
-        abort_unless($authorization->forOrganization((int) $event->organization_id, (int) $request->user()->id, 'tickets.scan'), 403);
+        abort_unless($authorization->forOrganization((int) $event->organization_id, (int) $this->authenticatedUser($request)->id, 'tickets.scan'), 403);
     }
 }

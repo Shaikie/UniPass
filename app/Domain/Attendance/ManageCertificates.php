@@ -32,7 +32,7 @@ final class ManageCertificates
         }, 3);
     }
 
-    public function issue(Event $event, User $user): object
+    public function issue(Event $event, User $user): \stdClass
     {
         return DB::transaction(function () use ($event, $user) {
             $event = Event::query()->lockForUpdate()->findOrFail($event->id);

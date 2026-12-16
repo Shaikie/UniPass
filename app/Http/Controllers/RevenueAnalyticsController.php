@@ -7,12 +7,13 @@ use App\Models\Organization;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Inertia\Inertia;
+use Inertia\Response as InertiaResponse;
 
-final class RevenueAnalyticsController
+final class RevenueAnalyticsController extends Controller
 {
-    public function platform(Request $request)
+    public function platform(Request $request): InertiaResponse
     {
-        $user = $request->user();
+        $user = $this->authenticatedUser($request);
         abort_unless($user->hasVerifiedEmail() && $user->mfa_enabled_at
             && (int) $request->session()->get(MfaController::RECENT) === (int) $user->id
             && DB::table('platform_finance_access')->where('user_id', $user->id)->exists(), 403);
@@ -37,10 +38,10 @@ final class RevenueAnalyticsController
         return Inertia::render('PlatformRevenue', ['user' => $user->only('name'), 'posted' => $posted, 'pending' => $pending]);
     }
 
-    public function tenant(Request $request, Organization $organization, OrganizationAuthorization $authorization)
+    public function tenant(Request $request, Organization $organization, OrganizationAuthorization $authorization): InertiaResponse
     {
         $org = (int) $organization->id;
-        $user = $request->user();
+        $user = $this->authenticatedUser($request);
         abort_unless($authorization->forOrganization($org, (int) $user->id, 'events.manage')
             || $authorization->forOrganization($org, (int) $user->id, 'finance.view'), 403);
         $sales = DB::table('tickets')->where('organization_id', $org)->groupBy('event_id')
