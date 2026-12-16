@@ -24,7 +24,7 @@ final class AccountErasure
             ]);
             $this->audit->record('privacy.erasure_requested', 'account_erasure_request', $id, null, ['status' => 'requested']);
 
-            return DB::table('account_erasure_requests')->where('id', $id)->first();
+            return DB::table('account_erasure_requests')->where('id', $id)->firstOrFail();
         }, 3);
     }
 
@@ -43,6 +43,7 @@ final class AccountErasure
         return $user && $this->change((int) $user, $id, $status, ['requested']);
     }
 
+    /** @param list<string> $allowed */
     private function change(int $user, int $id, string $next, array $allowed): bool
     {
         return DB::transaction(function () use ($user, $id, $next, $allowed) {

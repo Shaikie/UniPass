@@ -37,7 +37,7 @@ final class PartnerKeys
     {
         DB::transaction(function () use ($organization, $id) {
             $key = DB::table('partner_keys')->where('organization_id', $organization->id)->where('public_id', $id)->lockForUpdate()->first();
-            abort_unless($key, 404, 'Unknown key for this organization.');
+            abort_unless($key !== null, 404, 'Unknown key for this organization.');
             if ($key->revoked_at === null) {
                 DB::table('partner_keys')->where('organization_id', $organization->id)->where('id', $key->id)->update(['revoked_at' => now()]);
                 $this->audit->record('partner.key.revoked', 'partner_key', $id, null, null, (int) $organization->id);

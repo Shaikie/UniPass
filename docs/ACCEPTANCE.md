@@ -40,4 +40,7 @@ activation disabled until appropriate credentials, an approved service and
 testing are in place. Synthetic MySQL restore and Redis worker/scheduler
 rehearsals are part of CI. They do not prove real-data restoration or production
 operational readiness. The baseline-free Larastan level 8 gate is currently
-scoped to the passing financial, ticketing, events, leadership, identity, notification and reporting modules, plus the organizer workspace, staff administration, event lifecycle and event operations controllers. A whole-application run still reports 401 findings without a baseline.
+enforced in CI across all domain modules, the membership model, and selected
+HTTP entry points (see `phpstan-finance.neon`). The latest whole-application
+run reported 350 findings without a baseline, down from 405 before broadening
+the gate. The full-app check is not yet green.

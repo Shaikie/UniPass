@@ -99,7 +99,7 @@ final class PartnerWebhooks
         $subscription = DB::table('partner_webhook_subscriptions as s')->join('organizations as o', 'o.id', '=', 's.organization_id')
             ->where(['s.id' => $delivery->subscription_id, 's.organization_id' => $delivery->organization_id, 'o.status' => 'active'])
             ->whereNull('s.revoked_at')->first(['s.destination', 'o.slug']);
-        $event = Event::query()->where('organization_id', $delivery->organization_id)->find($delivery->event_id);
+        $event = Event::query()->where('organization_id', $delivery->organization_id)->where('id', $delivery->event_id)->first();
         $status = 'cancelled';
         $http = null;
         if ($subscription && $event && $this->publicEvent($event)) {

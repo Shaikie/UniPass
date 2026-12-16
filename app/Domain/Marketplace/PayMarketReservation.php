@@ -20,6 +20,7 @@ final class PayMarketReservation
             && (bool) config('unipass.market_sandbox_checkout');
     }
 
+    /** @return array{code: string, status: string, amount_minor: int, currency: string} */
     public function execute(Organization $org, User $user, string $code, int $quoted, string $requestKey): array
     {
         abort_unless(self::enabled(), 404);
@@ -51,10 +52,10 @@ final class PayMarketReservation
             if ($offer->event_id !== null) {
                 abort_unless(DB::table('events')->where(['id' => $offer->event_id, 'organization_id' => $org->id])
                     ->whereIn('visibility', ['public', 'restricted'])->whereIn('status', ['published', 'registration_open', 'ongoing'])
-                    ->where('ends_at', '>', now())->lockForUpdate()->first(['id']), 409, 'This event is not accepting marketplace checkout.');
+                    ->where('ends_at', '>', now())->lockForUpdate()->first(['id']) !== null, 409, 'This event is not accepting marketplace checkout.');
             }
             $details = $this->gateway->initiate($total, $hold->currency, $key);
-            abort_unless(($details['provider'] ?? null) === 'sandbox' && is_string($details['reference'] ?? null)
+            abort_unless($details['provider'] === 'sandbox'
                 && $this->gateway->confirmed($details['reference'], $total, $hold->currency, $key), 503, 'Sandbox payment was not confirmed; try again before the hold expires.');
             abort_unless(now()->lt($hold->expires_at), 409, 'The reservation expired during checkout.');
             $accounts = $this->accounts->forOrganization((int) $org->id, $hold->currency);

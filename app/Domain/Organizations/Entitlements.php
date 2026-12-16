@@ -11,6 +11,7 @@ final class Entitlements
 {
     public const CORE = ['admin_seats' => 10, 'marketplace' => false, 'branding' => false];
 
+    /** @return array<array-key, mixed> */
     public function features(int $organization): array
     {
         $record = $this->subscription($organization);
@@ -19,7 +20,7 @@ final class Entitlements
         return array_replace(self::CORE, is_array($data) ? $data : []);
     }
 
-    public function subscription(int $organization): ?object
+    public function subscription(int $organization): ?\stdClass
     {
         return DB::table('subscriptions as s')->join('plans as p', 'p.id', '=', 's.plan_id')
             ->where('s.organization_id', $organization)->where('s.status', 'active')

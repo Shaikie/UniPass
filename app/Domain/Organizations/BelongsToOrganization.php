@@ -17,13 +17,14 @@ trait BelongsToOrganization
             if ($model->exists && (int) $model->getOriginal('organization_id') !== $id) {
                 throw new \LogicException('Cross-tenant write');
             }
-            if ($model->organization_id !== null && (int) $model->organization_id !== $id) {
+            $organizationId = $model->getAttribute('organization_id');
+            if ($organizationId !== null && (int) $organizationId !== $id) {
                 throw new \LogicException('Cross-tenant write');
             }
-            $model->organization_id = $id;
+            $model->setAttribute('organization_id', $id);
         });
         static::deleting(function (Model $model): void {
-            if ((int) $model->organization_id !== app(TenantContext::class)->id()) {
+            if ((int) $model->getAttribute('organization_id') !== app(TenantContext::class)->id()) {
                 throw new \LogicException('Cross-tenant delete');
             }
         });

@@ -29,7 +29,7 @@ final class ScanTicket
                     'organization_id' => $organizationId, 'event_id' => $eventId, 'verifier_id' => $verifierId, 'offline_scan_id' => $offlineScanId,
                 ])->lockForUpdate()->first();
                 if ($receipt) {
-                    return hash_equals($receipt->token_fingerprint, hash('sha256', $token)) ? $receipt->result : 'invalid';
+                    return $receipt->token_fingerprint !== null && hash_equals($receipt->token_fingerprint, hash('sha256', $token)) ? $receipt->result : 'invalid';
                 }
             }
 

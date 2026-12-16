@@ -56,7 +56,7 @@ final class MakeContribution
                 $this->confirm->apply($payment);
             }
 
-            return $contribution->fresh();
+            return $contribution->refresh();
         });
     }
 }

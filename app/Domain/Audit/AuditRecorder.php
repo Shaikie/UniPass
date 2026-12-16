@@ -8,6 +8,10 @@ use Illuminate\Support\Facades\DB;
 
 final class AuditRecorder
 {
+    /**
+     * @param  array<array-key, mixed>|null  $before
+     * @param  array<array-key, mixed>|null  $after
+     */
     public function record(string $action, string $entityType, string|int|null $entityId = null, ?array $before = null, ?array $after = null, ?int $organizationId = null): void
     {
         $request = app()->bound('request') ? app(Request::class) : null;

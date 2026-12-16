@@ -4,6 +4,7 @@ namespace App\Domain\Partners;
 
 final class PartnerWebhookDestination
 {
+    /** @return array{url: string, secret: string, host: string}|null */
     public function settings(string $alias, string $organization): ?array
     {
         $destinations = config('partner_webhooks.destinations');
@@ -28,6 +29,7 @@ final class PartnerWebhookDestination
         return ['url' => $url, 'secret' => $secret, 'host' => $host];
     }
 
+    /** @return array{url: string, secret: string, host: string, curl: array<int, list<string>>}|null */
     public function transport(string $alias, string $organization): ?array
     {
         $destination = $this->settings($alias, $organization);

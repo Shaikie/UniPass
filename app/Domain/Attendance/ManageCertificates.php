@@ -55,7 +55,7 @@ final class ManageCertificates
             ]);
             $this->audit->record('attendance.certificate.issued', 'attendance_certificate', $id, null, ['event_id' => $event->id], (int) $event->organization_id);
 
-            return DB::table('attendance_certificates')->where($key)->where('id', $id)->first();
+            return DB::table('attendance_certificates')->where($key)->where('id', $id)->firstOrFail();
         }, 3);
     }
 
@@ -67,7 +67,7 @@ final class ManageCertificates
             $certificate = DB::table('attendance_certificates')
                 ->where(['organization_id' => $event->organization_id, 'event_id' => $event->id, 'public_code' => $code])
                 ->lockForUpdate()->first();
-            abort_unless($certificate, 404);
+            abort_unless($certificate !== null, 404);
             if ($certificate->revoked_at === null) {
                 DB::table('attendance_certificates')->where('id', $certificate->id)->where('organization_id', $event->organization_id)->update(['revoked_at' => now()]);
                 $this->audit->record('attendance.certificate.revoked', 'attendance_certificate', $certificate->id, null, ['event_id' => $event->id], (int) $event->organization_id);

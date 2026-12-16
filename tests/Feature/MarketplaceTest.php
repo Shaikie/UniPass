@@ -115,6 +115,12 @@ it('requires a valid buyer, confirmed amount and live hold for sandbox vendor le
     $this->assertDatabaseCount('market_payments', 1);
     $this->assertDatabaseCount('ledger_entries', 2);
     $this->assertDatabaseHas('market_reservations', ['public_code' => $code, 'status' => 'fulfilled']);
+    $reservationId = DB::table('market_reservations')->where('public_code', $code)->value('id');
+    $audit = DB::table('audit_logs')->where([
+        'organization_id' => $org->id, 'action' => 'market.reservation.fulfilled', 'entity_id' => (string) $reservationId,
+    ])->firstOrFail();
+    expect(json_decode($audit->before, true))->toBe(['status' => 'paid'])
+        ->and(json_decode($audit->after, true))->toBe(['status' => 'fulfilled']);
     $this->assertDatabaseHas('ledger_accounts', ['organization_id' => $org->id, 'code' => "MARKET_VENDOR_$vendorId", 'type' => 'liability']);
 });
 

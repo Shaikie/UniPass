@@ -32,6 +32,7 @@ final class ManageMarketplace
         });
     }
 
+    /** @param array<string, mixed> $values */
     public function submitOffer(Organization $org, User $user, array $values): int
     {
         abort_unless($this->access->canBrowse($org, $user), 403);
@@ -60,7 +61,7 @@ final class ManageMarketplace
         DB::transaction(function () use ($org, $user, $target, $id, $approve) {
             $table = $target === 'vendor' ? 'market_vendors' : 'market_offers';
             $entry = DB::table($table)->where('organization_id', $org->id)->where('id', $id)->lockForUpdate()->first();
-            abort_unless($entry, 404);
+            abort_unless($entry !== null, 404);
             $owner = $target === 'vendor' ? $entry->user_id : DB::table('market_vendors')
                 ->where('organization_id', $org->id)->where('id', $entry->vendor_id)->value('user_id');
             abort_if((int) $owner === (int) $user->id, 403, 'Another moderator must review your request.');
@@ -81,7 +82,7 @@ final class ManageMarketplace
         return DB::transaction(function () use ($org, $user, $offerId, $quantity, $requestKey) {
             $offer = DB::table('market_offers as p')->join('market_vendors as v', fn ($join) => $join->on('v.id', '=', 'p.vendor_id')->on('v.organization_id', '=', 'p.organization_id'))
                 ->where('p.organization_id', $org->id)->where('p.id', $offerId)->select('p.*', 'v.user_id as owner', 'v.status as vendor_status')->lockForUpdate()->first();
-            abort_unless($offer, 404);
+            abort_unless($offer !== null, 404);
             $key = hash('sha256', $org->id.':'.$user->id.':'.$offerId.':'.$requestKey);
             $existing = DB::table('market_reservations')->where(['organization_id' => $org->id, 'offer_id' => $offerId, 'request_key' => $key])->first();
             if ($existing) {
@@ -114,7 +115,7 @@ final class ManageMarketplace
             ]);
             $this->audit->record('market.reserved', 'market_reservation', $id, null, null, (int) $org->id);
 
-            return DB::table('market_reservations')->where('id', $id)->first();
+            return DB::table('market_reservations')->where('id', $id)->firstOrFail();
         }, 3);
     }
 
@@ -124,10 +125,10 @@ final class ManageMarketplace
         abort_if($fulfill && ! $this->access->canBrowse($org, $user), 403);
         DB::transaction(function () use ($org, $user, $code, $fulfill) {
             $reservation = DB::table('market_reservations')->where(['organization_id' => $org->id, 'public_code' => $code])->first();
-            abort_unless($reservation, 404);
+            abort_unless($reservation !== null, 404);
             $offer = DB::table('market_offers as p')->join('market_vendors as v', fn ($join) => $join->on('v.id', '=', 'p.vendor_id')->on('v.organization_id', '=', 'p.organization_id'))
                 ->where('p.organization_id', $org->id)->where('p.id', $reservation->offer_id)->select('v.user_id', 'v.status')->lockForUpdate()->first();
-            $reservation = DB::table('market_reservations')->where(['organization_id' => $org->id, 'id' => $reservation->id])->lockForUpdate()->first();
+            $reservation = DB::table('market_reservations')->where(['organization_id' => $org->id, 'id' => $reservation->id])->lockForUpdate()->firstOrFail();
             abort_unless($fulfill ? ($offer && $offer->status === 'approved' && (int) $offer->user_id === (int) $user->id) : (int) $reservation->user_id === (int) $user->id, 403);
             $next = $fulfill ? 'fulfilled' : 'cancelled';
             if ($reservation->status === $next) {
@@ -138,7 +139,7 @@ final class ManageMarketplace
                     ->join('market_payments as p', fn ($join) => $join->on('p.id', '=', 'r.payment_id')->on('p.organization_id', '=', 'r.organization_id'))
                     ->where(['p.organization_id' => $org->id, 'p.reservation_id' => $reservation->id, 'r.status' => 'requested'])
                     ->lockForUpdate()->first(['r.id']);
-                abort_if($pendingRefund, 409, 'A finance decision is pending for this pickup.');
+                abort_if($pendingRefund !== null, 409, 'A finance decision is pending for this pickup.');
                 $needsPayment = (bool) $reservation->sandbox_checkout_required;
                 abort_unless($reservation->status === 'paid' || (! $needsPayment && $reservation->status === 'held' && now()->lt($reservation->expires_at)),
                     409, 'This reservation is not paid or is no longer open.');
@@ -146,7 +147,7 @@ final class ManageMarketplace
                 abort_unless($reservation->status === 'held', 409, 'Paid or closed reservations cannot be cancelled here.');
             }
             DB::table('market_reservations')->where(['organization_id' => $org->id, 'id' => $reservation->id])->update(['status' => $next, 'updated_at' => now()]);
-            $this->audit->record('market.reservation.'.$next, 'market_reservation', $reservation->id, ['status' => 'held'], ['status' => $next], (int) $org->id);
+            $this->audit->record('market.reservation.'.$next, 'market_reservation', $reservation->id, ['status' => $reservation->status], ['status' => $next], (int) $org->id);
         }, 3);
     }
 }

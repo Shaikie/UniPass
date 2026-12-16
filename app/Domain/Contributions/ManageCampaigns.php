@@ -10,6 +10,7 @@ final class ManageCampaigns
 {
     public function __construct(private AuditRecorder $audit) {}
 
+    /** @param array<string, mixed> $data */
     public function create(int $organizationId, int $userId, array $data): Campaign
     {
         $this->assertMember($organizationId, $userId);
@@ -31,7 +32,7 @@ final class ManageCampaigns
         $campaign->update(['status' => 'published']);
         $this->audit->record('campaign.published', Campaign::class, $campaign->id, ['status' => 'draft'], ['status' => 'published'], (int) $campaign->organization_id);
 
-        return $campaign->fresh();
+        return $campaign->refresh();
     }
 
     public function close(Campaign $campaign, int $userId): Campaign
@@ -40,10 +41,11 @@ final class ManageCampaigns
         if (! in_array($campaign->status, ['published', 'active'], true)) {
             abort(409, 'Only active campaigns can be closed.');
         }
+        $before = $campaign->status;
         $campaign->update(['status' => 'closed']);
-        $this->audit->record('campaign.closed', Campaign::class, $campaign->id, ['status' => $campaign->getOriginal('status')], ['status' => 'closed'], (int) $campaign->organization_id);
+        $this->audit->record('campaign.closed', Campaign::class, $campaign->id, ['status' => $before], ['status' => 'closed'], (int) $campaign->organization_id);
 
-        return $campaign->fresh();
+        return $campaign->refresh();
     }
 
     private function assertMember(int $organizationId, int $userId): void

@@ -20,11 +20,12 @@ final class RefundMarketPayment
         return app()->environment(['local', 'testing']) && config('unipass.payment_mode') === 'sandbox';
     }
 
+    /** @return array{id: int, status: string} */
     public function request(Organization $org, User $user, string $code): array
     {
         abort_unless(self::enabled(), 404);
         $seed = DB::table('market_reservations')->where(['organization_id' => $org->id, 'public_code' => $code, 'user_id' => $user->id])->first();
-        abort_unless($seed, 404);
+        abort_unless($seed !== null, 404);
 
         return DB::transaction(function () use ($org, $user, $seed) {
             [$hold, $payment] = $this->locked($org, $seed);
@@ -44,6 +45,7 @@ final class RefundMarketPayment
         }, 3);
     }
 
+    /** @return array{id: int, status: string} */
     public function decide(Organization $org, User $user, int $refundId, bool $approve): array
     {
         abort_unless(self::enabled(), 404);
@@ -51,12 +53,12 @@ final class RefundMarketPayment
         $seed = DB::table('market_refunds as r')->join('market_payments as p', fn ($join) => $join->on('p.id', '=', 'r.payment_id')->on('p.organization_id', '=', 'r.organization_id'))
             ->join('market_reservations as h', fn ($join) => $join->on('h.id', '=', 'p.reservation_id')->on('h.organization_id', '=', 'p.organization_id'))
             ->where(['r.organization_id' => $org->id, 'r.id' => $refundId])->first(['h.id', 'h.offer_id']);
-        abort_unless($seed, 404);
+        abort_unless($seed !== null, 404);
 
         return DB::transaction(function () use ($org, $user, $refundId, $approve, $seed) {
             [$hold, $payment, $offer] = $this->locked($org, $seed);
             $refund = $this->refundQuery($org, $payment->id)->where('id', $refundId)->lockForUpdate()->first();
-            abort_unless($refund, 404);
+            abort_unless($refund !== null, 404);
             abort_if((int) $refund->requested_by === (int) $user->id || (int) $offer->vendor_user === (int) $user->id, 403, 'An independent finance approver must decide this refund.');
             $next = $approve ? 'completed' : 'rejected';
             if ($refund->status === $next) {
@@ -95,7 +97,8 @@ final class RefundMarketPayment
         return DB::table('market_refunds')->where(['organization_id' => $org->id, 'payment_id' => $paymentId]);
     }
 
-    private function locked(Organization $org, object $seed): array
+    /** @return array{\stdClass, \stdClass, \stdClass} */
+    private function locked(Organization $org, \stdClass $seed): array
     {
         // Same order as checkout/pickup; the offer lock serializes stock release.
         $offer = DB::table('market_offers as p')->join('market_vendors as v', fn ($join) => $join->on('v.id', '=', 'p.vendor_id')->on('v.organization_id', '=', 'p.organization_id'))
