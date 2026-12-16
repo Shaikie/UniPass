@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\AcademicProfileController;
 use App\Http\Controllers\AccountAccessController;
 use App\Http\Controllers\AccountPrivacyController;
 use App\Http\Controllers\CampaignParticipationController;
@@ -14,6 +15,7 @@ use App\Http\Controllers\MarketplaceController;
 use App\Http\Controllers\MembershipInvitationController;
 use App\Http\Controllers\MfaController;
 use App\Http\Controllers\OfflineCheckinController;
+use App\Http\Controllers\OrganizationBrandingController;
 use App\Http\Controllers\PartnerEventsController;
 use App\Http\Controllers\PaymentReceiptController;
 use App\Http\Controllers\PlatformController;
@@ -48,6 +50,8 @@ Route::get('/api/campaigns', [PlatformController::class, 'campaigns']);
 Route::post('/login', [PlatformController::class, 'login'])->middleware(['guest', 'throttle:login']);
 Route::post('/register', [PlatformController::class, 'register'])->middleware(['guest', 'throttle:login']);
 Route::post('/logout', [PlatformController::class, 'logout'])->middleware('auth');
+Route::get('/settings/profile', [AcademicProfileController::class, 'show'])->middleware('auth');
+Route::patch('/settings/profile', [AcademicProfileController::class, 'update'])->middleware(['auth', 'throttle:checkout']);
 Route::get('/dashboard', [PlatformController::class, 'dashboard'])->middleware('auth');
 Route::get('/wallet', [PlatformController::class, 'wallet'])->middleware('auth')->name('wallet');
 Route::get('/wallet/payments/{payment}/receipt', PaymentReceiptController::class)->middleware(['auth', 'throttle:checkout']);
@@ -55,6 +59,7 @@ Route::get('/wallet/{publicId}/ticket.pdf', WalletTicketPdfController::class)
     ->where('publicId', '[0-9A-HJKMNP-TV-Z]{26}')->middleware(['auth', 'throttle:checkout']);
 Route::get('/wallet/{publicId}/code', [PlatformController::class, 'ticketCode'])->middleware(['auth', 'throttle:checkout']);
 Route::get('/workspaces/{organization}', [WorkspaceController::class, 'show'])->middleware('auth');
+Route::patch('/workspaces/{organization}/branding', OrganizationBrandingController::class)->middleware(['auth', 'throttle:checkout']);
 Route::post('/api/events/{event}/ticket-categories', [WorkspaceController::class, 'category'])->middleware(['auth', 'throttle:checkout']);
 Route::patch('/api/events/{event}/ticket-categories/{category}/sales-window', [WorkspaceController::class, 'categorySalesWindow'])->middleware(['auth', 'throttle:checkout']);
 Route::get('/api/student-verifications', [PlatformController::class, 'studentVerificationStatus'])->middleware('auth');

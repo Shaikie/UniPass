@@ -497,3 +497,32 @@ test('a second finance reviewer finalizes a sandbox expense', async ({page,brows
     await second.close();
   }
 });
+
+test('tenant branding reaches the campus listing while academic details stay in the student account', async ({page,browser}) => {
+  await signIn(page,'administrator');
+  await page.getByRole('link',{name:'CoICT',exact:true}).click();
+  await page.getByLabel('Public label (optional)').fill('CoICT Campus Events');
+  await page.getByLabel('Brand color').selectOption('navy');
+  await page.getByRole('button',{name:'Save branding'}).click();
+  await expect(page.getByRole('status').filter({hasText:'Branding saved.'})).toBeVisible();
+  await page.goto('/#events');
+  await expect(page.getByRole('article').filter({hasText:'CoICT Innovation Week'}).getByText('CoICT Campus Events',{exact:true})).toBeVisible();
+
+  const student = await browser.newPage({baseURL});
+  try {
+    await signIn(student,'demo');
+    await student.getByRole('link',{name:'Academic profile'}).click();
+    await student.getByLabel('Programme',{exact:true}).fill('Browser-only academic fixture');
+    await student.getByLabel('Year of study').fill('3');
+    await student.getByRole('button',{name:'Save academic profile'}).click();
+    await expect(student.getByRole('status').filter({hasText:'Academic profile saved.'})).toBeVisible();
+    await student.reload();
+    await expect(student.getByLabel('Programme',{exact:true})).toHaveValue('Browser-only academic fixture');
+    await expect(student.getByLabel('Year of study')).toHaveValue('3');
+
+    await page.goto('/settings/profile');
+    await expect(page.getByLabel('Programme',{exact:true})).toHaveValue('');
+  } finally {
+    await student.close();
+  }
+});

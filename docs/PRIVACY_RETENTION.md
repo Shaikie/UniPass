@@ -7,6 +7,12 @@ identifiers and secrets, payment references and provider data, staff notes,
 session metadata, and anyone else's records. Users should store downloads
 privately; UniPass does not retain export copies.
 
+Optional programme and year of study are owner-only, encrypted in storage with
+the application key, and included in the authenticated export. They do not
+alter approved membership or registration evidence. A user can clear them in
+**Academic profile** without requesting account deletion. Keep the application
+key in protected backups and never rotate it without rehearsing data recovery.
+
 An authorized privacy operator with shell access records an approval or
 rejection using:
 

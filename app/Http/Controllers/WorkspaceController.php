@@ -7,6 +7,7 @@ use App\Domain\Events\ModerateEvent;
 use App\Domain\Ledger\LedgerLabels;
 use App\Domain\Marketplace\MarketAccess;
 use App\Domain\Organizations\OrganizationAuthorization;
+use App\Domain\Organizations\OrganizationBranding;
 use App\Domain\Reporting\CampaignProgress;
 use App\Models\Campaign;
 use App\Models\Event;
@@ -25,7 +26,7 @@ use Inertia\Response as InertiaResponse;
 
 class WorkspaceController extends Controller
 {
-    public function show(Request $request, Organization $organization, OrganizationAuthorization $authorization, MarketAccess $market, CampaignProgress $progress): InertiaResponse
+    public function show(Request $request, Organization $organization, OrganizationAuthorization $authorization, MarketAccess $market, CampaignProgress $progress, OrganizationBranding $branding): InertiaResponse
     {
         $user = $this->authenticatedUser($request);
         $id = (int) $organization->id;
@@ -66,6 +67,8 @@ class WorkspaceController extends Controller
         return Inertia::render('Workspace', [
             'user' => $user->only(['id', 'name']),
             'organization' => $organization->only(['id', 'name', 'slug', 'type']),
+            'brand' => $branding->display($organization),
+            'canEditBrand' => $abilities['staff'] && $branding->canEdit($organization, $user),
             'abilities' => $abilities,
             'eventModeration' => ModerateEvent::required($id),
             'eventReviews' => $abilities['staff'] ? DB::table('event_review_requests as r')

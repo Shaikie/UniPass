@@ -642,3 +642,47 @@ it('requires distinct reviewers for new expense approvals and reports the amount
     $this->assertDatabaseHas('expenses', ['id' => $legacy, 'status' => 'approved', 'required_approvals' => 1]);
     $report($dayTwo, 3300);
 });
+
+it('lets only entitled verified administrators publish their tenant brand', function () {
+    [$student, $organizer, , $org, $event] = pilotSetup();
+    $admin = User::where('email', 'administrator@unipass.test')->firstOrFail();
+    $other = (int) DB::table('organizations')->where('slug', 'udsm')->value('id');
+    $url = "/workspaces/$org/branding";
+    $payload = ['public_label' => 'CoICT Campus Events', 'palette' => 'navy'];
+    $this->actingAs($student)->patchJson($url, $payload)->assertForbidden();
+    $this->actingAs($organizer)->patchJson($url, $payload)->assertForbidden();
+    $this->actingAs($admin)->patchJson("/workspaces/$other/branding", $payload)->assertForbidden();
+    $this->patchJson($url, ['public_label' => 'Other ID', 'palette' => 'custom-css'])->assertUnprocessable();
+    $this->patchJson($url, $payload)->assertOk()->assertExactJson(['label' => 'CoICT Campus Events', 'palette' => 'navy']);
+    $listed = fn (array $brand) => $this->withoutVite()->get('/')->assertOk()->assertInertia(fn (AssertableInertia $p) => $p
+        ->where('events', fn ($events) => collect($events)->contains(fn ($row) => $row['id'] === $event->id
+            && $row['organization_brand'] === $brand && ! array_key_exists('settings', $row))));
+    $listed(['label' => 'CoICT Campus Events', 'palette' => 'navy']);
+    $this->assertDatabaseHas('organizations', ['id' => $org, 'name' => 'CoICT', 'slug' => 'coict']);
+    $this->assertDatabaseHas('audit_logs', ['organization_id' => $org, 'action' => 'organization.branding_updated', 'actor_id' => $admin->id]);
+    DB::table('subscriptions')->where('organization_id', $org)->update(['status' => 'cancelled']);
+    $this->patchJson($url, $payload)->assertForbidden();
+    $listed(['label' => 'CoICT', 'palette' => 'teal']);
+});
+
+it('keeps optional academic profile details encrypted, owner-only, and in the private export', function () {
+    [$student, $organizer] = pilotSetup();
+    $url = '/settings/profile';
+    $payload = ['programme' => 'Computer Science fixture', 'study_year' => 3];
+    $this->get($url)->assertRedirect('/login');
+    $this->actingAs($student)->patchJson($url, [...$payload, 'study_year' => 13])->assertUnprocessable();
+    $this->patchJson($url, $payload)->assertOk()->assertExactJson($payload);
+    $row = DB::table('academic_profiles')->where('user_id', $student->id)->sole();
+    expect($row->programme)->not->toBe($payload['programme']);
+    expect($row->study_year)->not->toBe('3');
+    $response = $this->withoutVite()->get($url)->assertOk()->assertInertia(fn (AssertableInertia $p) => $p
+        ->component('AcademicProfile')->where('profile.programme', $payload['programme'])->where('profile.study_year', 3));
+    expect($response->headers->get('Cache-Control'))->toContain('private', 'no-store');
+    $other = $this->actingAs($organizer)->get($url)->assertOk()->assertInertia(fn (AssertableInertia $p) => $p
+        ->where('profile.programme', null)->where('profile.study_year', null));
+    expect($other->getContent())->not->toContain($payload['programme']);
+    $export = $this->actingAs($student)->post('/account/privacy/export', ['password' => 'ChangeMe123!'])->assertOk();
+    expect(json_decode($export->streamedContent(), true)['profile']['academic'])->toBe($payload);
+    $this->patchJson($url, ['programme' => null, 'study_year' => null])->assertOk();
+    $this->assertDatabaseHas('academic_profiles', ['user_id' => $student->id, 'programme' => null, 'study_year' => null]);
+});

@@ -15,6 +15,7 @@ use App\Domain\Handover\TransferLeadership;
 use App\Domain\Identity\AccountMfa;
 use App\Domain\Notifications\NotifyUser;
 use App\Domain\Organizations\OrganizationAuthorization;
+use App\Domain\Organizations\OrganizationBranding;
 use App\Domain\Payments\RefundPayment;
 use App\Domain\Seating\HoldSeat;
 use App\Domain\Ticketing\EventTicketAccess;
@@ -54,7 +55,7 @@ class PlatformController extends Controller
         return Inertia::render('Register');
     }
 
-    public function home(CheckoutFees $fees, EventTicketAccess $access): InertiaResponse
+    public function home(CheckoutFees $fees, EventTicketAccess $access, OrganizationBranding $branding): InertiaResponse
     {
         $events = $fees->decorate(Event::query()->whereIn('status', ['published', 'registration_open', 'ongoing'])->where('visibility', 'public')->where('ends_at', '>', now())->whereExists(fn ($q) => $q->selectRaw('1')->from('organizations')->whereColumn('organizations.id', 'events.organization_id')->where('organizations.status', 'active'))->withExists('eventSeats as assigned_seating')->with(['ticketCategories' => fn ($q) => $q->where('active', true)])->orderBy('starts_at')->limit(12)->get(), 'ticket');
         $user = Auth::user();
@@ -71,7 +72,7 @@ class PlatformController extends Controller
             'tagline' => __('messages.tagline'),
             'signedIn' => Auth::check(),
             'sandboxAutoEnabled' => RunSandboxRecurringContributions::enabled() && Auth::user()?->hasVerifiedEmail() === true,
-            'events' => $events,
+            'events' => $branding->decorate($events),
             'campaigns' => $fees->decorate(Campaign::query()->where('status', 'published')->where(fn ($q) => $q->whereNull('deadline')->orWhere('deadline', '>', now()))->withSum(['contributions as raised_minor' => fn ($q) => $q->where('status', 'confirmed')], DB::raw('amount_minor - refunded_principal_minor'))->latest()->limit(12)->get(), 'contribution'),
         ]);
     }
@@ -511,7 +512,7 @@ class PlatformController extends Controller
         return response()->json(['code' => $code])->header('Cache-Control', 'private, no-store');
     }
 
-    public function dashboard(CheckoutFees $fees): InertiaResponse
+    public function dashboard(CheckoutFees $fees, OrganizationBranding $branding): InertiaResponse
     {
         abort_unless(Auth::check(), 401);
         $user = $this->authenticatedUser(request());
@@ -525,10 +526,10 @@ class PlatformController extends Controller
             'user' => $user->only(['id', 'name', 'email', 'email_verified_at']),
             'orders' => $user->orders()->with(['items', 'tickets', 'payment:id,order_id,status,provider'])->latest()->limit(20)->get(),
             'memberships' => $memberships,
-            'memberEvents' => $fees->decorate(Event::query()->whereIn('organization_id', $memberships->pluck('organization.id'))
+            'memberEvents' => $branding->decorate($fees->decorate(Event::query()->whereIn('organization_id', $memberships->pluck('organization.id'))
                 ->where('visibility', 'restricted')->withExists('eventSeats as assigned_seating')->where('ends_at', '>', now())
                 ->whereIn('status', ['published', 'registration_open', 'ongoing'])->with(['ticketCategories' => fn ($q) => $q->where('active', true)])
-                ->orderBy('starts_at')->limit(20)->get(), 'ticket'),
+                ->orderBy('starts_at')->limit(20)->get(), 'ticket')),
             'institutions' => Organization::query()->where('status', 'active')->whereIn('type', ['university', 'college'])->orderBy('name')->limit(100)->get(['id', 'name']),
             'verifications' => $user->studentVerifications()->latest()->limit(5)->get(['id', 'institution', 'status', 'created_at']),
             'notifications' => UserNotification::query()->where('user_id', $user->id)->latest()->limit(10)->get(),

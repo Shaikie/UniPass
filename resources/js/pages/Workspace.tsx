@@ -1,6 +1,7 @@
 import { Head, Link, router } from '@inertiajs/react';
 import { useEffect, useState } from 'react';
 import { useText } from '../i18n';
+import OrganizationBrand, {type Brand} from '../components/OrganizationBrand';
 import PortalLayout from '../components/PortalLayout';
 import { Input, TaskForm, field, panel } from '../components/TaskForm';
 import { dateInDar, money, write } from '../http';
@@ -14,7 +15,7 @@ type Expense = { id:number; description:string; required_approvals:number; alrea
 type Refund = { id: number; amount_minor: number; currency: string; payment_status?:string };
 type Entry = { id:number; name:string; direction:string; amount_minor:number; currency:string; description:string; posted_at:string };
 type Handover = { id:number; from_user_id:number; to_user_id:number; status:string; payload?:{note?:string} };
-type Props = { user:{name:string;id:number}; organization:Tenant; marketplace:boolean; eventModeration?:boolean; eventReviews?:Event[]; campaignReviews?:CampaignReview[]; abilities:Record<string,boolean>; events:Event[]; venueLayouts?:VenueLayout[]; campaigns:Campaign[]; expenses:Expense[]; refunds:Refund[]; latePayments:Refund[]; ledger:Entry[]; handovers:Handover[]; successors:Tenant[]; verifications:{id:number; name:string; student_number:string}[] };
+type Props = { user:{name:string;id:number}; organization:Tenant; brand?:Brand; canEditBrand?:boolean; marketplace:boolean; eventModeration?:boolean; eventReviews?:Event[]; campaignReviews?:CampaignReview[]; abilities:Record<string,boolean>; events:Event[]; venueLayouts?:VenueLayout[]; campaigns:Campaign[]; expenses:Expense[]; refunds:Refund[]; latePayments:Refund[]; ledger:Entry[]; handovers:Handover[]; successors:Tenant[]; verifications:{id:number; name:string; student_number:string}[] };
 const value = (data:FormData, key:string) => String(data.get(key) ?? '').trim();
 const number = (data:FormData, key:string) => Number(data.get(key));
 const optional = (data:FormData, key:string) => value(data,key) || null;
@@ -239,14 +240,22 @@ function Scanner({events}: {events:Event[]}) {
   </section>;
 }
 
-export default function Workspace({user, organization, marketplace, eventModeration = false, eventReviews = [], campaignReviews = [], abilities, events, venueLayouts = [], campaigns, expenses, refunds, latePayments = [], ledger, handovers, successors, verifications}:Props) {
+export default function Workspace({user, organization, brand, canEditBrand, marketplace, eventModeration = false, eventReviews = [], campaignReviews = [], abilities, events, venueLayouts = [], campaigns, expenses, refunds, latePayments = [], ledger, handovers, successors, verifications}:Props) {
   const {t, status} = useText();
   const id = organization.id;
   return <PortalLayout name={user.name}><Head title={organization.name}/>
     <Link className="text-sm font-semibold text-teal-800" href="/dashboard">{t("← My portal")}</Link>
     <h1 className="mb-2 mt-3 text-3xl font-bold">{organization.name}</h1>
+    {brand && <div className="mb-2"><OrganizationBrand brand={brand}/></div>}
     <p className="mb-6 text-slate-600">{t("Organization workspace · sandbox transactions only")}</p>
     <div className="space-y-6">
+      {canEditBrand && <section className={panel}><h2 className="font-semibold">{t('Organization branding')}</h2>
+        <p className="my-2 text-sm">{t('This label and color appear on your public event cards. They do not rename the organization.')}</p>
+        <TaskForm label="Save branding" onSubmit={data => save(`/workspaces/${id}/branding`, {public_label:optional(data,'public_label'),palette:value(data,'palette')},'Branding saved.','PATCH')} reset={false}>
+          <label className="block text-sm font-medium">{t('Public label (optional)')}<input name="public_label" maxLength={80} defaultValue={brand?.label !== organization.name ? brand?.label : ''} className={field}/></label>
+          <label className="block text-sm font-medium">{t('Brand color')}<select className={field} name="palette" defaultValue={brand?.palette ?? 'teal'}><option value="teal">{t('Teal')}</option><option value="navy">{t('Navy')}</option><option value="plum">{t('Plum')}</option></select></label>
+        </TaskForm>
+      </section>}
       {marketplace && <section className={panel}><Link className="font-semibold text-teal-800 underline" href={'/workspaces/'+id+'/marketplace'}>{t("Open campus marketplace")}</Link></section>}
       {abilities.staff && <section className={panel}><Link className="font-semibold text-teal-800 underline" href={`/workspaces/${id}/staff`}>{t("Manage staff access and leadership terms")}</Link></section>}
       {abilities.staff && ['university', 'college'].includes(organization.type ?? '') && <section className={panel}><Link className="font-semibold text-teal-800 underline" href={`/workspaces/${id}/institution-billing`}>{t("Institution plan billing")}</Link></section>}

@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Domain\Privacy\AccountErasure;
+use App\Models\AcademicProfile;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -26,6 +27,7 @@ final class AccountPrivacyController extends Controller
         $user = $this->authenticatedUser($request);
         $profile = $user->only(['name', 'email', 'email_verified_at', 'created_at']);
         $id = (int) $user->id;
+        $profile['academic'] = AcademicProfile::details($id);
         $sections = [
             'memberships' => ['organization_id', 'status', 'created_at'],
             'student_verifications' => ['institution', 'student_number', 'status', 'created_at', 'reviewed_at'],
