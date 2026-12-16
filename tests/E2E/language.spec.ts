@@ -47,6 +47,11 @@ test('Kiswahili carries into staff access, reports, analytics and sandbox billin
         await expect(page.getByRole('button',{name:'Tengeneza mwaliko'})).toBeVisible();
         await page.goto('/dashboard');
         await page.getByRole('link',{name:'CoICT',exact:true}).click();
+        await page.getByRole('link',{name:'Makabidhiano rasmi ya uongozi'}).click();
+        await expect(page.getByRole('heading',{name:'Makabidhiano rasmi ya uongozi'})).toBeVisible();
+        await expect(page.getByRole('heading',{name:'Sajili nafasi kwa muhula wa sasa'})).toBeVisible();
+        await expect(page.getByRole('heading',{name:'Rekodi za makabidhiano'})).toBeVisible();
+        await page.getByRole('link',{name:'Rudi kwa CoICT'}).click();
         await page.getByRole('link',{name:'Ankara za mpango wa taasisi'}).click();
         await expect(page.getByRole('heading',{name:'Ankara za mpango wa taasisi'})).toBeVisible();
         const plan = page.getByRole('combobox',{name:'Mpango',exact:true});

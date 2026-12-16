@@ -34,7 +34,7 @@ final class RefundMarketPayment
             if ($prior) {
                 return ['id' => $prior->id, 'status' => $prior->status];
             }
-            abort_unless($hold->status === 'paid', 409, 'Only an unused paid pickup can be refunded.');
+            abort_unless($hold->status === 'paid', 409, __('Only an unused paid pickup can be refunded.'));
             $id = DB::table('market_refunds')->insertGetId([
                 'organization_id' => $org->id, 'payment_id' => $payment->id, 'requested_by' => $user->id,
                 'status' => 'requested', 'created_at' => now(), 'updated_at' => now(),
@@ -59,12 +59,12 @@ final class RefundMarketPayment
             [$hold, $payment, $offer] = $this->locked($org, $seed);
             $refund = $this->refundQuery($org, $payment->id)->where('id', $refundId)->lockForUpdate()->first();
             abort_unless($refund !== null, 404);
-            abort_if((int) $refund->requested_by === (int) $user->id || (int) $offer->vendor_user === (int) $user->id, 403, 'An independent finance approver must decide this refund.');
+            abort_if((int) $refund->requested_by === (int) $user->id || (int) $offer->vendor_user === (int) $user->id, 403, __('An independent finance approver must decide this refund.'));
             $next = $approve ? 'completed' : 'rejected';
             if ($refund->status === $next) {
                 return ['id' => $refundId, 'status' => $next];
             }
-            abort_unless($refund->status === 'requested' && $hold->status === 'paid', 409, 'This refund or reservation is already closed.');
+            abort_unless($refund->status === 'requested' && $hold->status === 'paid', 409, __('This refund or reservation is already closed.'));
             $data = ['status' => $next, 'decided_by' => $user->id, 'updated_at' => now()];
             if ($approve) {
                 $amount = (int) $payment->amount_minor;
@@ -76,9 +76,9 @@ final class RefundMarketPayment
                 $debit = $balances->firstWhere('direction', 'debit');
                 $credit = $balances->firstWhere('direction', 'credit');
                 abort_unless($amount > 0 && $balances->count() === 2 && $debit?->code === 'CASH_CLEARING'
-                    && $credit?->code === 'MARKET_VENDOR_'.$offer->vendor_id, 409, 'The original ledger allocation needs review.');
+                    && $credit?->code === 'MARKET_VENDOR_'.$offer->vendor_id, 409, __('The original ledger allocation needs review.'));
                 $provider = $this->gateway->refund($payment->provider_reference, $amount, $payment->currency, $payment->idempotency_key, 'market-refund:'.$refundId);
-                abort_unless($provider !== null, 503, 'Sandbox refund was not confirmed.');
+                abort_unless($provider !== null, 503, __('Sandbox refund was not confirmed.'));
                 $data['provider_reference'] = $provider;
                 $data['ledger_transaction_id'] = $this->ledger->execute((int) $org->id, 'Marketplace refund '.$hold->public_code,
                     (int) $credit->id, (int) $debit->id, $amount, $payment->currency);

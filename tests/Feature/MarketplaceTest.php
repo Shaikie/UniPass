@@ -48,7 +48,10 @@ it('allows moderated tenant listings and stock-safe pickup holds without collect
     $this->actingAs($buyer)->postJson("$other/offers/$offer/reserve", ['quantity' => 1], $key)->assertNotFound();
     $code = $this->postJson("$base/offers/$offer/reserve", ['quantity' => 1], $key)->assertCreated()->json('code');
     $this->postJson("$base/offers/$offer/reserve", ['quantity' => 1], $key)->assertCreated()->assertJsonPath('code', $code);
-    $this->postJson("$base/offers/$offer/reserve", ['quantity' => 1], $new)->assertConflict();
+    $this->postJson("$base/offers/$offer/reserve", ['quantity' => 1], $new)->assertConflict()->assertJsonPath('message', 'There is not enough stock.');
+    $this->withCredentials()->withUnencryptedCookie('unipass_language', 'sw')->postJson("$base/offers/$offer/reserve", ['quantity' => 1], $new)
+        ->assertConflict()->assertJsonPath('message', 'Bidhaa zilizopo hazitoshi.');
+    $this->withUnencryptedCookie('unipass_language', 'en');
     $this->patchJson("$base/reservations/$code", ['action' => 'fulfill'])->assertForbidden();
     $this->patchJson("$base/reservations/$code", ['action' => 'cancel'])->assertNoContent();
     $pickup = $this->postJson("$base/offers/$offer/reserve", ['quantity' => 1], $new)->assertCreated()->json('code');

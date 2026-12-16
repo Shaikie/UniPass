@@ -39,25 +39,25 @@ final class PayMarketReservation
             $hold = (clone $scope)->lockForUpdate()->first();
             abort_unless($offer && $hold && (int) $offer->vendor_user !== (int) $user->id && (int) $hold->offer_id === (int) $offerId, 404);
             $total = (int) $hold->quoted_unit_price * (int) $hold->quantity;
-            abort_unless($total > 0 && $total === $quoted && $hold->currency === $offer->currency, 409, 'The reservation amount is unavailable or changed.');
+            abort_unless($total > 0 && $total === $quoted && $hold->currency === $offer->currency, 409, __('The reservation amount is unavailable or changed.'));
             $key = hash('sha256', 'market:'.$org->id.':'.$user->id.':'.$hold->id.':'.$requestKey);
             $prior = DB::table('market_payments')->where(['organization_id' => $org->id, 'reservation_id' => $hold->id])->lockForUpdate()->first();
             if ($prior) {
-                abort_unless(hash_equals($prior->idempotency_key, $key), 409, 'This reservation was already paid.');
+                abort_unless(hash_equals($prior->idempotency_key, $key), 409, __('This reservation was already paid.'));
 
                 return ['code' => $hold->public_code, 'status' => $hold->status, 'amount_minor' => (int) $prior->amount_minor, 'currency' => $prior->currency];
             }
             abort_unless($hold->sandbox_checkout_required && $hold->status === 'held' && now()->lt($hold->expires_at) && $offer->status === 'approved'
-                && $offer->vendor_status === 'approved', 409, 'The listing or reservation is no longer available.');
+                && $offer->vendor_status === 'approved', 409, __('The listing or reservation is no longer available.'));
             if ($offer->event_id !== null) {
                 abort_unless(DB::table('events')->where(['id' => $offer->event_id, 'organization_id' => $org->id])
                     ->whereIn('visibility', ['public', 'restricted'])->whereIn('status', ['published', 'registration_open', 'ongoing'])
-                    ->where('ends_at', '>', now())->lockForUpdate()->first(['id']) !== null, 409, 'This event is not accepting marketplace checkout.');
+                    ->where('ends_at', '>', now())->lockForUpdate()->first(['id']) !== null, 409, __('This event is not accepting marketplace checkout.'));
             }
             $details = $this->gateway->initiate($total, $hold->currency, $key);
             abort_unless($details['provider'] === 'sandbox'
-                && $this->gateway->confirmed($details['reference'], $total, $hold->currency, $key), 503, 'Sandbox payment was not confirmed; try again before the hold expires.');
-            abort_unless(now()->lt($hold->expires_at), 409, 'The reservation expired during checkout.');
+                && $this->gateway->confirmed($details['reference'], $total, $hold->currency, $key), 503, __('Sandbox payment was not confirmed; try again before the hold expires.'));
+            abort_unless(now()->lt($hold->expires_at), 409, __('The reservation expired during checkout.'));
             $accounts = $this->accounts->forOrganization((int) $org->id, $hold->currency);
             $vendorCode = 'MARKET_VENDOR_'.$offer->vendor_id;
             DB::table('ledger_accounts')->insertOrIgnore([
@@ -65,7 +65,7 @@ final class PayMarketReservation
                 'type' => 'liability', 'currency' => $hold->currency, 'created_at' => now(), 'updated_at' => now(),
             ]);
             $vendorAccount = DB::table('ledger_accounts')->where(['organization_id' => $org->id, 'code' => $vendorCode, 'currency' => $hold->currency, 'type' => 'liability'])->value('id');
-            abort_unless($vendorAccount, 409, 'The vendor account is unavailable.');
+            abort_unless($vendorAccount, 409, __('The vendor account is unavailable.'));
             $transaction = $this->ledger->execute((int) $org->id, 'Marketplace payment '.$hold->public_code, $accounts['CASH_CLEARING'], (int) $vendorAccount, $total, $hold->currency);
             DB::table('market_payments')->insert([
                 'organization_id' => $org->id, 'reservation_id' => $hold->id, 'ledger_transaction_id' => $transaction,

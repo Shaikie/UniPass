@@ -21,7 +21,7 @@ final class ManageMarketplace
             DB::table('memberships')->where(['organization_id' => $org->id, 'user_id' => $user->id])->lockForUpdate()->first();
             abort_unless($this->access->canBrowse($org, $user), 403);
             $prior = DB::table('market_vendors')->where(['organization_id' => $org->id, 'user_id' => $user->id])->value('id');
-            abort_if($prior, 409, 'You already have an application in this organization.');
+            abort_if($prior, 409, __('You already have an application in this organization.'));
             $id = DB::table('market_vendors')->insertGetId([
                 'organization_id' => $org->id, 'user_id' => $user->id, 'name' => $name,
                 'status' => 'pending', 'created_at' => now(), 'updated_at' => now(),
@@ -39,12 +39,12 @@ final class ManageMarketplace
         if (isset($values['event_id'])) {
             abort_unless(DB::table('events')->where('organization_id', $org->id)->where('id', $values['event_id'])
                 ->whereIn('visibility', ['public', 'restricted'])->whereIn('status', ['published', 'registration_open', 'ongoing'])
-                ->where('ends_at', '>', now())->exists(), 422, 'Select an upcoming event in this organization.');
+                ->where('ends_at', '>', now())->exists(), 422, __('Select an upcoming event in this organization.'));
         }
         $vendor = DB::table('market_vendors')->where([
             'organization_id' => $org->id, 'user_id' => $user->id, 'status' => 'approved',
         ])->value('id');
-        abort_unless($vendor, 403, 'Vendor approval is required.');
+        abort_unless($vendor, 403, __('Vendor approval is required.'));
         $id = DB::table('market_offers')->insertGetId([
             ...$values, 'organization_id' => $org->id, 'vendor_id' => $vendor, 'currency' => 'TZS',
             'status' => 'pending', 'created_at' => now(), 'updated_at' => now(),
@@ -64,12 +64,12 @@ final class ManageMarketplace
             abort_unless($entry !== null, 404);
             $owner = $target === 'vendor' ? $entry->user_id : DB::table('market_vendors')
                 ->where('organization_id', $org->id)->where('id', $entry->vendor_id)->value('user_id');
-            abort_if((int) $owner === (int) $user->id, 403, 'Another moderator must review your request.');
+            abort_if((int) $owner === (int) $user->id, 403, __('Another moderator must review your request.'));
             $next = $approve ? 'approved' : 'rejected';
             if ($entry->status === $next) {
                 return;
             }
-            abort_unless($entry->status === 'pending', 409, 'This request has already been decided.');
+            abort_unless($entry->status === 'pending', 409, __('This request has already been decided.'));
             DB::table($table)->where('organization_id', $org->id)->where('id', $id)->update(['status' => $next, 'updated_at' => now()]);
             $this->audit->record('market.'.$target.'.'.$next, 'market_'.$target, $id, ['status' => 'pending'], ['status' => $next], (int) $org->id);
         }, 3);
@@ -86,27 +86,27 @@ final class ManageMarketplace
             $key = hash('sha256', $org->id.':'.$user->id.':'.$offerId.':'.$requestKey);
             $existing = DB::table('market_reservations')->where(['organization_id' => $org->id, 'offer_id' => $offerId, 'request_key' => $key])->first();
             if ($existing) {
-                abort_unless((int) $existing->quantity === $quantity, 409, 'This reservation key was used with a different quantity.');
+                abort_unless((int) $existing->quantity === $quantity, 409, __('This reservation key was used with a different quantity.'));
 
                 return $existing;
             }
-            abort_if((int) $offer->owner === (int) $user->id, 403, 'You cannot reserve your own listing.');
+            abort_if((int) $offer->owner === (int) $user->id, 403, __('You cannot reserve your own listing.'));
             $expires = now()->addDay();
             if ($offer->event_id !== null) {
                 $end = DB::table('events')->where(['organization_id' => $org->id, 'id' => $offer->event_id])
                     ->where('ends_at', '>', now())->whereIn('visibility', ['public', 'restricted'])
                     ->whereIn('status', ['published', 'registration_open', 'ongoing'])->value('ends_at');
-                abort_unless($end, 409, 'This event is no longer taking add-on reservations.');
+                abort_unless($end, 409, __('This event is no longer taking add-on reservations.'));
                 $eventEnd = Carbon::parse($end);
                 if ($eventEnd->lt($expires)) {
                     $expires = $eventEnd;
                 }
             }
-            abort_unless($offer->status === 'approved' && $offer->vendor_status === 'approved', 409, 'This listing is unavailable.');
+            abort_unless($offer->status === 'approved' && $offer->vendor_status === 'approved', 409, __('This listing is unavailable.'));
             $encumbered = (int) DB::table('market_reservations')->where(['organization_id' => $org->id, 'offer_id' => $offerId])
                 ->where(fn ($q) => $q->whereIn('status', ['paid', 'fulfilled'])->orWhere(fn ($hold) => $hold->where('status', 'held')->where('expires_at', '>', now())))
                 ->sum('quantity');
-            abort_if($quantity + $encumbered > $offer->stock, 409, 'There is not enough stock.');
+            abort_if($quantity + $encumbered > $offer->stock, 409, __('There is not enough stock.'));
             $id = DB::table('market_reservations')->insertGetId([
                 'organization_id' => $org->id, 'offer_id' => $offerId, 'user_id' => $user->id,
                 'public_code' => (string) Str::ulid(), 'request_key' => $key, 'quantity' => $quantity,
@@ -139,12 +139,12 @@ final class ManageMarketplace
                     ->join('market_payments as p', fn ($join) => $join->on('p.id', '=', 'r.payment_id')->on('p.organization_id', '=', 'r.organization_id'))
                     ->where(['p.organization_id' => $org->id, 'p.reservation_id' => $reservation->id, 'r.status' => 'requested'])
                     ->lockForUpdate()->first(['r.id']);
-                abort_if($pendingRefund !== null, 409, 'A finance decision is pending for this pickup.');
+                abort_if($pendingRefund !== null, 409, __('A finance decision is pending for this pickup.'));
                 $needsPayment = (bool) $reservation->sandbox_checkout_required;
                 abort_unless($reservation->status === 'paid' || (! $needsPayment && $reservation->status === 'held' && now()->lt($reservation->expires_at)),
-                    409, 'This reservation is not paid or is no longer open.');
+                    409, __('This reservation is not paid or is no longer open.'));
             } else {
-                abort_unless($reservation->status === 'held', 409, 'Paid or closed reservations cannot be cancelled here.');
+                abort_unless($reservation->status === 'held', 409, __('Paid or closed reservations cannot be cancelled here.'));
             }
             DB::table('market_reservations')->where(['organization_id' => $org->id, 'id' => $reservation->id])->update(['status' => $next, 'updated_at' => now()]);
             $this->audit->record('market.reservation.'.$next, 'market_reservation', $reservation->id, ['status' => $reservation->status], ['status' => $next], (int) $org->id);

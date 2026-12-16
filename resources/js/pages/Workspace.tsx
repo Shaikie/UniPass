@@ -221,7 +221,7 @@ export default function Workspace({user, organization, marketplace, eventModerat
     <h1 className="mb-2 mt-3 text-3xl font-bold">{organization.name}</h1>
     <p className="mb-6 text-slate-600">Organization workspace · sandbox transactions only</p>
     <div className="space-y-6">
-      {marketplace && <section className={panel}><Link className="font-semibold text-teal-800 underline" href={'/workspaces/'+id+'/marketplace'}>Open campus marketplace</Link></section>}
+      {marketplace && <section className={panel}><Link className="font-semibold text-teal-800 underline" href={'/workspaces/'+id+'/marketplace'}>{t("Open campus marketplace")}</Link></section>}
       {abilities.staff && <section className={panel}><Link className="font-semibold text-teal-800 underline" href={`/workspaces/${id}/staff`}>{t("Manage staff access and leadership terms")}</Link></section>}
       {abilities.staff && ['university', 'college'].includes(organization.type ?? '') && <section className={panel}><Link className="font-semibold text-teal-800 underline" href={`/workspaces/${id}/institution-billing`}>{t("Institution plan billing")}</Link></section>}
       {(abilities.events || abilities.finance) && <section className={panel}><Link className="font-semibold text-teal-800 underline" href={`/workspaces/${id}/reports`}>{t("View reports and exports")}</Link><Link className="ml-5 font-semibold text-teal-800 underline" href={`/workspaces/${id}/analytics`}>{t("Event analytics")}</Link></section>}
@@ -274,7 +274,7 @@ export default function Workspace({user, organization, marketplace, eventModerat
         <h3 className="font-semibold">Recent ledger entries</h3>{!ledger.length && <p className="text-sm text-slate-600">No ledger entries.</p>}
         <ul className="divide-y divide-slate-200">{ledger.map(entry => <li key={entry.id} className="py-2 text-sm"><strong>{entry.name}</strong> · {entry.direction} {money(entry.amount_minor,entry.currency)}<div>{entry.description} · {dateInDar(entry.posted_at.includes('T') ? entry.posted_at : entry.posted_at.replace(' ','T')+'Z')}</div></li>)}</ul>
       </section>}
-      <section className={panel}><Link href={`/workspaces/${id}/leadership`} className="font-semibold text-teal-800 underline">Formal leadership handovers</Link></section>
+      <section className={panel}><Link href={`/workspaces/${id}/leadership`} className="font-semibold text-teal-800 underline">{t("Formal leadership handovers")}</Link></section>
       {(abilities.handover || handovers.length > 0) && <section className={panel}><h2 className="mb-3 text-xl font-bold">Leadership handover</h2>
         <p className="mb-3 text-sm text-slate-600">Record handover notes for the successor. Access is granted separately.</p>
         {abilities.handover && (successors.length ? <TaskForm label="Send handover request" onSubmit={data => save('/api/handovers',{organization_id:id,to_user_id:number(data,'successor'),payload:{note:value(data,'note')}},'Handover requested.')}><label className="block text-sm">Successor<select name="successor" className={field}>{successors.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}</select></label><Input label="Handover notes" name="note"/></TaskForm> : <p>Add an active successor before creating a handover.</p>)}

@@ -116,7 +116,7 @@ class MarketplaceController extends Controller
     {
         $data = $request->validate(['quantity' => 'required|integer|min:1|max:10']);
         $key = $request->header('Idempotency-Key');
-        abort_unless(is_string($key) && preg_match('/^[a-zA-Z0-9_-]{12,100}$/D', $key), 422, 'Idempotency-Key is required.');
+        abort_unless(is_string($key) && preg_match('/^[a-zA-Z0-9_-]{12,100}$/D', $key), 422, __('Idempotency-Key is required.'));
         $result = $this->market->reserve($organization, $request->user(), $offer, (int) $data['quantity'], $key);
 
         return response()->json([
@@ -130,7 +130,7 @@ class MarketplaceController extends Controller
     {
         $data = $request->validate(['expected_total_minor' => 'required|integer|min:1|max:100000000']);
         $key = $request->header('Idempotency-Key');
-        abort_unless(is_string($key) && preg_match('/^[a-zA-Z0-9_-]{12,100}$/D', $key), 422, 'Idempotency-Key is required.');
+        abort_unless(is_string($key) && preg_match('/^[a-zA-Z0-9_-]{12,100}$/D', $key), 422, __('Idempotency-Key is required.'));
 
         return response()->json($pay->execute($organization, $request->user(), $code, (int) $data['expected_total_minor'], $key));
     }
