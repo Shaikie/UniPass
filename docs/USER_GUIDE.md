@@ -42,3 +42,11 @@ Verify your email, then open **Account security**. Use your current password to 
 Checkout shows the total and identifies a service fee paid by the buyer or covered by the organizer. The server recalculates the quote before posting a payment. If the displayed total no longer applies, refresh and review it again. Free tickets have no fee. Contribution progress is measured using the amount contributed before fees.
 
 Deployment operators can record a tenant rule with **php artisan unipass:fee-set ORGANIZATION_SLUG ticket 500 --payer=buyer** (use **contribution** for contribution rules and optional **--minimum=AMOUNT_TZS**). This does not activate live billing. Rules apply to future checkouts; historical payments retain their amount, net and fee.
+
+For newly numbered assigned-seating events, organizers can set seats per row.
+Members can request a group in the waitlist. A claim holds the whole adjacent
+block in one row for ten minutes, then one checkout issues separate ticket
+codes. A layout without explicit row and position data can still sell single
+seats; it cannot promise adjacency. Group entries do not queue-jump; an
+eligible earlier request can hold priority until its full block becomes
+available or the queue entry expires.

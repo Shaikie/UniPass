@@ -6,6 +6,7 @@ use App\Domain\Payments\RefundProration;
 use App\Domain\Payments\VerifyPaymentRecords;
 use App\Models\Campaign;
 use App\Models\Event;
+use App\Models\PaymentIntent;
 use App\Models\Ticket;
 use App\Models\User;
 use Database\Seeders\DatabaseSeeder;
@@ -417,3 +418,67 @@ it('lists only consenting participants and separates net fixed-campaign payment 
     $this->actingAs($organizer)->get("$roster?payment=outstanding")->assertInertia(fn (AssertableInertia $p) => $p->has('participants.data', 0));
     $this->assertDatabaseCount('contributions', 4);
 });
+
+it('claims only adjacent same-row group seats and issues the entire group atomically', function (bool $asynchronous, bool $expire) {
+    [$student, $organizer, $scanner, $org] = pilotSetup();
+    $secret = str_repeat('seating-fixture-', 4);
+    config(['unipass.sandbox_async_tickets' => $asynchronous, 'unipass.sandbox_webhook_secret' => $secret]);
+    $this->actingAs($organizer);
+    $event = $this->postJson('/api/events', ['organization_id' => $org, 'title' => 'Group seats', 'slug' => 'group-seats',
+        'starts_at' => now()->addDay(), 'ends_at' => now()->addDays(2),
+    ])->assertCreated()->json('id');
+    $category = $this->postJson("/api/events/$event/ticket-categories", ['name' => 'Group', 'price_minor' => 5000,
+        'inventory' => 6, 'per_order_limit' => 4])->assertCreated()->json('id');
+    $this->postJson("/api/events/$event/seating", ['count' => 6, 'seats_per_row' => 3])->assertCreated();
+    $this->postJson("/api/events/$event/publish")->assertOk();
+    $seat = $this->actingAs($student)->getJson("/api/events/$event/seats")->assertOk()->json('seats.0.id');
+    $this->postJson("/api/events/$event/seat-holds", ['seat_id' => $seat])->assertCreated();
+    $queue = "/api/ticket-categories/$category/waitlist";
+    $this->actingAs($scanner)->postJson($queue, ['operation' => 'join', 'quantity' => 4])->assertUnprocessable();
+    $this->postJson($queue, ['operation' => 'join', 'quantity' => 3])->assertOk()->assertJsonPath('position', 1);
+    $this->actingAs($student)->postJson("/api/events/$event/seat-holds", ['seat_id' => $seat + 1])->assertConflict();
+    $this->postJson($queue, ['operation' => 'join', 'quantity' => 2])->assertOk();
+    $this->postJson($queue, ['operation' => 'claim'])->assertConflict();
+    $this->actingAs($scanner)->postJson($queue, ['operation' => 'claim'])->assertOk()->assertJsonPath('status', 'claimed');
+    $reservation = DB::table('reservations')->where('user_id', $scanner->id)->where('status', 'held')->sole();
+    $this->withoutVite()->get('/wallet')->assertInertia(fn (AssertableInertia $p) => $p->has('holds', 1)
+        ->where('holds.0.hold_key', $reservation->hold_key)->where('holds.0.seat_hold_key', null)
+        ->where('holds.0.seat_labels', ['Seat 4', 'Seat 5', 'Seat 6']));
+    $purchase = "/api/ticket-categories/$category/purchase";
+    $headers = ['Idempotency-Key' => 'assigned-three-seats'];
+    $body = ['quantity' => 3, 'hold_key' => $reservation->hold_key];
+    $this->actingAs($student)->postJson($purchase, $body, $headers)->assertConflict();
+    $result = $this->actingAs($scanner)->postJson($purchase, $body, $headers)->assertStatus($asynchronous ? 202 : 201);
+    $order = $result->json('id');
+    if ($asynchronous) {
+        $this->assertDatabaseCount('tickets', 0);
+        $payment = PaymentIntent::where('order_id', $order)->sole();
+        if ($expire) {
+            $this->travel(11)->minutes();
+            $this->artisan('unipass:sandbox-expire-tickets')->assertSuccessful();
+            $this->assertDatabaseMissing('seat_holds', ['event_id' => $event, 'user_id' => $scanner->id, 'status' => 'held']);
+            $this->assertDatabaseMissing('reservations', ['event_id' => $event, 'user_id' => $scanner->id, 'status' => 'payment_held']);
+        }
+        $timestamp = now()->getTimestamp();
+        $payload = json_encode(['id' => 'confirm-adjacent', 'type' => 'payment.confirmed', 'reference' => $payment->provider_reference,
+            'amount_minor' => $payment->amount_minor, 'currency' => $payment->currency], JSON_THROW_ON_ERROR);
+        $send = fn () => $this->call('POST', '/api/sandbox/webhooks/tickets', [], [], [], [
+            'CONTENT_TYPE' => 'application/json', 'HTTP_ACCEPT' => 'application/json', 'HTTP_X_UNIPASS_TIMESTAMP' => (string) $timestamp,
+            'HTTP_X_UNIPASS_SIGNATURE' => hash_hmac('sha256', $timestamp.'.'.$payload, $secret),
+        ], $payload);
+        if ($expire) {
+            $send()->assertOk()->assertJsonPath('result', 'review_required');
+            $this->assertDatabaseCount('tickets', 0);
+            expect(DB::table('event_seats')->where(['event_id' => $event, 'status' => 'available'])->count())->toBe(6);
+
+            return;
+        }
+        $send()->assertOk()->assertJsonPath('result', 'confirmed');
+        $send()->assertOk()->assertJsonPath('result', 'duplicate');
+    }
+    $this->postJson($purchase, $body, $headers)->assertCreated()->assertJsonCount(3, 'tickets');
+    $this->assertDatabaseCount('tickets', 3);
+    expect(DB::table('event_seats as es')->join('seats as s', 's.id', '=', 'es.seat_id')
+        ->where(['es.event_id' => $event, 'es.status' => 'booked'])->orderBy('s.row_position')->pluck('s.label')->all())
+        ->toBe(['Seat 4', 'Seat 5', 'Seat 6']);
+})->with([[false, false], [true, false], [true, true]]);

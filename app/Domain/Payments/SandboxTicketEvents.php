@@ -3,6 +3,7 @@
 namespace App\Domain\Payments;
 
 use App\Domain\Audit\AuditRecorder;
+use App\Domain\Seating\SeatAllocation;
 use App\Domain\Ticketing\CompleteTicketPayment;
 use App\Models\Event;
 use App\Models\Order;
@@ -12,7 +13,7 @@ use Illuminate\Support\Facades\DB;
 
 final class SandboxTicketEvents
 {
-    public function __construct(private PaymentGateway $gateway, private CompleteTicketPayment $complete, private AuditRecorder $audit) {}
+    public function __construct(private PaymentGateway $gateway, private CompleteTicketPayment $complete, private AuditRecorder $audit, private SeatAllocation $seating) {}
 
     public function receive(string $body, string $signature, int $timestamp): string
     {
@@ -60,30 +61,22 @@ final class SandboxTicketEvents
                 'ticket_category_id' => $category->id, 'event_id' => $order->event_id, 'user_id' => $order->user_id, 'quantity' => $item->quantity,
                 'status' => 'payment_held',
             ])->where('expires_at', '>', now())->lockForUpdate()->first();
-            $seatId = $payment->metadata['seat_hold_id'] ?? null;
-            $seat = $seatHold = null;
-            if ($seatId !== null) {
-                $seatHold = DB::table('seat_holds')->where(['id' => $seatId, 'event_id' => $order->event_id, 'user_id' => $order->user_id])
-                    ->where('status', 'held')->where('expires_at', '>', now())->first();
-                if ($seatHold) {
-                    $seat = DB::table('event_seats')->where(['id' => $seatHold->event_seat_id, 'event_id' => $order->event_id, 'status' => 'available'])->lockForUpdate()->first();
-                    $seatHold = DB::table('seat_holds')->where('id', $seatId)->where('status', 'held')
-                        ->where('expires_at', '>', now())->lockForUpdate()->first();
-                }
-            }
+            $holdIds = $this->holdIds($payment);
+            $seats = $order->user_id === null ? [] : $this->seating->lock($order->event_id, $order->user_id, $holdIds,
+                isset($payment->metadata['seat_hold_ids'], $allocation->id) ? (int) $allocation->id : null);
             $event = Event::query()->where('organization_id', $order->organization_id)->find($order->event_id);
             $canIssue = $event && $event->ends_at->isFuture() && in_array($event->status, ['published', 'registration_open', 'ongoing', 'closed'], true)
                 && $payment->status === 'pending' && $order->status === 'pending'
                 && $payment->expires_at?->isFuture() && $order->expires_at?->isFuture()
                 && $allocation && $category->sold + (int) $item->quantity <= $category->inventory
-                && ($seatId === null || ($seat && $seatHold));
+                && ($event->eventSeats()->exists() ? count($seats) === (int) $item->quantity : $holdIds === []);
             if (! $canIssue) {
                 $this->release($order, $payment, 'review_required');
 
                 return 'review_required';
             }
 
-            $this->complete->execute($order, $payment, $category, (int) $item->quantity, $allocation, $seat, $seatHold);
+            $this->complete->execute($order, $payment, $category, (int) $item->quantity, $allocation, $seats);
             $this->audit->record('sandbox.ticket.confirmed', PaymentIntent::class, $payment->id, ['status' => 'pending'], ['status' => 'confirmed'], (int) $payment->organization_id);
 
             return 'confirmed';
@@ -117,10 +110,29 @@ final class SandboxTicketEvents
         DB::table('reservations')->where(['id' => $payment->metadata['allocation_id'] ?? null, 'organization_id' => $order->organization_id,
             'event_id' => $order->event_id, 'user_id' => $order->user_id, 'status' => 'payment_held'])
             ->update(['status' => 'expired', 'updated_at' => now()]);
-        DB::table('seat_holds')->where(['id' => $payment->metadata['seat_hold_id'] ?? null, 'event_id' => $order->event_id,
-            'user_id' => $order->user_id, 'status' => 'held'])->update(['status' => 'expired', 'updated_at' => now()]);
+        $holds = DB::table('seat_holds')->whereIn('id', $this->holdIds($payment))
+            ->where(['event_id' => $order->event_id, 'user_id' => $order->user_id, 'status' => 'held']);
+        if (isset($payment->metadata['seat_hold_ids'])) {
+            $holds->where('reservation_id', $payment->metadata['allocation_id'] ?? null);
+        }
+        $holds->update(['status' => 'expired', 'updated_at' => now()]);
         $payment->update(['status' => $status]);
         $order->update(['status' => $status]);
         $this->audit->record('sandbox.ticket.'.$status, PaymentIntent::class, $payment->id, ['status' => $before], ['status' => $status], (int) $payment->organization_id);
+    }
+
+    /** @return list<int> */
+    private function holdIds(PaymentIntent $payment): array
+    {
+        $meta = $payment->metadata ?? [];
+        if (! array_key_exists('seat_hold_ids', $meta)) {
+            return is_int($meta['seat_hold_id'] ?? null) ? [$meta['seat_hold_id']] : [];
+        }
+        $ids = $meta['seat_hold_ids'];
+        if (! is_array($ids) || ! array_is_list($ids)) {
+            return [];
+        }
+
+        return array_values(array_filter($ids, fn ($id) => is_int($id) && $id > 0));
     }
 }

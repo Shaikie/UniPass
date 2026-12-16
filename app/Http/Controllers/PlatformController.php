@@ -429,12 +429,23 @@ class PlatformController extends Controller
             ->where('reservations.expires_at', '>', now())
             ->join('events', 'events.id', '=', 'reservations.event_id')
             ->join('ticket_categories', 'ticket_categories.id', '=', 'reservations.ticket_category_id')
-            ->leftJoin('seat_holds as sh', fn ($join) => $join->on('sh.reservation_id', '=', 'reservations.id')->on('sh.event_id', '=', 'reservations.event_id')->on('sh.user_id', '=', 'reservations.user_id')->where('sh.status', 'held'))
-            ->leftJoin('event_seats as es', 'es.id', '=', 'sh.event_seat_id')->leftJoin('seats as s', 's.id', '=', 'es.seat_id')
-            ->select('sh.hold_key as seat_hold_key', 's.label as seat_label', 'reservations.hold_key', 'reservations.quantity', 'reservations.expires_at', 'reservations.ticket_category_id', 'reservations.organization_id', 'events.title', 'events.fee_type', 'ticket_categories.name', 'ticket_categories.price_minor', 'ticket_categories.currency')
-            ->limit(30)->get();
+            ->select('reservations.id', 'reservations.event_id', 'reservations.hold_key', 'reservations.quantity', 'reservations.expires_at',
+                'reservations.ticket_category_id', 'reservations.organization_id', 'events.title', 'events.fee_type', 'ticket_categories.name',
+                'ticket_categories.price_minor', 'ticket_categories.currency')
+            ->orderByDesc('reservations.id')->limit(30)->get();
+        $seatHolds = DB::table('seat_holds as sh')
+            ->join('event_seats as es', fn ($join) => $join->on('es.id', '=', 'sh.event_seat_id')->on('es.event_id', '=', 'sh.event_id'))
+            ->join('seats as s', 's.id', '=', 'es.seat_id')
+            ->where(['sh.user_id' => $user->id, 'sh.status' => 'held'])->where('sh.expires_at', '>', now())
+            ->whereIn('sh.reservation_id', $holds->modelKeys())->orderBy('s.row_code')->orderBy('s.row_position')->orderBy('es.id')
+            ->get(['sh.reservation_id', 'sh.hold_key', 'sh.event_id', 's.label'])->groupBy('reservation_id');
         $fees->decorate($holds, 'ticket');
         foreach ($holds as $hold) {
+            $seats = $seatHolds->get($hold->id)?->where('event_id', $hold->event_id);
+            $single = $hold->quantity === 1 ? $seats?->first() : null;
+            $hold->setAttribute('seat_hold_key', $single->hold_key ?? null);
+            $hold->setAttribute('seat_label', $single->label ?? null);
+            $hold->setAttribute('seat_labels', $seats?->pluck('label')->values()->all() ?? []);
             $hold->setAttribute('quote', $fees->quote((int) $hold->getAttribute('price_minor') * (int) $hold->quantity, $hold->getAttribute('checkout_fee')));
         }
 

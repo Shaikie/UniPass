@@ -393,3 +393,34 @@ test('a verified member opts into a fixed campaign roster and withdraws without 
     await Promise.all([admin.close(),member.close()]);
   }
 });
+
+test('a student claims an adjacent seat group and pays from a single wallet card', async ({page,browser}) => {
+  await signIn(page,'organizer');
+  const workspace = (await page.getByRole('link',{name:'CoICT',exact:true}).getAttribute('href'))!;
+  const title = 'Adjacent group fixture ' + Date.now();
+  const {data:event} = await postJson(page,'/api/events',{organization_id:Number(workspace.split('/').pop()),title,slug:'adjacent-'+Date.now(),starts_at:new Date(Date.now()+86_400_000).toISOString(),ends_at:new Date(Date.now()+172_800_000).toISOString()});
+  expect((await postJson(page,`/api/events/${event.id}/ticket-categories`,{name:'Group admission',price_minor:5000,inventory:4,per_order_limit:2})).status).toBe(201);
+  expect((await postJson(page,`/api/events/${event.id}/seating`,{count:4,seats_per_row:2})).status).toBe(201);
+  expect((await postJson(page,`/api/events/${event.id}/publish`,{})).status).toBe(200);
+  const member = await browser.newPage({baseURL});
+  try {
+    await signIn(member,'scanner');
+    await member.goto('/#events');
+    const card = member.getByRole('article').filter({hasText:title});
+    await card.getByText('Ticket waitlist',{exact:true}).click();
+    await card.getByLabel('Group size (joining only)').fill('2');
+    await card.getByRole('combobox').selectOption('join');
+    await card.getByRole('button',{name:'Update waitlist'}).click();
+    await expect(card.getByRole('status')).toContainText('2 ticket');
+    await card.getByRole('combobox').selectOption('claim');
+    await card.getByRole('button',{name:'Update waitlist'}).click();
+    await expect(card.getByRole('status')).toContainText('wallet');
+    await member.goto('/wallet');
+    const hold = member.getByRole('heading',{name:new RegExp(title+' · Group admission · Seat 1, Seat 2')});
+    await expect(hold).toHaveCount(1);
+    await member.getByRole('button',{name:'Complete sandbox checkout'}).click();
+    await expect(member.getByRole('article').filter({hasText:title})).toHaveCount(2);
+  } finally {
+    await member.close();
+  }
+});

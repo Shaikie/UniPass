@@ -18,18 +18,18 @@ function Waitlist({category, seated}: {category:Category;seated:boolean}) {
   const {t} = useText();
   const [claimed, setClaimed] = useState(false);
   return <details className="mt-3 text-sm"><summary>{t('Ticket waitlist')}</summary>
-    <p className="my-2">{seated ? t('Join for one seat. When a seat is available and it is your turn, claim it and pay from your wallet.') : t('Groups are served in order. When tickets are available for your entire group, claim a 10-minute hold and pay from your wallet. Queue entries expire within 24 hours.')}</p>
+    <p className="my-2">{seated ? t('Request adjacent seats for your group. When the full block is available and it is your turn, claim it and pay from your wallet.') : t('Groups are served in order. When tickets are available for your entire group, claim a 10-minute hold and pay from your wallet. Queue entries expire within 24 hours.')}</p>
     <TaskForm label={t('Update waitlist')} reset={false} onSubmit={async data => {
       const operation = String(data.get('operation'));
       const result = await write<{status:string;position?:number;quantity?:number}>(`/api/ticket-categories/${category.id}/waitlist`, {
-        operation, ...(operation === 'join' ? {quantity:seated ? 1 : Number(data.get('quantity'))} : {}),
+        operation, ...(operation === 'join' ? {quantity:Number(data.get('quantity'))} : {}),
       });
       setClaimed(result.status === 'claimed');
       return result.status === 'claimed' ? t('Tickets held. Open your wallet to finish checkout.') :
         result.status === 'queued' ? t('waitlist.position','Position {position}, for {quantity} ticket(s).',{position:result.position ?? 0,quantity:result.quantity ?? 0}) : t('Not in the queue.');
     }}>
       <label className="block">{t('Action')}<select name="operation" className={field}><option value="status">{t('Check my position')}</option><option value="join">{t('Join the waitlist')}</option><option value="claim">{t('Claim tickets')}</option><option value="leave">{t('Leave the waitlist')}</option></select></label>
-      {!seated && <label className="block">{t('Group size (joining only)')}<input name="quantity" type="number" min="1" max={Math.min(category.per_order_limit, category.inventory)} defaultValue="1" className={field}/></label>}
+      <label className="block">{t('Group size (joining only)')}<input name="quantity" type="number" min="1" max={Math.min(category.per_order_limit, category.inventory)} defaultValue="1" className={field}/></label>
     </TaskForm>
     {claimed && <Link className="mt-2 inline-block text-teal-800 underline" href="/wallet">{t('Open ticket wallet')}</Link>}
   </details>;

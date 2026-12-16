@@ -155,6 +155,8 @@ export const swahili: Readonly<Record<string, string>> = {
   "No participants for this filter.": "Hakuna washiriki wanaolingana na chaguo hili.",
   "status.partial": "Imelipwa kwa sehemu",
   "status.outstanding": "Haijalipwa",
+  "Seats per row (optional)": "Idadi ya viti kwa safu (si lazima)",
+  "Request adjacent seats for your group. When the full block is available and it is your turn, claim it and pay from your wallet.": "Omba viti vinavyopakana kwa kikundi chako. Viti vyote vikifuata na zamu yako ikifika, vihifadhi na ulipe kutoka kwenye pochi yako.",
   "Contribution campaigns": "Kampeni za michango",
   "Create campaign draft": "Unda rasimu ya kampeni",
   "Campaign deadline (EAT, optional)": "Mwisho wa kampeni (saa za Afrika Mashariki, si lazima)",

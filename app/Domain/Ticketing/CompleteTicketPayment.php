@@ -17,10 +17,15 @@ final class CompleteTicketPayment
 {
     public function __construct(private PostLedgerTransaction $ledger, private TicketToken $tokens) {}
 
-    /** Caller must hold the category lock with the allocation validated inside its transaction. */
-    public function execute(Order $order, PaymentIntent $payment, TicketCategory $category, int $quantity, ?\stdClass $reservation, ?\stdClass $seat, ?\stdClass $seatHold): Order
+    /**
+     * Caller must hold the category lock and validate the full allocation.
+     *
+     * @param  list<array{seat_id:int,hold_id:int}>  $seats
+     */
+    public function execute(Order $order, PaymentIntent $payment, TicketCategory $category, int $quantity, ?\stdClass $reservation, array $seats): Order
     {
         abort_unless($order->status === 'pending' && $payment->status === 'pending', 409);
+        abort_unless($seats === [] || count($seats) === $quantity, 409);
         $payment->update(['status' => 'confirmed', 'confirmed_at' => now()]);
         $order->update(['status' => 'paid']);
         $accounts = app(PilotAccounts::class)->forOrganization($order->organization_id, $order->currency);
@@ -37,9 +42,9 @@ final class CompleteTicketPayment
         for ($i = 0; $i < $quantity; $i++) {
             $publicId = (string) Str::ulid();
             $ticket = Ticket::create(['organization_id' => $order->organization_id, 'event_id' => $order->event_id, 'order_id' => $order->id, 'user_id' => $order->user_id, 'public_id' => $publicId, 'secret_hash' => hash('sha256', $this->tokens->issue($publicId)), 'status' => 'valid']);
-            if ($seat && $seatHold) {
-                DB::table('event_seats')->where('id', $seat->id)->update(['ticket_id' => $ticket->id, 'status' => 'booked', 'updated_at' => now()]);
-                DB::table('seat_holds')->where('id', $seatHold->id)->update(['status' => 'consumed', 'updated_at' => now()]);
+            if (isset($seats[$i])) {
+                DB::table('event_seats')->where('id', $seats[$i]['seat_id'])->update(['ticket_id' => $ticket->id, 'status' => 'booked', 'updated_at' => now()]);
+                DB::table('seat_holds')->where('id', $seats[$i]['hold_id'])->update(['status' => 'consumed', 'updated_at' => now()]);
             }
         }
 
