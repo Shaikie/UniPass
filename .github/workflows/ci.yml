@@ -98,3 +98,60 @@ jobs:
           export PLAYWRIGHT_CHROMIUM_EXECUTABLE="$(command -v google-chrome)"
           test -x "$PLAYWRIGHT_CHROMIUM_EXECUTABLE"
           npm run test:e2e
+
+  compose-smoke:
+    name: Fresh Docker Compose sandbox
+    runs-on: ubuntu-24.04
+    timeout-minutes: 22
+    env:
+      COMPOSE_PROJECT_NAME: unipass-ci-${{ github.run_id }}-${{ github.run_attempt }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Bootstrap a disposable checkout as a non-root user
+        shell: bash
+        run: |
+          printf 'LOCAL_UID=%s\nLOCAL_GID=%s\n' "$(id -u)" "$(id -g)" >> "$GITHUB_ENV"
+          cp .env.example .env
+          sed -i 's/^UNIPASS_RUNTIME_HEARTBEAT=false$/UNIPASS_RUNTIME_HEARTBEAT=true/' .env
+      - name: Start MySQL and Redis and install the application
+        run: |
+          docker compose config --quiet
+          docker compose --profile background build app worker scheduler
+          docker compose up -d --wait mysql redis
+          docker compose run --rm app composer install --no-interaction --prefer-dist
+          docker compose run --rm app php artisan key:generate
+          docker compose run --rm app php artisan migrate --seed --force
+          docker compose run --rm frontend npm ci
+          docker compose run --rm frontend npm run build
+          test -O composer.lock && test -O public/build/manifest.json
+      - name: Verify Nginx, PHP-FPM, asset build and background services
+        run: |
+          docker compose --profile background up -d app nginx worker scheduler
+          curl --retry 12 --retry-all-errors --retry-delay 2 --fail http://localhost:8080/up
+          curl --fail http://localhost:8080/ready | grep -F '"status":"ready"'
+          curl --fail http://localhost:8080/ > /tmp/unipass-compose-home.html
+          grep -F 'CoICT Innovation Week' /tmp/unipass-compose-home.html >/dev/null
+          for i in $(seq 1 20); do
+            if docker compose exec -T app php artisan unipass:runtime-heartbeat; then exit 0; fi
+            sleep 5
+          done
+          exit 1
+      - name: Buy and admit a sandbox ticket through Nginx
+        env:
+          UNIPASS_E2E_URL: http://localhost:8080
+        run: |
+          export PLAYWRIGHT_CHROMIUM_EXECUTABLE="$(command -v google-chrome)"
+          test -x "$PLAYWRIGHT_CHROMIUM_EXECUTABLE"
+          npm run test:e2e -- tests/E2E/pilot.spec.ts -g 'mobile student buys'
+      - name: Print container diagnostics after a failure
+        if: failure()
+        run: docker compose --profile background logs --no-color --tail=100
+      - name: Remove only this job's disposable containers and volumes
+        if: always()
+        run: |
+          if [ -f .env ]; then
+            docker compose --profile background down --volumes --remove-orphans
+          fi
