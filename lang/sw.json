@@ -1,4 +1,9 @@
 {
+  "UniPass admission ticket": "Tiketi ya kuingia ya UniPass",
+  "Campus": "Kampasi",
+  "Assigned seat: :seat": "Kiti ulichopangiwa: :seat",
+  "Ticket reference: :reference": "Namba ya kumbukumbu ya tiketi: :reference",
+  "Keep this ticket private. It admits one person only; the QR must pass verification at the gate.": "Usimpe mwingine tiketi hii. Inaruhusu mtu mmoja tu kuingia baada ya msimbo wa QR kuthibitishwa langoni.",
   "Incorrect password.": "Nenosiri si sahihi.",
   "Enter the verified email of another active member in this organization.": "Weka barua pepe iliyothibitishwa ya mwanachama mwingine aliye hai katika jumuiya hii.",
   "Select a current or future term in this organization.": "Chagua muhula wa sasa au ujao katika jumuiya hii.",

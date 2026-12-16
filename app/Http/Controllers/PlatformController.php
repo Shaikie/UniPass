@@ -4,7 +4,6 @@ namespace App\Http\Controllers;
 
 use App\Domain\Audit\AuditRecorder;
 use App\Domain\Checkin\ScanTicket;
-use App\Domain\Checkin\TicketToken;
 use App\Domain\Contributions\MakeContribution;
 use App\Domain\Contributions\ManageCampaigns;
 use App\Domain\Contributions\RunSandboxRecurringContributions;
@@ -20,6 +19,7 @@ use App\Domain\Payments\RefundPayment;
 use App\Domain\Seating\HoldSeat;
 use App\Domain\Ticketing\HoldTickets;
 use App\Domain\Ticketing\PurchaseTicket;
+use App\Domain\Ticketing\WalletCredential;
 use App\Models\Campaign;
 use App\Models\Event;
 use App\Models\Organization;
@@ -489,12 +489,9 @@ class PlatformController extends Controller
         return Inertia::render('Wallet', ['user' => $user->only('name'), 'tickets' => $tickets, 'holds' => $holds, 'payments' => $payables, 'checkoutStatuses' => $checkoutStatuses]);
     }
 
-    public function ticketCode(string $publicId, TicketToken $tokens): JsonResponse
+    public function ticketCode(string $publicId, WalletCredential $credentials): JsonResponse
     {
-        $ticket = Ticket::query()->where('public_id', $publicId)->where('user_id', $this->authenticatedUser(request())->id)->firstOrFail();
-        abort_unless($ticket->status === 'valid', 409, __('This ticket is no longer valid.'));
-        $code = $tokens->issue($ticket->public_id);
-        abort_unless(hash_equals($ticket->secret_hash, hash('sha256', $code)), 409, __('This ticket must be reissued by the organizer.'));
+        [, $code] = $credentials->forOwner($this->authenticatedUser(request())->id, $publicId);
 
         return response()->json(['code' => $code])->header('Cache-Control', 'private, no-store');
     }

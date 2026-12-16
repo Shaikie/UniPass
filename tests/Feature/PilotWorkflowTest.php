@@ -534,3 +534,22 @@ it('shows Kiswahili ticket conflicts and ledger labels without changing posted r
     $this->assertDatabaseHas('ledger_transactions', ['organization_id' => $org, 'description' => 'Ticket payment '.$ref]);
     expect(LedgerLabels::description('Ticket payment user-entered note'))->toBe('Ticket payment user-entered note');
 });
+
+it('downloads a private admission PDF for the owner and disables it after check-in', function () {
+    [$student, $organizer, $scanner, , $event] = pilotSetup();
+    $category = $event->ticketCategories()->firstOrFail();
+    $checkout = $this->actingAs($student)->postJson("/api/ticket-categories/{$category->id}/purchase",
+        ['quantity' => 1], ['Idempotency-Key' => 'pdf-ticket'])->assertCreated();
+    $ticket = $checkout->json('tickets.0.public_id');
+    $path = "/wallet/$ticket/ticket.pdf";
+    $this->actingAs($organizer)->get($path)->assertNotFound();
+    $pdf = $this->actingAs($student)->get($path)->assertOk()->assertHeader('Content-Type', 'application/pdf')
+        ->assertHeader('Content-Disposition', 'attachment; filename="unipass-ticket-'.$ticket.'.pdf"');
+    expect($pdf->headers->get('Cache-Control'))->toContain('no-store', 'private');
+    expect($pdf->getContent())->toStartWith('%PDF-');
+    $code = $this->getJson("/wallet/$ticket/code")->assertOk()->json('code');
+    $this->actingAs($scanner)->postJson("/api/events/{$event->id}/scan", ['public_id' => $ticket, 'token' => $code])
+        ->assertOk()->assertJsonPath('result', 'valid');
+    $this->actingAs($student)->get($path)->assertConflict();
+    $this->assertDatabaseCount('tickets', 1);
+});

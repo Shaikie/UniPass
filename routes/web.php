@@ -25,6 +25,7 @@ use App\Http\Controllers\StaffController;
 use App\Http\Controllers\TicketPromotionController;
 use App\Http\Controllers\TicketTransferController;
 use App\Http\Controllers\TicketWaitlistController;
+use App\Http\Controllers\WalletTicketPdfController;
 use App\Http\Controllers\WorkspaceController;
 use Illuminate\Support\Facades\Route;
 
@@ -50,6 +51,8 @@ Route::post('/logout', [PlatformController::class, 'logout'])->middleware('auth'
 Route::get('/dashboard', [PlatformController::class, 'dashboard'])->middleware('auth');
 Route::get('/wallet', [PlatformController::class, 'wallet'])->middleware('auth')->name('wallet');
 Route::get('/wallet/payments/{payment}/receipt', PaymentReceiptController::class)->middleware(['auth', 'throttle:checkout']);
+Route::get('/wallet/{publicId}/ticket.pdf', WalletTicketPdfController::class)
+    ->where('publicId', '[0-9A-HJKMNP-TV-Z]{26}')->middleware(['auth', 'throttle:checkout']);
 Route::get('/wallet/{publicId}/code', [PlatformController::class, 'ticketCode'])->middleware(['auth', 'throttle:checkout']);
 Route::get('/workspaces/{organization}', [WorkspaceController::class, 'show'])->middleware('auth');
 Route::post('/api/events/{event}/ticket-categories', [WorkspaceController::class, 'category'])->middleware(['auth', 'throttle:checkout']);

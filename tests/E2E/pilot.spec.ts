@@ -21,6 +21,9 @@ test('mobile student buys and opens a QR ticket; a scanner admits it once', asyn
   await expect(event.getByRole('status')).toContainText('No money was charged.');
   await event.getByRole('link', {name:'Open ticket wallet'}).click();
   const ticket = page.getByRole('article').filter({hasText:'CoICT Innovation Week'}).first();
+  const download = page.waitForEvent('download');
+  await ticket.getByRole('link', {name:'Download admission ticket (PDF)'}).click();
+  expect((await download).suggestedFilename()).toMatch(/^unipass-ticket-[0-9A-Z]{26}\.pdf$/);
   await ticket.getByRole('button', {name:'Show ticket code'}).click();
   await expect(ticket.getByRole('img', {name:'UniPass QR admission ticket'})).toBeVisible();
   const code = await ticket.locator('code').innerText();

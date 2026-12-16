@@ -70,6 +70,7 @@ function TicketCard({ ticket }: {ticket:Ticket}) {
     <h2 className="mt-2 text-xl font-bold">{ticket.title}</h2>
     <p className="mt-2 text-sm text-slate-600">{ticket.venue || t('Campus')} · {dateInDar(ticket.starts_at)}{ticket.seat_label && ` · ${ticket.seat_label}`}</p>
     {ticket.status === 'valid' && <button type="button" onClick={() => qr ? setQr(undefined) : void show()} disabled={busy} className={`mt-4 ${button}`}>{qr ? t('Hide code') : busy ? t('Loading…') : t('Show ticket code')}</button>}
+    {ticket.status === 'valid' && ['published','registration_open','ongoing','closed'].includes(ticket.event_status) && <a className="ml-3 text-sm font-medium text-teal-800 underline" href={`/wallet/${ticket.public_id}/ticket.pdf`}>{t('Download admission ticket (PDF)')}</a>}
     {ticket.status === 'used' && ticket.event_status === 'completed' && !!Number(ticket.attendance_certificates) &&
       <form className="mt-4" method="post" action={`/wallet/attendance/${ticket.event_id}`}>
         <input type="hidden" name="_token" value={document.querySelector<HTMLMetaElement>('meta[name=csrf-token]')?.content ?? ''}/>

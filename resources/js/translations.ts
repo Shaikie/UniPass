@@ -155,6 +155,7 @@ export const swahili: Readonly<Record<string, string>> = {
   "No participants for this filter.": "Hakuna washiriki wanaolingana na chaguo hili.",
   "status.partial": "Imelipwa kwa sehemu",
   "status.outstanding": "Haijalipwa",
+  "Download admission ticket (PDF)": "Pakua tiketi ya kuingia (PDF)",
   "Reuse a seating layout": "Tumia tena mpangilio wa viti",
   "Saved venue layout": "Mpangilio wa ukumbi uliohifadhiwa",
   "Select a layout": "Chagua mpangilio",
