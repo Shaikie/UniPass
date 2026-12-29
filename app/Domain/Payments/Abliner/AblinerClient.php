@@ -53,7 +53,7 @@ final class AblinerClient
             $payload['redirect_url'] = $redirect;
         }
 
-        if (! is_string($payload['callback_url']) || ! str_starts_with($payload['callback_url'], 'https://')) {
+        if (! is_string($payload['reference']) || $payload['reference'] === '' || strlen($payload['reference']) > 120) {\n            throw new InvalidArgumentException('A unique customer payment reference is required.');\n        }\n\n        if (! is_string($payload['callback_url']) || ! str_starts_with($payload['callback_url'], 'https://')) {
             throw new InvalidArgumentException('A public HTTPS Abliner callback URL is required.');
         }
 
@@ -199,7 +199,7 @@ final class AblinerClient
         $response->throw();
         $body = $response->json();
 
-        if (! is_array($body) || ($body['status'] ?? null) !== 'success' || ! is_array($body['data'] ?? null)) {
+        if (! is_array($body) || ($body['status'] ?? null) !== 'success' || ! array_key_exists('data', $body) || ! is_array($body['data'])) {
             throw new RuntimeException('Abliner returned an unexpected response.');
         }
 
