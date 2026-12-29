@@ -5,7 +5,6 @@ namespace App\Domain\Payments\Abliner;
 use Illuminate\Http\Client\PendingRequest;
 use Illuminate\Http\Client\Response;
 use Illuminate\Support\Facades\Http;
-use Illuminate\Support\Str;
 use InvalidArgumentException;
 use RuntimeException;
 
@@ -53,7 +52,11 @@ final class AblinerClient
             $payload['redirect_url'] = $redirect;
         }
 
-        if (! is_string($payload['reference']) || $payload['reference'] === '' || strlen($payload['reference']) > 120) {\n            throw new InvalidArgumentException('A unique customer payment reference is required.');\n        }\n\n        if (! is_string($payload['callback_url']) || ! str_starts_with($payload['callback_url'], 'https://')) {
+        if (! is_string($payload['reference']) || $payload['reference'] === '' || strlen($payload['reference']) > 120) {
+            throw new InvalidArgumentException('A unique customer payment reference is required.');
+        }
+
+        if (! is_string($payload['callback_url']) || ! str_starts_with($payload['callback_url'], 'https://')) {
             throw new InvalidArgumentException('A public HTTPS Abliner callback URL is required.');
         }
 
@@ -123,10 +126,11 @@ final class AblinerClient
             throw new InvalidArgumentException('An idempotency key is required.');
         }
 
-        return $this->request()
+        $response = $this->request()
             ->withHeaders(['Idempotency-Key' => $idempotencyKey])
-            ->post($this->url('/withdrawals'), $payload)
-            ->then(fn (Response $response) => $this->unwrap($response));
+            ->post($this->url('/withdrawals'), $payload);
+
+        return $this->unwrap($response);
     }
 
     /**
